@@ -21,6 +21,7 @@ export async function PUT(req: NextRequest) {
       "followUpNudgeWaBody", "followUpNudgeEmailSubject", "followUpNudgeEmailBody",
       "indiamartApiKey", "metaVerifyToken", "appBaseUrl",
       "glmApiKey", "geminiApiKey", "nvidiaApiKey", "claudeApiKey",
+      "autoReplyGreeting", "autoReplyAwayBody", "aiReplyPersona",
     ]) {
       if (key in body) data[key] = body[key] ?? "";
     }
@@ -28,6 +29,13 @@ export async function PUT(req: NextRequest) {
     if ("smtpPort" in body) data.smtpPort = Math.max(1, Math.min(65535, Number(body.smtpPort) || 587));
     if ("smtpSecure" in body) data.smtpSecure = Boolean(body.smtpSecure);
     if ("autoOutreachEnabled" in body) data.autoOutreachEnabled = Boolean(body.autoOutreachEnabled);
+    // Auto-reply engine
+    for (const key of ["autoReplyEnabled", "autoReplyAiEnabled", "businessHoursEnabled", "notifyOnAutoReply"]) {
+      if (key in body) data[key] = Boolean(body[key]);
+    }
+    if ("businessHoursStart" in body) data.businessHoursStart = Math.max(0, Math.min(23, Number(body.businessHoursStart) || 9));
+    if ("businessHoursEnd" in body) data.businessHoursEnd = Math.max(1, Math.min(24, Number(body.businessHoursEnd) || 19));
+    if ("autoReplyCooldownMin" in body) data.autoReplyCooldownMin = Math.max(1, Math.min(720, Number(body.autoReplyCooldownMin) || 30));
     // Delay bounds (humanized sending)
     for (const key of ["waDelayMinSec", "waDelayMaxSec", "emailDelayMinSec", "emailDelayMaxSec", "missedFollowUpDays", "notInterestedCooldownDays"]) {
       if (key in body) data[key] = Math.max(1, Math.min(3600, Number(body[key]) || 10));

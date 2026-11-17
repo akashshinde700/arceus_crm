@@ -18,12 +18,13 @@ model TeamMember {
   active       Boolean       @default(true)
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
-  contacts     Contact[]
-  deals        Deal[]
-  followUps    FollowUp[]
-  activities   Activity[]
-  emailLogs    EmailLog[]    @relation("EmailSentBy")
-  whatsappLogs WhatsAppLog[] @relation("WhatsappSentBy")
+  contacts      Contact[]
+  deals         Deal[]
+  followUps     FollowUp[]
+  activities    Activity[]
+  emailLogs     EmailLog[]    @relation("EmailSentBy")
+  whatsappLogs  WhatsAppLog[] @relation("WhatsappSentBy")
+  conversations Conversation[] @relation("ConversationAssignee")
 }
 
 // Leads / Contacts
@@ -57,6 +58,7 @@ model Contact {
   emailLogs        EmailLog[]
   whatsappLogs     WhatsAppLog[]
   campaignMessages CampaignMessage[]
+  conversations    Conversation[]
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 }
@@ -245,6 +247,68 @@ model Notification {
 }
 
 // Machinery catalog (Arceus India product lineup)
+// Unified inbox conversation (Chatwoot-style) - one per contact per channel
+model Conversation {
+  id                 String        @id @default(cuid())
+  contactId          String?
+  contact            Contact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  channel            String // WHATSAPP | EMAIL
+  identifier         String // remote address: normalized phone digits or lowercase email
+  status             String        @default("OPEN") // OPEN | RESOLVED
+  subject            String? // email thread subject
+  unread             Int           @default(0)
+  lastMessageAt      DateTime      @default(now())
+  lastMessagePreview String        @default("")
+  assignedToId       String?
+  assignedTo         TeamMember?   @relation("ConversationAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  autoReplied        Int           @default(0) // how many auto replies went out on this thread
+  aiHandled          Boolean       @default(false) // most recent reply was AI generated
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  messages           ChatMessage[]
+
+  @@unique([channel, identifier])
+  @@index([status, lastMessageAt])
+}
+
+// A single message inside an inbox conversation (inbound or outbound)
+model ChatMessage {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  direction      String // IN | OUT
+  author         String       @default("contact") // contact | ai:<agentKey> | team:<memberId> | system
+  body           String       @default("")
+  mediaUrl       String?
+  mediaMime      String?
+  mediaName      String?
+  subject        String? // email subject
+  status         String       @default("DELIVERED") // DELIVERED (in) | SENT | FAILED | SIMULATED (out)
+  error          String?
+  viaAi          Boolean      @default(false)
+  viaRule        String? // AutoReplyRule name that produced this reply
+  externalId     String? // evolution message id / email message-id (webhook dedup)
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId, createdAt])
+}
+
+// Keyword rules for the auto-reply engine (checked before the AI fallback)
+model AutoReplyRule {
+  id        String   @id @default(cuid())
+  name      String
+  channel   String   @default("ALL") // ALL | WHATSAPP | EMAIL
+  matchType String   @default("CONTAINS_ANY") // CONTAINS_ANY | CONTAINS_ALL | REGEX
+  keywords  String   @default("") // comma separated keywords (or regex source)
+  replyText String
+  mediaUrl  String? // media auto-attached to the reply
+  priority  Int      @default(10) // lower number = checked first
+  enabled   Boolean  @default(true)
+  aiEnhance Boolean  @default(false) // let AI personalize this rule's reply per contact
+  hitCount  Int      @default(0)
+  createdAt DateTime @default(now())
+}
+
 model Machine {
   id          String   @id @default(cuid())
   name        String
@@ -300,4 +364,15 @@ model Settings {
   geminiApiKey              String  @default("") // Google AI Studio (gemini-2.0-flash free tier)
   nvidiaApiKey              String  @default("") // build.nvidia.com (llama-3.3-70b free tier)
   claudeApiKey              String  @default("") // Anthropic console (claude-3-5-haiku)
+  // --- Auto-reply engine (unified inbox) ---
+  autoReplyEnabled          Boolean @default(true) // master switch for all auto replies
+  autoReplyAiEnabled        Boolean @default(true) // AI answers when no keyword rule matches
+  autoReplyGreeting         String  @default("Hi {{name}}! Thanks for messaging Arceus India. Our team will join this chat in a moment. Meanwhile, tell me which machine you are looking for - filling, packing or sealing?")
+  autoReplyAwayBody         String  @default("Hi {{name}}, thanks for your message! Our office is closed right now (9 AM - 7 PM IST). I have noted your enquiry and our team will reply first thing tomorrow.")
+  businessHoursEnabled      Boolean @default(false)
+  businessHoursStart        Int     @default(9) // hour of day (0-23)
+  businessHoursEnd          Int     @default(19)
+  autoReplyCooldownMin      Int     @default(30) // minimum minutes between two auto replies on one thread
+  aiReplyPersona            String  @default("You are a friendly Indian sales rep at Arceus India (industrial packaging & filling machinery). Reply in simple English with a warm tone, max 3 short sentences. Understand Hinglish and reply in the same language the customer used. Ask one clarifying question about their requirement (product, pack size, output per minute). Never invent prices or delivery dates - say the team will share a quotation.")
+  notifyOnAutoReply         Boolean @default(true) // in-app notification when AI/rules reply for the owner
 }

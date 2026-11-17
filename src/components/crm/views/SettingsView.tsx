@@ -5,12 +5,14 @@ import {
   BellRing,
   Building2,
   CheckCircle2,
+  Clock,
   Database,
   Download,
   Info,
   Loader2,
   Mail,
   MessageCircle,
+  MessageSquareReply,
   Play,
   Save,
   Send,
@@ -205,6 +207,19 @@ export function SettingsView() {
   const [nvidiaApiKey, setNvidiaApiKey] = useState("");
   const [claudeApiKey, setClaudeApiKey] = useState("");
 
+  // Auto-reply engine (unified inbox)
+  const [autoReplyEnabled, setAutoReplyEnabled] = useState(true);
+  const [autoReplyAiEnabled, setAutoReplyAiEnabled] = useState(true);
+  const [autoReplyGreeting, setAutoReplyGreeting] = useState("");
+  const [autoReplyAwayBody, setAutoReplyAwayBody] = useState("");
+  const [businessHoursEnabled, setBusinessHoursEnabled] = useState(false);
+  const [businessHoursStart, setBusinessHoursStart] = useState("9");
+  const [businessHoursEnd, setBusinessHoursEnd] = useState("19");
+  const [autoReplyCooldownMin, setAutoReplyCooldownMin] = useState("30");
+  const [aiReplyPersona, setAiReplyPersona] = useState("");
+  const [notifyOnAutoReply, setNotifyOnAutoReply] = useState(true);
+  const [savingAutoReply, setSavingAutoReply] = useState(false);
+
   const [savingCompany, setSavingCompany] = useState(false);
   const [savingEmail, setSavingEmail] = useState(false);
   const [savingGateway, setSavingGateway] = useState(false);
@@ -254,6 +269,16 @@ export function SettingsView() {
     setGeminiApiKey(settings.geminiApiKey || "");
     setNvidiaApiKey(settings.nvidiaApiKey || "");
     setClaudeApiKey(settings.claudeApiKey || "");
+    setAutoReplyEnabled(Boolean(settings.autoReplyEnabled));
+    setAutoReplyAiEnabled(Boolean(settings.autoReplyAiEnabled));
+    setAutoReplyGreeting(settings.autoReplyGreeting || "");
+    setAutoReplyAwayBody(settings.autoReplyAwayBody || "");
+    setBusinessHoursEnabled(Boolean(settings.businessHoursEnabled));
+    setBusinessHoursStart(String(settings.businessHoursStart ?? 9));
+    setBusinessHoursEnd(String(settings.businessHoursEnd ?? 19));
+    setAutoReplyCooldownMin(String(settings.autoReplyCooldownMin ?? 30));
+    setAiReplyPersona(settings.aiReplyPersona || "");
+    setNotifyOnAutoReply(Boolean(settings.notifyOnAutoReply));
   }, [settings]);
 
   const putSettings = async (patch: Partial<Settings>): Promise<boolean> => {
@@ -351,6 +376,23 @@ export function SettingsView() {
       appBaseUrl: appBaseUrl.trim(),
     });
     setSavingAutomation(false);
+  };
+
+  const saveAutoReply = async () => {
+    setSavingAutoReply(true);
+    await putSettings({
+      autoReplyEnabled,
+      autoReplyAiEnabled,
+      autoReplyGreeting,
+      autoReplyAwayBody,
+      businessHoursEnabled,
+      businessHoursStart: Math.max(0, Math.min(23, Number(businessHoursStart) || 9)),
+      businessHoursEnd: Math.max(1, Math.min(24, Number(businessHoursEnd) || 19)),
+      autoReplyCooldownMin: Math.max(1, Math.min(720, Number(autoReplyCooldownMin) || 30)),
+      aiReplyPersona,
+      notifyOnAutoReply,
+    });
+    setSavingAutoReply(false);
   };
 
   const runAutomationsNow = async () => {
@@ -1027,6 +1069,150 @@ export function SettingsView() {
               <Button onClick={saveAutomation} disabled={savingAutomation}>
                 {savingAutomation ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                 Save automation settings
+              </Button>
+            </div>
+          </SettingsCard>
+
+          {/* Auto Reply engine */}
+          <SettingsCard
+            icon={MessageSquareReply}
+            tone="violet"
+            className="lg:col-span-2"
+            title="Auto-Reply Engine (AI Receptionist)"
+            description="Every incoming WhatsApp / Email is answered instantly - keyword rules first, then AI"
+          >
+            <div className="grid gap-4">
+              <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+                The engine answers inbound customer messages on the Unified Inbox: keyword rules fire first, then the AI
+                receptionist replies using your catalog. Replies go out after a small human-like delay and never twice
+                within the cool-down window, so WhatsApp never flags the number. Not-Interested and Do-Not-Contact leads
+                are always skipped.
+              </p>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5">
+                  <div className="min-w-0">
+                    <Label htmlFor="auto-reply-master" className="text-sm font-medium">
+                      Auto-reply master switch
+                    </Label>
+                    <p className="text-xs text-muted-foreground">Off = no automatic replies anywhere</p>
+                  </div>
+                  <Switch id="auto-reply-master" checked={autoReplyEnabled} onCheckedChange={setAutoReplyEnabled} />
+                </div>
+                <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5">
+                  <div className="min-w-0">
+                    <Label htmlFor="auto-reply-ai" className="text-sm font-medium">
+                      AI replies when no rule matches
+                    </Label>
+                    <p className="text-xs text-muted-foreground">Uses your AI provider chain (GLM / Gemini / NVIDIA / Claude)</p>
+                  </div>
+                  <Switch id="auto-reply-ai" checked={autoReplyAiEnabled} onCheckedChange={setAutoReplyAiEnabled} />
+                </div>
+                <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5">
+                  <div className="min-w-0">
+                    <Label htmlFor="auto-reply-notify" className="text-sm font-medium">
+                      Notify me on every auto-reply
+                    </Label>
+                    <p className="text-xs text-muted-foreground">In-app alert with what was sent and to whom</p>
+                  </div>
+                  <Switch id="auto-reply-notify" checked={notifyOnAutoReply} onCheckedChange={setNotifyOnAutoReply} />
+                </div>
+                <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5">
+                  <div className="min-w-0">
+                    <Label htmlFor="business-hours" className="text-sm font-medium">
+                      Business hours &amp; away message
+                    </Label>
+                    <p className="text-xs text-muted-foreground">Outside hours the away message answers instead</p>
+                  </div>
+                  <Switch id="business-hours" checked={businessHoursEnabled} onCheckedChange={setBusinessHoursEnabled} />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+                <Field label="Office opens (hour)" htmlFor="bh-start">
+                  <Select
+                    value={businessHoursStart}
+                    onValueChange={(v) => setBusinessHoursStart(v)}
+                  >
+                    <SelectTrigger id="bh-start"><SelectValue /></SelectTrigger>
+                    <SelectContent className="max-h-72">
+                      {Array.from({ length: 24 }, (_, h) => (
+                        <SelectItem key={h} value={String(h)}>{String(h).padStart(2, "0")}:00</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+                <Field label="Office closes (hour)" htmlFor="bh-end">
+                  <Select
+                    value={businessHoursEnd}
+                    onValueChange={(v) => setBusinessHoursEnd(v)}
+                  >
+                    <SelectTrigger id="bh-end"><SelectValue /></SelectTrigger>
+                    <SelectContent className="max-h-72">
+                      {Array.from({ length: 24 }, (_, h) => (
+                        <SelectItem key={h + 1} value={String(h + 1)}>{String(h + 1).padStart(2, "0")}:00</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+                <Field
+                  label="Auto-reply cool-down (min)"
+                  htmlFor="auto-reply-cooldown"
+                  hint="Minimum gap between two automatic replies on one chat - stops loops"
+                >
+                  <Input
+                    id="auto-reply-cooldown"
+                    inputMode="numeric"
+                    value={autoReplyCooldownMin}
+                    onChange={(e) => setAutoReplyCooldownMin(e.target.value.replace(/[^0-9]/g, ""))}
+                    placeholder="30"
+                  />
+                </Field>
+              </div>
+
+              <Field label="First-message greeting" htmlFor="auto-reply-greeting" hint="Sent when a brand-new chat writes in ({{name}} supported)">
+                <Textarea
+                  id="auto-reply-greeting"
+                  rows={2}
+                  value={autoReplyGreeting}
+                  onChange={(e) => setAutoReplyGreeting(e.target.value)}
+                  placeholder="Hi {{name}}! Thanks for messaging us..."
+                  className="scrollbar-slim"
+                />
+              </Field>
+              <Field label="Away message (outside office hours)" htmlFor="auto-reply-away">
+                <Textarea
+                  id="auto-reply-away"
+                  rows={2}
+                  value={autoReplyAwayBody}
+                  onChange={(e) => setAutoReplyAwayBody(e.target.value)}
+                  placeholder="Hi {{name}}, our office is closed right now..."
+                  className="scrollbar-slim"
+                />
+              </Field>
+              <Field
+                label="AI receptionist persona"
+                htmlFor="ai-persona"
+                hint="How the AI talks when answering customers - language style, tone, limits"
+              >
+                <Textarea
+                  id="ai-persona"
+                  rows={3}
+                  value={aiReplyPersona}
+                  onChange={(e) => setAiReplyPersona(e.target.value)}
+                  className="scrollbar-slim"
+                />
+              </Field>
+              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Clock className="h-3.5 w-3.5" />
+                Webhook setup: point your Evolution API / email bridge to <code className="font-mono">/api/webhooks/whatsapp</code> and{" "}
+                <code className="font-mono">/api/webhooks/email</code>. Test replies from Inbox -&gt; simulate customer message.
+              </p>
+            </div>
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+              <Button onClick={saveAutoReply} disabled={savingAutoReply}>
+                {savingAutoReply ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                Save auto-reply settings
               </Button>
             </div>
           </SettingsCard>

@@ -26,6 +26,7 @@ import {
   CalendarCheck,
   Mail,
   MessageCircle,
+  Inbox as InboxIcon,
   Megaphone,
   Bot,
   UsersRound,
@@ -56,6 +57,7 @@ const TeamView = dynamic(() => import("@/components/crm/views/TeamView").then((m
 const SettingsView = dynamic(() => import("@/components/crm/views/SettingsView").then((m) => m.SettingsView), { loading: () => <ViewSkeleton /> });
 const CampaignsView = dynamic(() => import("@/components/crm/views/CampaignsView").then((m) => m.CampaignsView), { loading: () => <ViewSkeleton /> });
 const AiTeamView = dynamic(() => import("@/components/crm/views/AiTeamView").then((m) => m.AiTeamView), { loading: () => <ViewSkeleton /> });
+const InboxView = dynamic(() => import("@/components/crm/views/InboxView").then((m) => m.InboxView), { loading: () => <ViewSkeleton /> });
 
 function ViewSkeleton() {
   return (
@@ -87,6 +89,7 @@ const NAV: { group: string; items: { id: ViewId; label: string; icon: React.Comp
   {
     group: "Outreach",
     items: [
+      { id: "inbox", label: "Inbox", icon: InboxIcon },
       { id: "email", label: "Email", icon: Mail },
       { id: "whatsapp", label: "WhatsApp", icon: MessageCircle },
       { id: "campaigns", label: "Bulk Campaigns", icon: Megaphone },
@@ -110,6 +113,7 @@ const VIEW_TITLES: Record<ViewId, string> = {
   leads: "Leads",
   pipeline: "Pipeline",
   followups: "Follow-ups",
+  inbox: "Unified Inbox",
   email: "Email Outreach",
   whatsapp: "WhatsApp Outreach",
   campaigns: "Bulk Campaigns",
@@ -155,6 +159,13 @@ export function CrmApp() {
 
   const { data: team } = useApi<TeamMemberLite[]>("/api/team", [dataVersion]);
   const { data: dueFollowups, refetch: refetchDue } = useApi<FollowUpLite[]>("/api/followups?status=PENDING", [dataVersion]);
+  // Unified inbox unread badge (polled every 30s alongside notifications)
+  const { data: inboxMeta, refetch: refetchInboxMeta } = useApi<{ unreadTotal: number; open: number }>("/api/conversations?meta=1", [dataVersion]);
+  useEffect(() => {
+    const t = setInterval(() => refetchInboxMeta(), 30000);
+    return () => clearInterval(t);
+  }, [refetchInboxMeta]);
+  const inboxUnread = inboxMeta?.unreadTotal || 0;
 
   // Automation alerts (missed follow-ups, cool-downs, forwarded leads)
   const { data: notifData, refetch: refetchNotifs } = useApi<{ items: Notification[]; unread: number }>("/api/notifications", [notifOpen, dataVersion]);
@@ -252,7 +263,7 @@ export function CrmApp() {
                       onClick={() => setView(item.id)}
                       aria-current={active ? "page" : undefined}
                       title={collapsed ? item.label : undefined}
-                      className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors ${
+                      className={`relative flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors ${
                         active
                           ? "bg-primary text-primary-foreground shadow-sm"
                           : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
@@ -262,6 +273,12 @@ export function CrmApp() {
                       {!collapsed && <span>{item.label}</span>}
                       {!collapsed && item.id === "followups" && overdue.length > 0 && (
                         <span className="ml-auto rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">{overdue.length}</span>
+                      )}
+                      {!collapsed && item.id === "inbox" && inboxUnread > 0 && (
+                        <span className="ml-auto rounded-full bg-emerald-500 px-1.5 py-0.5 text-[10px] font-bold text-white">{inboxUnread}</span>
+                      )}
+                      {collapsed && item.id === "inbox" && inboxUnread > 0 && (
+                        <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-emerald-500" aria-hidden />
                       )}
                     </button>
                   </li>
@@ -437,6 +454,7 @@ export function CrmApp() {
             {view === "leads" && <LeadsView />}
             {view === "pipeline" && <PipelineView />}
             {view === "followups" && <FollowUpsView />}
+            {view === "inbox" && <InboxView />}
             {view === "email" && <EmailCenterView />}
             {view === "whatsapp" && <WhatsAppCenterView />}
             {view === "campaigns" && <CampaignsView />}

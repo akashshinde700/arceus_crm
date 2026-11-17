@@ -206,6 +206,57 @@ export interface AiChatMessage {
   createdAt: string;
 }
 
+export interface ChatMessage {
+  id: string;
+  conversationId: string;
+  direction: string; // IN | OUT
+  author: string; // contact | agent | system | ai:receptionist
+  body: string;
+  mediaUrl?: string | null;
+  mediaMime?: string | null;
+  mediaName?: string | null;
+  subject?: string | null;
+  status: string; // DELIVERED | SENT | FAILED | SIMULATED
+  error?: string | null;
+  viaAi: boolean;
+  viaRule?: string | null;
+  createdAt: string;
+}
+
+export interface Conversation {
+  id: string;
+  contactId?: string | null;
+  contact?: Contact | null;
+  channel: string; // WHATSAPP | EMAIL
+  identifier: string;
+  status: string; // OPEN | RESOLVED
+  subject?: string | null;
+  unread: number;
+  lastMessageAt: string;
+  lastMessagePreview: string;
+  assignedToId?: string | null;
+  assignedTo?: TeamMember | null;
+  autoReplied: number;
+  aiHandled: boolean;
+  createdAt: string;
+  messages?: ChatMessage[];
+}
+
+export interface AutoReplyRule {
+  id: string;
+  name: string;
+  channel: string; // ALL | WHATSAPP | EMAIL
+  matchType: string; // CONTAINS_ANY | CONTAINS_ALL | REGEX
+  keywords: string;
+  replyText: string;
+  mediaUrl?: string | null;
+  priority: number;
+  enabled: boolean;
+  aiEnhance: boolean;
+  hitCount: number;
+  createdAt: string;
+}
+
 export interface Settings {
   id: string;
   companyName: string;
@@ -242,6 +293,17 @@ export interface Settings {
   geminiApiKey: string;
   nvidiaApiKey: string;
   claudeApiKey: string;
+  // Auto-reply engine
+  autoReplyEnabled: boolean;
+  autoReplyAiEnabled: boolean;
+  autoReplyGreeting: string;
+  autoReplyAwayBody: string;
+  businessHoursEnabled: boolean;
+  businessHoursStart: number;
+  businessHoursEnd: number;
+  autoReplyCooldownMin: number;
+  aiReplyPersona: string;
+  notifyOnAutoReply: boolean;
 }
 
 export interface GeneratedLead {
@@ -289,6 +351,7 @@ export type ViewId =
   | "leads"
   | "pipeline"
   | "followups"
+  | "inbox"
   | "email"
   | "whatsapp"
   | "campaigns"
