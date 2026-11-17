@@ -254,4 +254,9 @@ model Settings {
   // Imports
   indiamartApiKey    String  @default("")
   metaVerifyToken    String  @default("arceus-crm")
+  // AI providers (fallback chain: built-in SDK -> GLM -> Gemini -> NVIDIA -> Claude)
+  glmApiKey          String  @default("") // Zhipu GLM open.bigmodel.cn (glm-4-flash is free tier)
+  geminiApiKey       String  @default("") // Google AI Studio (gemini-2.0-flash free tier)
+  nvidiaApiKey       String  @default("") // build.nvidia.com (llama-3.3-70b free tier)
+  claudeApiKey       String  @default("") // Anthropic console (claude-3-5-haiku)
 }

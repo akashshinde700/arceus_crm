@@ -14,6 +14,7 @@ import {
   Play,
   Save,
   Send,
+  Sparkles,
   Zap,
 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -65,6 +66,16 @@ interface AutomationRunResult {
   errors?: string[];
 }
 
+interface AiTestResult {
+  ok: boolean;
+  provider?: string;
+  reply?: string;
+  tried?: string[];
+  note?: string;
+  hint?: string;
+  error?: string;
+}
+
 /* ---------------- Small building blocks ---------------- */
 
 function SettingsCard({
@@ -74,24 +85,39 @@ function SettingsCard({
   children,
   className,
   tone,
+  badge,
 }: {
   icon: React.ComponentType<{ className?: string }>;
   title: string;
   description: string;
   children: React.ReactNode;
   className?: string;
-  tone?: "emerald";
+  tone?: "emerald" | "violet";
+  badge?: React.ReactNode;
 }) {
-  const iconWrapClass = tone === "emerald" ? "bg-emerald-100 dark:bg-emerald-500/15" : "bg-muted";
-  const iconClass = tone === "emerald" ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground";
+  const iconWrapClass =
+    tone === "emerald"
+      ? "bg-emerald-100 dark:bg-emerald-500/15"
+      : tone === "violet"
+        ? "bg-violet-100 dark:bg-violet-500/15"
+        : "bg-muted";
+  const iconClass =
+    tone === "emerald"
+      ? "text-emerald-600 dark:text-emerald-400"
+      : tone === "violet"
+        ? "text-violet-600 dark:text-violet-400"
+        : "text-muted-foreground";
   return (
     <Card className={cn("p-4 sm:p-6", className)}>
       <div className="flex items-center gap-3">
         <span className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-lg", iconWrapClass)}>
           <Icon className={cn("h-4 w-4", iconClass)} />
         </span>
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold leading-tight">{title}</h2>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-semibold leading-tight">{title}</h2>
+            {badge}
+          </div>
           <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
         </div>
       </div>
@@ -171,6 +197,12 @@ export function SettingsView() {
   const [indiamartApiKey, setIndiamartApiKey] = useState("");
   const [metaVerifyToken, setMetaVerifyToken] = useState("");
 
+  // AI lead generation providers
+  const [glmApiKey, setGlmApiKey] = useState("");
+  const [geminiApiKey, setGeminiApiKey] = useState("");
+  const [nvidiaApiKey, setNvidiaApiKey] = useState("");
+  const [claudeApiKey, setClaudeApiKey] = useState("");
+
   const [savingCompany, setSavingCompany] = useState(false);
   const [savingEmail, setSavingEmail] = useState(false);
   const [savingGateway, setSavingGateway] = useState(false);
@@ -181,6 +213,9 @@ export function SettingsView() {
   const [exporting, setExporting] = useState(false);
   const [savingAutomation, setSavingAutomation] = useState(false);
   const [runningAutomations, setRunningAutomations] = useState(false);
+  const [savingAi, setSavingAi] = useState(false);
+  const [testingAi, setTestingAi] = useState(false);
+  const [aiActiveProvider, setAiActiveProvider] = useState<string | null>(null);
 
   // Hydrate local form state once settings arrive (and after each save refetch)
   useEffect(() => {
@@ -212,6 +247,10 @@ export function SettingsView() {
     setNotInterestedCooldownDays(String(settings.notInterestedCooldownDays ?? 10));
     setIndiamartApiKey(settings.indiamartApiKey || "");
     setMetaVerifyToken(settings.metaVerifyToken || "");
+    setGlmApiKey(settings.glmApiKey || "");
+    setGeminiApiKey(settings.geminiApiKey || "");
+    setNvidiaApiKey(settings.nvidiaApiKey || "");
+    setClaudeApiKey(settings.claudeApiKey || "");
   }, [settings]);
 
   const putSettings = async (patch: Partial<Settings>): Promise<boolean> => {
@@ -348,6 +387,49 @@ export function SettingsView() {
       setWaResult({ ok: false, error: e instanceof Error ? e.message : "Connection failed." });
     } finally {
       setTesting(false);
+    }
+  };
+
+  const saveAiKeys = async () => {
+    setSavingAi(true);
+    await putSettings({
+      glmApiKey: glmApiKey.trim(),
+      geminiApiKey: geminiApiKey.trim(),
+      nvidiaApiKey: nvidiaApiKey.trim(),
+      claudeApiKey: claudeApiKey.trim(),
+    });
+    setSavingAi(false);
+  };
+
+  const testAiProviders = async () => {
+    setTestingAi(true);
+    try {
+      // apiFetch throws on non-2xx and would drop the `hint` of the 502 body, so read the probe response directly.
+      const res = await fetch("/api/ai/test", { method: "POST", headers: { "Content-Type": "application/json" } });
+      const data = (await res.json().catch(() => null)) as AiTestResult | null;
+      if (res.ok && data?.ok && data.provider) {
+        setAiActiveProvider(data.provider);
+        toast({
+          title: `AI online via ${data.provider}`,
+          description: data.note || data.reply || "The fallback chain is answering.",
+        });
+      } else {
+        setAiActiveProvider(null);
+        toast({
+          title: "AI test failed",
+          description: data?.hint || data?.error || "All providers failed. Save a fallback key above and try again.",
+          variant: "destructive",
+        });
+      }
+    } catch (e) {
+      setAiActiveProvider(null);
+      toast({
+        title: "AI test failed",
+        description: e instanceof Error ? e.message : "Connection failed.",
+        variant: "destructive",
+      });
+    } finally {
+      setTestingAi(false);
     }
   };
 
@@ -612,6 +694,101 @@ export function SettingsView() {
               <Button onClick={saveGateway} disabled={savingGateway}>
                 {savingGateway ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                 Save gateway
+              </Button>
+            </div>
+          </SettingsCard>
+
+          {/* AI lead generation providers */}
+          <SettingsCard
+            icon={Sparkles}
+            tone="violet"
+            title="AI Lead Generation - Providers"
+            description="Optional free API keys powering AI lead discovery, scoring and drafting"
+            badge={
+              aiActiveProvider ? (
+                <Badge className="border-transparent bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                  AI active - {aiActiveProvider}
+                </Badge>
+              ) : undefined
+            }
+          >
+            <div className="grid gap-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field
+                  label="GLM API key (Zhipu BigModel)"
+                  htmlFor="glm-key"
+                  hint="Free tier key from open.bigmodel.cn - model glm-4-flash"
+                >
+                  <Input
+                    id="glm-key"
+                    type="password"
+                    aria-label="GLM API key (Zhipu BigModel)"
+                    value={glmApiKey}
+                    onChange={(e) => setGlmApiKey(e.target.value)}
+                    placeholder="Paste your BigModel key"
+                  />
+                </Field>
+                <Field
+                  label="Google Gemini API key"
+                  htmlFor="gemini-key"
+                  hint="Free key from aistudio.google.com - model gemini-2.0-flash"
+                >
+                  <Input
+                    id="gemini-key"
+                    type="password"
+                    aria-label="Google Gemini API key"
+                    value={geminiApiKey}
+                    onChange={(e) => setGeminiApiKey(e.target.value)}
+                    placeholder="Paste your Gemini key"
+                  />
+                </Field>
+                <Field
+                  label="NVIDIA API key"
+                  htmlFor="nvidia-key"
+                  hint="Free key from build.nvidia.com - model llama-3.3-70b-instruct"
+                >
+                  <Input
+                    id="nvidia-key"
+                    type="password"
+                    aria-label="NVIDIA API key"
+                    value={nvidiaApiKey}
+                    onChange={(e) => setNvidiaApiKey(e.target.value)}
+                    placeholder="Paste your NVIDIA key"
+                  />
+                </Field>
+                <Field
+                  label="Claude API key (Anthropic)"
+                  htmlFor="claude-key"
+                  hint="From console.anthropic.com - model claude-3-5-haiku"
+                >
+                  <Input
+                    id="claude-key"
+                    type="password"
+                    aria-label="Claude API key (Anthropic)"
+                    value={claudeApiKey}
+                    onChange={(e) => setClaudeApiKey(e.target.value)}
+                    placeholder="Paste your Claude key"
+                  />
+                </Field>
+              </div>
+              <Alert>
+                <Info className="h-4 w-4" />
+                <AlertTitle>Fallback chain</AlertTitle>
+                <AlertDescription>
+                  {
+                    "AI runs on a fallback chain: 1) Built-in GLM SDK (free, always on) -> 2) your GLM key -> 3) Gemini -> 4) NVIDIA -> 5) Claude. If one provider is down or rate-limited, the next one answers automatically. Keys are optional - the built-in SDK already works."
+                  }
+                </AlertDescription>
+              </Alert>
+            </div>
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+              <Button variant="outline" onClick={testAiProviders} disabled={testingAi}>
+                {testingAi ? <Loader2 className="h-4 w-4 animate-spin" /> : <Zap className="h-4 w-4" />}
+                Test AI providers
+              </Button>
+              <Button onClick={saveAiKeys} disabled={savingAi}>
+                {savingAi ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                Save AI keys
               </Button>
             </div>
           </SettingsCard>

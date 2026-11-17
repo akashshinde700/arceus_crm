@@ -20,6 +20,8 @@ import {
   BellOff,
   RefreshCw,
   Loader2,
+  Share2,
+  Sparkles,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -84,6 +86,7 @@ import {
 } from "@/components/crm/shared";
 import { CONTACT_STATUSES, LEAD_SOURCES, type Contact, type Settings, type TeamMember } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { AILeadsDialog } from "./AILeadsDialog";
 import { ImportDialog } from "./ImportDialog";
 
 /* ---------- shared bits ---------- */
@@ -675,6 +678,170 @@ function ForwardDialog({
   );
 }
 
+/* ---------- split leads among team dialog ---------- */
+
+type SplitScope = "NEW" | "UNASSIGNED" | "ALL_OPEN";
+
+const SPLIT_SCOPES: { value: SplitScope; label: string }[] = [
+  { value: "NEW", label: "New leads" },
+  { value: "UNASSIGNED", label: "New + unassigned" },
+  { value: "ALL_OPEN", label: "All open leads" },
+];
+
+function SplitLeadsDialog({
+  open,
+  onOpenChange,
+  team,
+  onDone,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  team: TeamMember[];
+  onDone: () => void;
+}) {
+  const { toast } = useToast();
+  const currentUserId = useCrmStore((s) => s.currentUserId);
+  const activeMembers = useMemo(() => team.filter((m) => m.active), [team]);
+  const [scopes, setScopes] = useState<Record<SplitScope, number> | null>(null);
+  const [scope, setScope] = useState<SplitScope>("NEW");
+  const [memberIds, setMemberIds] = useState<Set<string>>(new Set());
+  const [loadingCounts, setLoadingCounts] = useState(false);
+  const [splitting, setSplitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setScope("NEW");
+    setMemberIds(new Set());
+    setError(null);
+    setLoadingCounts(true);
+    apiFetch<{ scopes: Record<SplitScope, number> }>("/api/contacts/distribute")
+      .then((res) => setScopes(res.scopes))
+      .catch(() => setScopes(null))
+      .finally(() => setLoadingCounts(false));
+  }, [open]);
+
+  function toggleMember(id: string) {
+    setMemberIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function handleSplit() {
+    if (memberIds.size === 0) {
+      setError("Select at least one team member.");
+      return;
+    }
+    setSplitting(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{
+        assigned: number;
+        allocation: { memberId: string; name: string; count: number }[];
+      }>("/api/contacts/distribute", {
+        method: "POST",
+        body: JSON.stringify({ memberIds: [...memberIds], scope, userId: currentUserId }),
+      });
+      toast({
+        title: `${res.assigned} lead${res.assigned === 1 ? "" : "s"} split across team`,
+        description: res.allocation.map((a) => `${a.name}: ${a.count}`).join(", "),
+      });
+      onOpenChange(false);
+      onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Split failed. Please try again.");
+    } finally {
+      setSplitting(false);
+    }
+  }
+
+  const scopeCount = scopes?.[scope];
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto scrollbar-slim sm:max-w-md">
+        <DialogHeader className="pb-2">
+          <DialogTitle>Split leads</DialogTitle>
+          <DialogDescription>
+            Deal out a batch of leads evenly across selected teammates - fair shuffle, round-robin
+            split. Every lead gets an activity trail entry.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4 py-2">
+          <div className="space-y-1.5">
+            <Label>Which leads</Label>
+            <Select value={scope} onValueChange={(v) => setScope(v as SplitScope)}>
+              <SelectTrigger className="w-full" aria-label="Lead scope to split">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SPLIT_SCOPES.map((s) => (
+                  <SelectItem key={s.value} value={s.value}>
+                    {s.label}
+                    {scopes ? ` (${scopes[s.value]})` : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {scopeCount !== undefined && (
+              <p className="text-xs text-muted-foreground">
+                {scopeCount} lead{scopeCount === 1 ? "" : "s"} in this scope will be distributed.
+              </p>
+            )}
+          </div>
+          <div className="space-y-1.5">
+            <Label>Team members</Label>
+            {loadingCounts ? (
+              <div className="flex items-center gap-2 py-2 text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" /> Loading...
+              </div>
+            ) : activeMembers.length === 0 ? (
+              <p className="text-xs text-amber-600 dark:text-amber-400">
+                No active team members found - add one in the Team view first.
+              </p>
+            ) : (
+              <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border p-2 scrollbar-slim">
+                {activeMembers.map((m) => (
+                  <div key={m.id} className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm">
+                    <Checkbox
+                      checked={memberIds.has(m.id)}
+                      onCheckedChange={() => toggleMember(m.id)}
+                      aria-label={`Select ${m.name}`}
+                    />
+                    <span className="truncate">{m.name}</span>
+                    <span className="ml-auto shrink-0 text-xs text-muted-foreground">{m.role}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          {error && (
+            <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">
+              {error}
+            </p>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={splitting}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void handleSplit()}
+              disabled={splitting || memberIds.size === 0 || activeMembers.length === 0}
+            >
+              {splitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
+              {splitting ? "Splitting..." : "Split leads"}
+            </Button>
+          </DialogFooter>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /* ---------- actions dropdown (shared by table rows + mobile cards) ---------- */
 
 function LeadActionsMenu({
@@ -757,6 +924,8 @@ export function LeadsView() {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Contact | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [ailOpen, setAilOpen] = useState(false);
+  const [splitOpen, setSplitOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Contact | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -919,6 +1088,11 @@ export function LeadsView() {
     void contacts.refetch();
   }
 
+  function handleAiImported(_info: { created: number; autoOutreach: number }) {
+    bumpDataVersion();
+    void contacts.refetch();
+  }
+
   function clearFilters() {
     setSearchInput("");
     setSearch("");
@@ -1045,6 +1219,16 @@ export function LeadsView() {
           <>
             <Button variant="outline" onClick={() => setImportOpen(true)}>
               <Upload className="h-4 w-4" /> Import
+            </Button>
+            <Button
+              onClick={() => setAilOpen(true)}
+              className="bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-700"
+              aria-label="Generate leads with AI"
+            >
+              <Sparkles className="h-4 w-4" /> AI Leads
+            </Button>
+            <Button variant="outline" onClick={() => setSplitOpen(true)} aria-label="Split leads among team">
+              <Share2 className="h-4 w-4" /> Split leads
             </Button>
             <Button onClick={openAdd}>
               <Plus className="h-4 w-4" /> Add Lead
@@ -1466,6 +1650,20 @@ export function LeadsView() {
 
       {/* Import dialog */}
       <ImportDialog open={importOpen} onOpenChange={setImportOpen} onImported={handleImported} />
+
+      {/* AI Lead Finder dialog */}
+      <AILeadsDialog open={ailOpen} onOpenChange={setAilOpen} onImported={handleAiImported} />
+
+      {/* Split leads dialog */}
+      <SplitLeadsDialog
+        open={splitOpen}
+        onOpenChange={setSplitOpen}
+        team={teamMembers}
+        onDone={() => {
+          bumpDataVersion();
+          void contacts.refetch();
+        }}
+      />
 
       {/* Forward to team dialog */}
       <ForwardDialog

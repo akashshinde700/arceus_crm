@@ -203,6 +203,23 @@ export interface Settings {
   notInterestedCooldownDays: number;
   indiamartApiKey: string;
   metaVerifyToken: string;
+  glmApiKey: string;
+  geminiApiKey: string;
+  nvidiaApiKey: string;
+  claudeApiKey: string;
+}
+
+export interface GeneratedLead {
+  name: string;
+  company?: string;
+  email?: string;
+  phone?: string;
+  city?: string;
+  industry?: string;
+  interest?: string;
+  sourceUrl?: string;
+  score: number;
+  reason: string;
 }
 
 export interface DashboardStats {

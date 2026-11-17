@@ -20,6 +20,7 @@ export async function PUT(req: NextRequest) {
       "autoOutreachEmailSubject", "autoOutreachEmailBody", "autoOutreachWaBody", "autoOutreachMediaUrl",
       "followUpNudgeWaBody", "followUpNudgeEmailSubject", "followUpNudgeEmailBody",
       "indiamartApiKey", "metaVerifyToken",
+      "glmApiKey", "geminiApiKey", "nvidiaApiKey", "claudeApiKey",
     ]) {
       if (key in body) data[key] = body[key] ?? "";
     }
