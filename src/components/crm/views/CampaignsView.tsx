@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 
 import { EmptyState, PageHeader } from "@/components/crm/shared";
+import { AttachmentPicker, MediaPicker, type EmailAttachment } from "@/components/crm/MediaPicker";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -384,6 +385,7 @@ export function CampaignsView() {
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [mediaUrl, setMediaUrl] = useState("");
+  const [attachments, setAttachments] = useState<EmailAttachment[]>([]);
   const [sending, setSending] = useState(false);
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -481,6 +483,7 @@ export function CampaignsView() {
           subject: channel === "EMAIL" ? subject.trim() : undefined,
           body: body.trim(),
           mediaUrl: mediaUrl.trim() || undefined,
+          attachments: channel === "EMAIL" && attachments.length ? attachments : undefined,
           audience: {
             statuses,
             sources: source !== "all" ? [source] : undefined,
@@ -493,6 +496,7 @@ export function CampaignsView() {
       setSubject("");
       setBody("");
       setMediaUrl("");
+      setAttachments([]);
       setTag("");
       await refetchCampaigns();
       await refetchContacts();
@@ -833,20 +837,25 @@ export function CampaignsView() {
               ))}
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="campaign-media">Media URL (optional)</Label>
-              <Input
-                id="campaign-media"
-                type="url"
-                placeholder="https://arceusindia.com/catalog.pdf"
-                value={mediaUrl}
-                onChange={(e) => setMediaUrl(e.target.value)}
-                autoComplete="off"
-              />
-              <p className="text-xs text-muted-foreground">
-                Email me attachment, WhatsApp me media (image/PDF link).
-              </p>
-            </div>
+            {channel === "WHATSAPP" ? (
+              <MediaPicker idPrefix="campaign-media" label="Attach media (optional)" value={mediaUrl} onChange={setMediaUrl} />
+            ) : (
+              <div className="space-y-2">
+                <Label htmlFor="campaign-media">Media URL (optional)</Label>
+                <Input
+                  id="campaign-media"
+                  type="url"
+                  placeholder="https://arceusindia.com/catalog.pdf"
+                  value={mediaUrl}
+                  onChange={(e) => setMediaUrl(e.target.value)}
+                  autoComplete="off"
+                />
+                <AttachmentPicker idPrefix="campaign-att" value={attachments} onChange={setAttachments} />
+                <p className="text-xs text-muted-foreground">
+                  Attachments (multiple files allowed) are attached to every email; the media URL is added as a downloadable link.
+                </p>
+              </div>
+            )}
           </div>
 
           {/* Delay info */}

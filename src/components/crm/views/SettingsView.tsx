@@ -34,6 +34,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { PageHeader } from "@/components/crm/shared";
+import { MediaPicker } from "@/components/crm/MediaPicker";
 import { useToast } from "@/hooks/use-toast";
 import { apiFetch, formatMoney, useApi } from "@/lib/crm-client";
 import { useCrmStore } from "@/lib/store";
@@ -196,6 +197,7 @@ export function SettingsView() {
   const [notInterestedCooldownDays, setNotInterestedCooldownDays] = useState("10");
   const [indiamartApiKey, setIndiamartApiKey] = useState("");
   const [metaVerifyToken, setMetaVerifyToken] = useState("");
+  const [appBaseUrl, setAppBaseUrl] = useState("");
 
   // AI lead generation providers
   const [glmApiKey, setGlmApiKey] = useState("");
@@ -247,6 +249,7 @@ export function SettingsView() {
     setNotInterestedCooldownDays(String(settings.notInterestedCooldownDays ?? 10));
     setIndiamartApiKey(settings.indiamartApiKey || "");
     setMetaVerifyToken(settings.metaVerifyToken || "");
+    setAppBaseUrl(settings.appBaseUrl || "");
     setGlmApiKey(settings.glmApiKey || "");
     setGeminiApiKey(settings.geminiApiKey || "");
     setNvidiaApiKey(settings.nvidiaApiKey || "");
@@ -345,6 +348,7 @@ export function SettingsView() {
       notInterestedCooldownDays: Math.max(1, Number(notInterestedCooldownDays) || 10),
       indiamartApiKey: indiamartApiKey.trim(),
       metaVerifyToken: metaVerifyToken.trim(),
+      appBaseUrl: appBaseUrl.trim(),
     });
     setSavingAutomation(false);
   };
@@ -829,20 +833,17 @@ export function SettingsView() {
                       placeholder="Arceus India - Packaging Machinery Catalog for {{company}}"
                     />
                   </Field>
-                  <Field
-                    label="Catalog / media URL"
-                    htmlFor="auto-media-url"
-                    hint="Catalog/PDF link - attached to auto emails and WhatsApp media"
-                  >
-                    <Input
-                      id="auto-media-url"
-                      type="url"
-                      inputMode="url"
+                  <div className="grid gap-1.5">
+                    <MediaPicker
+                      idPrefix="auto-media"
+                      label="Catalog / media (upload or URL)"
                       value={autoOutreachMediaUrl}
-                      onChange={(e) => setAutoOutreachMediaUrl(e.target.value)}
-                      placeholder="https://arceusindia.com/catalog.pdf"
+                      onChange={setAutoOutreachMediaUrl}
                     />
-                  </Field>
+                    <p className="text-xs text-muted-foreground">
+                      Attached to every auto-outreach email and WhatsApp message sent to new imported leads.
+                    </p>
+                  </div>
                 </div>
                 <Field label="Auto email body" htmlFor="auto-email-body">
                   <Textarea
@@ -1000,6 +1001,19 @@ export function SettingsView() {
                       value={metaVerifyToken}
                       onChange={(e) => setMetaVerifyToken(e.target.value)}
                       placeholder="your-webhook-verify-token"
+                    />
+                  </Field>
+                  <Field
+                    label="CRM public URL (for uploaded media)"
+                    htmlFor="app-base-url"
+                    hint="e.g. https://crm.arceusindia.com - makes uploaded files openable by the WhatsApp gateway"
+                  >
+                    <Input
+                      id="app-base-url"
+                      type="url"
+                      value={appBaseUrl}
+                      onChange={(e) => setAppBaseUrl(e.target.value)}
+                      placeholder="https://crm.arceusindia.com"
                     />
                   </Field>
                 </div>

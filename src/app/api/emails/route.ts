@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { sendViaSmtp, smtpConfigured } from "@/lib/mailer";
+import path from "path";
 
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
@@ -17,6 +18,16 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(emails);
 }
 
+/** Resolve an attachment entry to a nodemailer attachment (disk path for uploads, URL otherwise). */
+function toNodemailerAttachment(a: { url: string; filename?: string }): { filename: string; path: string } {
+  if (a.url.startsWith("/uploads/")) {
+    // Serve straight from disk - fastest and works without a public origin
+    return { filename: a.filename || path.basename(a.url), path: path.join(process.cwd(), "public", a.url) };
+  }
+  // External http(s) URL - nodemailer downloads it automatically
+  return { filename: a.filename || a.url.split("/").pop() || "attachment", path: a.url };
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
@@ -29,6 +40,11 @@ export async function POST(req: NextRequest) {
     if (settings?.emailSignature && !finalBody.includes(settings.emailSignature)) {
       finalBody = `${finalBody}\n\n---\n${settings.emailSignature}`;
     }
+
+    const attachments: { url: string; filename?: string }[] = Array.isArray(body.attachments)
+      ? body.attachments.filter((a: unknown) => a && typeof (a as { url?: unknown }).url === "string").slice(0, 8)
+      : [];
+    const nodemailerAttachments = attachments.map(toNodemailerAttachment);
 
     let status = "SIMULATED";
     let error: string | null = null;
@@ -50,6 +66,7 @@ export async function POST(req: NextRequest) {
           subject: body.subject.trim(),
           body: finalBody,
           priority: body.priority === "high" || body.priority === "low" ? body.priority : "normal",
+          attachments: nodemailerAttachments,
         }
       );
       if (result.ok) {
@@ -67,6 +84,7 @@ export async function POST(req: NextRequest) {
         bcc: body.bcc?.trim() || null,
         subject: body.subject.trim(),
         body: finalBody,
+        attachments: attachments.length ? JSON.stringify(attachments) : null,
         status,
         error,
         contactId: body.contactId || null,
@@ -81,7 +99,7 @@ export async function POST(req: NextRequest) {
         type: "EMAIL",
         content:
           status === "SENT"
-            ? `Email sent to ${email.toEmail}: "${email.subject}"`
+            ? `Email sent to ${email.toEmail}: "${email.subject}"${attachments.length ? ` (${attachments.length} attachment${attachments.length > 1 ? "s" : ""})` : ""}`
             : status === "FAILED"
               ? `Email FAILED to ${email.toEmail}: "${email.subject}" - ${error}`
               : `Email queued (demo mode, no SMTP configured) to ${email.toEmail}: "${email.subject}"`,

@@ -124,6 +124,10 @@ async function processCampaign(campaignId: string): Promise<void> {
     let status = "SENT";
     let error: string | null = null;
 
+    // Uploaded files live at /uploads/... - the Evolution API gateway needs a full URL
+    const origin = settings?.appBaseUrl?.trim() || process.env.APP_BASE_URL || "http://localhost:3000";
+    const absUrl = (u: string, base: string) => (u.startsWith("/") ? `${base}${u}` : u);
+
     if (campaign.channel === "WHATSAPP") {
       const target = contact?.phone || next.to;
       if (!target) {
@@ -133,7 +137,7 @@ async function processCampaign(campaignId: string): Promise<void> {
         status = "FAILED";
         error = "Evolution API not configured - add WhatsApp gateway in Settings";
       } else {
-        const mediaUrl = campaign.mediaUrl?.trim();
+        const mediaUrl = campaign.mediaUrl?.trim() ? absUrl(campaign.mediaUrl.trim(), origin) : undefined;
         const res = mediaUrl
           ? await sendWaMedia(settings as never, target, mediaUrl, rendered)
           : await sendWaText(settings as never, target, rendered);
@@ -144,6 +148,7 @@ async function processCampaign(campaignId: string): Promise<void> {
             data: {
               toPhone: target,
               message: rendered + (campaign.mediaUrl ? `\n[Media: ${campaign.mediaUrl}]` : ""),
+              mediaUrl: campaign.mediaUrl?.trim() || null,
               status: "SENT",
               contactId: contact.id,
             },
@@ -151,7 +156,7 @@ async function processCampaign(campaignId: string): Promise<void> {
           await db.activity.create({
             data: {
               type: "WHATSAPP",
-              content: `Campaign "${campaign.name}" WhatsApp sent (${delaySec}s human delay)`,
+              content: `Campaign "${campaign.name}" WhatsApp sent (${delaySec}s human delay)${campaign.mediaUrl ? " with media" : ""}`,
               contactId: contact.id,
             },
           });
@@ -167,9 +172,24 @@ async function processCampaign(campaignId: string): Promise<void> {
         status = "FAILED";
         error = "SMTP not configured - add email credentials in Settings";
       } else {
-        const attachments = campaign.mediaUrl?.trim()
-          ? [{ filename: fileNameFromUrl(campaign.mediaUrl.trim()), path: campaign.mediaUrl.trim() }]
-          : undefined;
+        // Prefer the multi-file attachment list, fall back to the single media file
+        let attachments: { filename?: string; path: string }[] | undefined;
+        if (campaign.attachments) {
+          try {
+            const list = JSON.parse(campaign.attachments) as { url: string; filename?: string }[];
+            attachments = list
+              .filter((a) => a?.url)
+              .map((a) => ({
+                filename: a.filename || a.url.split("/").pop() || "attachment",
+                path: a.url.startsWith("/") ? `${origin}${a.url}` : a.url,
+              }));
+          } catch {
+            attachments = undefined;
+          }
+        }
+        if (!attachments?.length && campaign.mediaUrl?.trim()) {
+          attachments = [{ filename: fileNameFromUrl(absUrl(campaign.mediaUrl.trim(), origin)), path: absUrl(campaign.mediaUrl.trim(), origin) }];
+        }
         const res = await sendViaSmtp(settings as never, {
           to: target,
           subject: fillVars(campaign.subject || `Hello ${contact?.name?.split(" ")[0] || "there"}`, contact),
@@ -184,6 +204,7 @@ async function processCampaign(campaignId: string): Promise<void> {
               toEmail: target,
               subject: fillVars(campaign.subject || "Hello", contact),
               body: rendered,
+              attachments: attachments?.length ? campaign.attachments ?? JSON.stringify([{ url: campaign.mediaUrl as string }]) : null,
               status: res.ok ? "SENT" : "FAILED",
               error: res.ok ? null : error,
               contactId: contact.id,
@@ -192,7 +213,7 @@ async function processCampaign(campaignId: string): Promise<void> {
           await db.activity.create({
             data: {
               type: "EMAIL",
-              content: `Campaign "${campaign.name}" email sent (${delaySec}s delay)`,
+              content: `Campaign "${campaign.name}" email sent (${delaySec}s delay)${attachments?.length ? ` with ${attachments.length} attachment${attachments.length > 1 ? "s" : ""}` : ""}`,
               contactId: contact.id,
             },
           });

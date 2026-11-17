@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Loader2, Mail, MailOpen, Send, Sparkles } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Loader2, Mail, MailOpen, Megaphone, Paperclip, Send, Sparkles } from "lucide-react";
 
+import { AttachmentPicker, type EmailAttachment } from "@/components/crm/MediaPicker";
 import { EmptyState, MemberAvatar, PageHeader } from "@/components/crm/shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,15 @@ import { cn } from "@/lib/utils";
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 const AI_TONES = ["Professional", "Friendly", "Brief", "Urgent"] as const;
+
+const BULK_STATUSES = ["NEW", "CONTACTED", "QUALIFIED", "CUSTOMER"] as const;
+
+const STATUS_LABELS: Record<string, string> = {
+  NEW: "New",
+  CONTACTED: "Contacted",
+  QUALIFIED: "Qualified",
+  CUSTOMER: "Customer",
+};
 
 interface EmailTemplate {
   label: string;
@@ -81,6 +91,8 @@ interface ComposeHandlers {
   onSubjectChange: (v: string) => void;
   body: string;
   onBodyChange: (v: string) => void;
+  attachments: EmailAttachment[];
+  onAttachmentsChange: (files: EmailAttachment[]) => void;
   aiGoal: string;
   onAiGoalChange: (v: string) => void;
   aiTone: string;
@@ -114,6 +126,8 @@ function ComposeFields({
     onSubjectChange,
     body,
     onBodyChange,
+    attachments,
+    onAttachmentsChange,
     aiGoal,
     onAiGoalChange,
     aiTone,
@@ -194,6 +208,8 @@ function ComposeFields({
           onChange={(e) => onBodyChange(e.target.value)}
         />
       </div>
+
+      <AttachmentPicker idPrefix={`${idPrefix}-att`} value={attachments} onChange={onAttachmentsChange} />
 
       <div className="rounded-lg border bg-accent/40 p-3">
         <div className="flex items-center gap-2 pb-2">
@@ -365,6 +381,21 @@ function EmailRow({
           <MemberAvatar name={log.sentBy?.name} color={log.sentBy?.color} size="xs" />
           <span className="text-xs text-muted-foreground">{log.sentBy?.name ?? "Team"}</span>
           <span className="text-xs text-muted-foreground">{timeAgo(log.createdAt)}</span>
+          {(() => {
+            let count = 0;
+            try {
+              const parsed = log.attachments ? JSON.parse(log.attachments) : [];
+              count = Array.isArray(parsed) ? parsed.length : 0;
+            } catch {
+              count = 0;
+            }
+            return count > 0 ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                <Paperclip className="h-3 w-3" />
+                {count} attachment{count > 1 ? "s" : ""}
+              </span>
+            ) : null;
+          })()}
           {log.contact && log.contactId && (
             <button
               type="button"
@@ -401,11 +432,20 @@ export function EmailCenterView() {
   const [cc, setCc] = useState("");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
+  const [attachments, setAttachments] = useState<EmailAttachment[]>([]);
   const [aiGoal, setAiGoal] = useState("");
   const [aiTone, setAiTone] = useState<string>("Professional");
   const [aiNotes, setAiNotes] = useState("");
   const [aiLoading, setAiLoading] = useState(false);
   const [sending, setSending] = useState(false);
+
+  // Bulk email composer
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkStatuses, setBulkStatuses] = useState<string[]>([...BULK_STATUSES]);
+  const [bulkSubject, setBulkSubject] = useState("");
+  const [bulkBody, setBulkBody] = useState("");
+  const [bulkAttachments, setBulkAttachments] = useState<EmailAttachment[]>([]);
+  const [bulkSending, setBulkSending] = useState(false);
 
   const [filterContactId, setFilterContactId] = useState("all");
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -486,6 +526,7 @@ export function EmailCenterView() {
     setSubject("");
     setBody("");
     setCc("");
+    setAttachments([]);
     setAiGoal("");
     setAiNotes("");
     setExpandedId(null);
@@ -502,6 +543,7 @@ export function EmailCenterView() {
           cc: cc.trim() || undefined,
           subject: subject.trim(),
           body,
+          attachments: attachments.length ? attachments : undefined,
           contactId: contactId || undefined,
           sentById: currentUserId || undefined,
         }),
@@ -526,6 +568,45 @@ export function EmailCenterView() {
     }
   }
 
+  async function handleBulkSend() {
+    if (!bulkSubject.trim() || !bulkBody.trim() || bulkSending || bulkStatuses.length === 0) return;
+    setBulkSending(true);
+    try {
+      const resp = await apiFetch<{ total: number; note: string }>("/api/campaigns", {
+        method: "POST",
+        body: JSON.stringify({
+          name: `Bulk Email - ${new Date().toLocaleString("en-IN")}`,
+          channel: "EMAIL",
+          subject: bulkSubject.trim(),
+          body: bulkBody.trim(),
+          attachments: bulkAttachments.length ? bulkAttachments : undefined,
+          audience: { statuses: bulkStatuses },
+        }),
+      });
+      toast({
+        title: `Bulk email started - ${resp.total} recipients`,
+        description: resp.note,
+      });
+      setBulkOpen(false);
+      setBulkSubject("");
+      setBulkBody("");
+      setBulkAttachments([]);
+      bumpDataVersion();
+    } catch (e) {
+      toast({
+        title: "Could not start bulk email",
+        description: e instanceof Error ? e.message : "Please try again.",
+      });
+    } finally {
+      setBulkSending(false);
+    }
+  }
+
+  const bulkAudience = useMemo(
+    () => contacts.filter((c) => c.email && !c.doNotContact && c.status !== "LOST" && bulkStatuses.includes(c.status)),
+    [contacts, bulkStatuses]
+  );
+
   const composeHandlers: ComposeHandlers = {
     contactId,
     selectedContact: contacts.find((c) => c.id === contactId) ?? null,
@@ -538,6 +619,8 @@ export function EmailCenterView() {
     onSubjectChange: setSubject,
     body,
     onBodyChange: setBody,
+    attachments,
+    onAttachmentsChange: setAttachments,
     aiGoal,
     onAiGoalChange: setAiGoal,
     aiTone,
@@ -556,13 +639,25 @@ export function EmailCenterView() {
         title="Email Outreach"
         description="Send follow-up emails to your clients - AI can draft them for you"
         actions={
-          <Badge
-            variant="outline"
-            className="gap-1.5 border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
-          >
-            <Mail className="h-3 w-3" />
-            {sentThisWeek} sent this week
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="border-amber-300 text-amber-700 hover:bg-amber-50 hover:text-amber-800 dark:border-amber-500/30 dark:text-amber-300 dark:hover:bg-amber-500/10"
+              onClick={() => setBulkOpen(true)}
+            >
+              <Megaphone className="h-4 w-4" />
+              Bulk email
+            </Button>
+            <Badge
+              variant="outline"
+              className="gap-1.5 border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
+            >
+              <Mail className="h-3 w-3" />
+              {sentThisWeek} sent this week
+            </Badge>
+          </div>
         }
       />
 
@@ -665,6 +760,97 @@ export function EmailCenterView() {
           </DialogHeader>
           <div className="scrollbar-slim max-h-[70vh] overflow-y-auto pr-1">
             <ComposeFields idPrefix="dialog" contactsWithEmail={contactsWithEmail} handlers={composeHandlers} />
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Bulk email dialog */}
+      <Dialog open={bulkOpen} onOpenChange={setBulkOpen}>
+        <DialogContent className="sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Megaphone className="h-4 w-4 text-amber-600" />
+              Bulk email campaign
+            </DialogTitle>
+            <DialogDescription>
+              One email to many leads with attachments. Sent through the humanized queue with a random 3-10s delay between each send to stay out of spam filters.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="scrollbar-slim max-h-[70vh] space-y-4 overflow-y-auto pr-1">
+            <div className="space-y-1.5">
+              <Label>Audience</Label>
+              <div className="flex flex-wrap gap-1.5">
+                {BULK_STATUSES.map((s) => {
+                  const on = bulkStatuses.includes(s);
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() =>
+                        setBulkStatuses((prev) => (on ? prev.filter((x) => x !== s) : [...prev, s]))
+                      }
+                      className={cn(
+                        "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                        on
+                          ? "border-amber-300 bg-amber-100 text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300"
+                          : "bg-background text-muted-foreground hover:bg-accent"
+                      )}
+                    >
+                      {STATUS_LABELS[s] ?? s}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {bulkAudience.length} lead{bulkAudience.length === 1 ? "" : "s"} with an email address will receive this. Not-interested leads are always skipped automatically.
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="bulk-email-subject">Subject</Label>
+              <Input
+                id="bulk-email-subject"
+                placeholder="e.g. Arceus India machinery catalog for {{company}}"
+                value={bulkSubject}
+                onChange={(e) => setBulkSubject(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="bulk-email-body">Message</Label>
+              <Textarea
+                id="bulk-email-body"
+                className="min-h-[120px] resize-y"
+                placeholder="Hi {{name}}, sharing our latest catalog..."
+                value={bulkBody}
+                onChange={(e) => setBulkBody(e.target.value)}
+              />
+              <div className="flex flex-wrap gap-1.5">
+                {["{{name}}", "{{company}}", "{{city}}", "{{machine}}"].map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    onClick={() => setBulkBody((m) => `${m}${m && !m.endsWith(" ") ? " " : ""}${v}`)}
+                  >
+                    {v}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <AttachmentPicker idPrefix="bulk-email-att" value={bulkAttachments} onChange={setBulkAttachments} />
+
+            <Button
+              type="button"
+              className="w-full bg-amber-600 text-white hover:bg-amber-700"
+              onClick={handleBulkSend}
+              disabled={!bulkSubject.trim() || !bulkBody.trim() || bulkStatuses.length === 0 || bulkAudience.length === 0 || bulkSending}
+            >
+              {bulkSending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              {bulkSending ? "Starting..." : `Send to ${bulkAudience.length} lead${bulkAudience.length === 1 ? "" : "s"}`}
+            </Button>
           </div>
         </DialogContent>
       </Dialog>

@@ -35,7 +35,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "toPhone and message are required" }, { status: 400 });
     }
     const settings = await db.settings.findUnique({ where: { id: "default" } });
-    const mediaUrl: string | null = body.mediaUrl?.trim() || null;
+    // Uploaded files are stored at /uploads/... - Evolution API needs an absolute URL
+    const rawMedia: string | null = body.mediaUrl?.trim() || null;
+    const mediaUrl = rawMedia && rawMedia.startsWith("/")
+      ? `${req.nextUrl.origin}${rawMedia}`
+      : rawMedia;
 
     let status = "SENT";
     let viaApi = false;
@@ -59,6 +63,7 @@ export async function POST(req: NextRequest) {
         toPhone: body.toPhone.trim(),
         message: mediaUrl ? `${body.message.trim()}\n[Media: ${mediaUrl}]` : body.message.trim(),
         template: body.template || null,
+        mediaUrl: rawMedia,
         status: status === "FAILED" ? "FAILED" : "SENT",
         contactId: body.contactId || null,
         dealId: body.dealId || null,

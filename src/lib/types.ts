@@ -44,6 +44,7 @@ export interface Campaign {
   subject?: string | null;
   body: string;
   mediaUrl?: string | null;
+  attachments?: string | null; // email only - JSON array [{url, filename}]
   system: boolean;
   total: number;
   sent: number;
@@ -148,6 +149,7 @@ export interface EmailLog {
   bcc?: string | null;
   subject: string;
   body: string;
+  attachments?: string | null; // JSON string: [{url, filename, size}]
   status: string; // SENT | FAILED | SIMULATED
   error?: string | null;
   contactId?: string | null;
@@ -163,12 +165,44 @@ export interface WhatsAppLog {
   toPhone: string;
   message: string;
   template?: string | null;
+  mediaUrl?: string | null;
   status: string;
   contactId?: string | null;
   contact?: Contact | null;
   dealId?: string | null;
   sentById?: string | null;
   sentBy?: TeamMember | null;
+  createdAt: string;
+}
+
+export interface MediaAsset {
+  id: string;
+  filename: string;
+  original: string;
+  mime: string;
+  size: number;
+  url: string;
+  createdAt: string;
+}
+
+export interface AiAgent {
+  id: string;
+  key: string; // sdr | followup | analyst | support
+  name: string;
+  role: string;
+  color: string;
+  emoji: string;
+  persona: string;
+  enabled: boolean;
+  tasksDone: number;
+  createdAt: string;
+}
+
+export interface AiChatMessage {
+  id: string;
+  agentKey: string;
+  role: "user" | "assistant";
+  content: string;
   createdAt: string;
 }
 
@@ -201,6 +235,7 @@ export interface Settings {
   followUpNudgeEmailSubject: string;
   followUpNudgeEmailBody: string;
   notInterestedCooldownDays: number;
+  appBaseUrl: string; // public origin used to turn uploaded media into absolute URLs for WhatsApp gateways
   indiamartApiKey: string;
   metaVerifyToken: string;
   glmApiKey: string;
@@ -257,5 +292,6 @@ export type ViewId =
   | "email"
   | "whatsapp"
   | "campaigns"
+  | "aiteam"
   | "team"
   | "settings";

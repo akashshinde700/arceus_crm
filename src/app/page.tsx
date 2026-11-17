@@ -27,6 +27,7 @@ import {
   Mail,
   MessageCircle,
   Megaphone,
+  Bot,
   UsersRound,
   Settings,
   Menu,
@@ -54,6 +55,7 @@ const WhatsAppCenterView = dynamic(() => import("@/components/crm/views/WhatsApp
 const TeamView = dynamic(() => import("@/components/crm/views/TeamView").then((m) => m.TeamView), { loading: () => <ViewSkeleton /> });
 const SettingsView = dynamic(() => import("@/components/crm/views/SettingsView").then((m) => m.SettingsView), { loading: () => <ViewSkeleton /> });
 const CampaignsView = dynamic(() => import("@/components/crm/views/CampaignsView").then((m) => m.CampaignsView), { loading: () => <ViewSkeleton /> });
+const AiTeamView = dynamic(() => import("@/components/crm/views/AiTeamView").then((m) => m.AiTeamView), { loading: () => <ViewSkeleton /> });
 
 function ViewSkeleton() {
   return (
@@ -91,6 +93,10 @@ const NAV: { group: string; items: { id: ViewId; label: string; icon: React.Comp
     ],
   },
   {
+    group: "Intelligence",
+    items: [{ id: "aiteam", label: "AI Team", icon: Bot }],
+  },
+  {
     group: "Manage",
     items: [
       { id: "team", label: "Team", icon: UsersRound },
@@ -107,6 +113,7 @@ const VIEW_TITLES: Record<ViewId, string> = {
   email: "Email Outreach",
   whatsapp: "WhatsApp Outreach",
   campaigns: "Bulk Campaigns",
+  aiteam: "AI Team",
   team: "Team",
   settings: "Settings",
 };
@@ -433,6 +440,7 @@ export function CrmApp() {
             {view === "email" && <EmailCenterView />}
             {view === "whatsapp" && <WhatsAppCenterView />}
             {view === "campaigns" && <CampaignsView />}
+            {view === "aiteam" && <AiTeamView />}
             {view === "team" && <TeamView />}
             {view === "settings" && <SettingsView />}
           </div>

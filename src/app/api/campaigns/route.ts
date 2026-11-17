@@ -25,6 +25,7 @@ interface CreateCampaignBody {
   subject?: string;
   body: string;
   mediaUrl?: string;
+  attachments?: { url: string; filename?: string }[];
   audience: {
     statuses?: string[];
     sources?: string[];
@@ -98,6 +99,10 @@ export async function POST(req: NextRequest) {
         subject: channel === "EMAIL" ? body.subject!.trim() : null,
         body: body.body.trim(),
         mediaUrl: body.mediaUrl?.trim() || null,
+        attachments:
+          channel === "EMAIL" && Array.isArray(body.attachments) && body.attachments.length
+            ? JSON.stringify(body.attachments.filter((a) => a?.url).slice(0, 8))
+            : null,
         total: recipients.length,
         messages: {
           create: recipients.map((c) => ({
@@ -118,7 +123,7 @@ export async function POST(req: NextRequest) {
         preview: fillVars(body.body, recipients[0]),
         note: `Campaign started. ${recipients.length} recipients. ${
           channel === "WHATSAPP"
-            ? "WhatsApp messages go out with a random 12-60s human delay between each send."
+            ? "WhatsApp messages go out with a random 12-60s human-like delay between each send (anti-block)."
             : "Emails go out with a random 3-10s delay between each send."
         }`,
       },

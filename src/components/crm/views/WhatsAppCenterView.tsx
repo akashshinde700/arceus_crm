@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ExternalLink, Info, Loader2, MessageCircle, Sparkles } from "lucide-react";
+import { ExternalLink, Info, Loader2, Megaphone, MessageCircle, Send, Sparkles } from "lucide-react";
+
+import { MediaPicker } from "@/components/crm/MediaPicker";
 
 import { ContactAvatar, EmptyState, MemberAvatar, PageHeader } from "@/components/crm/shared";
 import { Badge } from "@/components/ui/badge";
@@ -63,6 +65,15 @@ const WA_TEMPLATE_OPTIONS: WaTemplateOption[] = [
   },
   { key: "custom", label: "Custom", text: null },
 ];
+
+const BULK_STATUSES = ["NEW", "CONTACTED", "QUALIFIED", "CUSTOMER"] as const;
+
+const STATUS_LABELS: Record<string, string> = {
+  NEW: "New",
+  CONTACTED: "Contacted",
+  QUALIFIED: "Qualified",
+  CUSTOMER: "Customer",
+};
 
 const WA_STATUS_META: Record<string, string> = {
   READ: "border-transparent bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
@@ -177,20 +188,12 @@ function ComposeFields({
         </Select>
       </div>
 
-      <div className="space-y-1.5">
-        <Label htmlFor={`${idPrefix}-media`}>Media URL (optional)</Label>
-        <Input
-          id={`${idPrefix}-media`}
-          type="url"
-          placeholder="https://example.com/catalog.pdf - image/video/PDF link"
-          value={mediaUrl}
-          onChange={(e) => onMediaUrlChange(e.target.value)}
-          autoComplete="off"
-        />
-        <p className="text-xs text-muted-foreground">
-          Attached to the WhatsApp message via Evolution API (image, video, audio or document).
-        </p>
-      </div>
+      <MediaPicker
+        idPrefix={`${idPrefix}-media`}
+        label="Attach media (optional)"
+        value={mediaUrl}
+        onChange={onMediaUrlChange}
+      />
 
       <div className="space-y-1.5">
         <div className="flex items-center justify-between">
@@ -371,6 +374,13 @@ export function WhatsAppCenterView() {
   const [filterContactId, setFilterContactId] = useState("all");
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
+  // Bulk WhatsApp composer
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkStatuses, setBulkStatuses] = useState<string[]>([...BULK_STATUSES]);
+  const [bulkMessage, setBulkMessage] = useState("");
+  const [bulkMedia, setBulkMedia] = useState("");
+  const [bulkSending, setBulkSending] = useState(false);
+
   // On mount + whenever a WhatsApp target is set elsewhere (e.g. "WhatsApp"
   // button on a lead row), open the compose dialog prefilled with the target.
   useEffect(() => {
@@ -495,6 +505,44 @@ export function WhatsAppCenterView() {
     }
   }
 
+  async function handleBulkSend() {
+    const text = bulkMessage.trim();
+    if (!text || bulkSending || bulkStatuses.length === 0) return;
+    setBulkSending(true);
+    try {
+      const resp = await apiFetch<{ id: string; total: number; note: string }>("/api/campaigns", {
+        method: "POST",
+        body: JSON.stringify({
+          name: `Bulk WhatsApp - ${new Date().toLocaleString("en-IN")}`,
+          channel: "WHATSAPP",
+          body: text,
+          mediaUrl: bulkMedia || undefined,
+          audience: { statuses: bulkStatuses },
+        }),
+      });
+      toast({
+        title: `Bulk WhatsApp started - ${resp.total} recipients`,
+        description: resp.note,
+      });
+      setBulkOpen(false);
+      setBulkMessage("");
+      setBulkMedia("");
+      bumpDataVersion();
+    } catch (e) {
+      toast({
+        title: "Could not start bulk WhatsApp",
+        description: e instanceof Error ? e.message : "Please try again.",
+      });
+    } finally {
+      setBulkSending(false);
+    }
+  }
+
+  const bulkAudience = useMemo(
+    () => contacts.filter((c) => c.phone && !c.doNotContact && c.status !== "LOST" && bulkStatuses.includes(c.status)),
+    [contacts, bulkStatuses]
+  );
+
   const composeHandlers: ComposeHandlers = {
     contactId,
     selectedContact,
@@ -521,16 +569,28 @@ export function WhatsAppCenterView() {
         title="WhatsApp Outreach"
         description="Follow up with clients on WhatsApp - direct send via Evolution API or one-tap deep link"
         actions={
-          settingsApi.loading ? (
-            <Skeleton className="h-6 w-48" />
-          ) : evolutionConnected ? (
-            <Badge className="border-transparent bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-              <MessageCircle className="h-3 w-3" />
-              Evolution API connected
-            </Badge>
-          ) : (
-            <Badge variant="outline">Manual mode (wa.me links)</Badge>
-          )
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="border-emerald-300 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 dark:border-emerald-500/30 dark:text-emerald-300 dark:hover:bg-emerald-500/10"
+              onClick={() => setBulkOpen(true)}
+            >
+              <Megaphone className="h-4 w-4" />
+              Bulk WhatsApp
+            </Button>
+            {settingsApi.loading ? (
+              <Skeleton className="h-6 w-40" />
+            ) : evolutionConnected ? (
+              <Badge className="border-transparent bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                <MessageCircle className="h-3 w-3" />
+                Evolution API connected
+              </Badge>
+            ) : (
+              <Badge variant="outline">Manual mode (wa.me links)</Badge>
+            )}
+          </div>
         }
       />
 
@@ -631,6 +691,101 @@ export function WhatsAppCenterView() {
           </DialogHeader>
           <div className="scrollbar-slim max-h-[70vh] overflow-y-auto pr-1">
             <ComposeFields idPrefix="dialog" contactsWithPhone={contactsWithPhone} handlers={composeHandlers} />
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Bulk WhatsApp dialog */}
+      <Dialog open={bulkOpen} onOpenChange={setBulkOpen}>
+        <DialogContent className="sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Megaphone className="h-4 w-4 text-emerald-600" />
+              Bulk WhatsApp campaign
+            </DialogTitle>
+            <DialogDescription>
+              One message to many leads. Sent through the humanized queue with a random 12-60s delay between each send so WhatsApp cannot detect a bot pattern.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="scrollbar-slim max-h-[70vh] space-y-4 overflow-y-auto pr-1">
+            <div className="space-y-1.5">
+              <Label>Audience</Label>
+              <div className="flex flex-wrap gap-1.5">
+                {BULK_STATUSES.map((s) => {
+                  const on = bulkStatuses.includes(s);
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() =>
+                        setBulkStatuses((prev) => (on ? prev.filter((x) => x !== s) : [...prev, s]))
+                      }
+                      className={cn(
+                        "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                        on
+                          ? "border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300"
+                          : "bg-background text-muted-foreground hover:bg-accent"
+                      )}
+                    >
+                      {STATUS_LABELS[s] ?? s}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {bulkAudience.length} lead{bulkAudience.length === 1 ? "" : "s"} with a phone number will receive this message. Not-interested leads are always skipped automatically.
+              </p>
+            </div>
+
+            <MediaPicker idPrefix="bulk-wa" label="Attach media (optional)" value={bulkMedia} onChange={setBulkMedia} />
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <Label htmlFor="bulk-wa-message">Message</Label>
+                <span className={cn("text-xs tabular-nums", bulkMessage.length > MESSAGE_LIMIT ? "font-medium text-rose-600" : "text-muted-foreground")}>
+                  {bulkMessage.length}/{MESSAGE_LIMIT}
+                </span>
+              </div>
+              <Textarea
+                id="bulk-wa-message"
+                className="min-h-[120px] resize-y"
+                placeholder="Hi {{name}}, sharing our latest catalog..."
+                value={bulkMessage}
+                onChange={(e) => setBulkMessage(e.target.value)}
+              />
+              <div className="flex flex-wrap gap-1.5">
+                {["{{name}}", "{{company}}", "{{city}}", "{{machine}}"].map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    onClick={() => setBulkMessage((m) => `${m}${m && !m.endsWith(" ") ? " " : ""}${v}`)}
+                  >
+                    {v}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-lg border bg-emerald-50/50 p-3 text-xs text-muted-foreground dark:bg-emerald-500/5">
+              <p className="flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-300">
+                <Sparkles className="h-3.5 w-3.5" /> Anti-block protection active
+              </p>
+              <p className="mt-1">
+                Messages leave one by one with a random 12-60 second human-like delay (configurable in Settings), variable-filled per lead, and never to not-interested leads.
+              </p>
+            </div>
+
+            <Button
+              type="button"
+              className="w-full bg-emerald-600 text-white hover:bg-emerald-700"
+              onClick={handleBulkSend}
+              disabled={!bulkMessage.trim() || bulkStatuses.length === 0 || bulkAudience.length === 0 || bulkSending}
+            >
+              {bulkSending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              {bulkSending ? "Starting..." : `Send to ${bulkAudience.length} lead${bulkAudience.length === 1 ? "" : "s"}`}
+            </Button>
           </div>
         </DialogContent>
       </Dialog>
