@@ -1,0 +1,773 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Bell,
+  CalendarCheck,
+  Check,
+  CheckCircle2,
+  Clock,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
+
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  EmptyState,
+  FOLLOWUP_TYPE_META,
+  FollowUpTypeIcon,
+  MemberAvatar,
+  PageHeader,
+  PriorityTag,
+} from "@/components/crm/shared";
+import { useToast } from "@/hooks/use-toast";
+import { apiFetch, dueLabel, formatDate, useApi } from "@/lib/crm-client";
+import { useCrmStore } from "@/lib/store";
+import { FOLLOWUP_TYPES, PRIORITIES, type Contact, type Deal, type FollowUp, type TeamMember } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+const NONE = "NONE";
+
+type Bucket = "overdue" | "today" | "upcoming" | "completed";
+type NotifState = "default" | "granted" | "denied" | "unsupported";
+type DueTone = ReturnType<typeof dueLabel>["tone"];
+
+const BUCKET_META: { value: Bucket; label: string; dot: string }[] = [
+  { value: "overdue", label: "Overdue", dot: "bg-rose-500" },
+  { value: "today", label: "Today", dot: "bg-amber-500" },
+  { value: "upcoming", label: "Upcoming", dot: "bg-emerald-500" },
+  { value: "completed", label: "Completed", dot: "bg-slate-400 dark:bg-slate-500" },
+];
+
+const TONE_CLS: Record<DueTone, string> = {
+  overdue: "text-rose-600 dark:text-rose-400",
+  today: "text-amber-600 dark:text-amber-400",
+  soon: "text-emerald-600 dark:text-emerald-400",
+  later: "text-muted-foreground",
+};
+
+const PRIORITY_LABELS: Record<string, string> = { LOW: "Low", MEDIUM: "Medium", HIGH: "High" };
+
+const EMPTY_STATE_COPY: Record<Bucket, { title: string; description: string }> = {
+  overdue: {
+    title: "All caught up",
+    description: "No overdue follow-ups. Great job staying on top of your clients.",
+  },
+  today: {
+    title: "Nothing due today",
+    description: "Your schedule is clear for now. Plan ahead or enjoy the calm.",
+  },
+  upcoming: {
+    title: "No upcoming reminders",
+    description: "Schedule a follow-up to keep your deals moving forward.",
+  },
+  completed: {
+    title: "Nothing completed yet",
+    description: "Follow-ups you complete will show up here as a record of your outreach.",
+  },
+};
+
+function errMsg(e: unknown): string {
+  return e instanceof Error ? e.message : "Unknown error";
+}
+
+function toLocalInput(iso: string): string {
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+interface FollowUpFormState {
+  title: string;
+  description: string;
+  type: string;
+  due: string;
+  priority: string;
+  contactId: string;
+  dealId: string;
+  assignedToId: string;
+}
+
+/* ---------------- Summary ---------------- */
+
+function MiniCount({ label, count, dot, tone }: { label: string; count: number; dot: string; tone?: string }) {
+  return (
+    <Card className="gap-1 p-4">
+      <div className="flex items-center gap-2">
+        <span className={cn("h-2 w-2 shrink-0 rounded-full", dot)} aria-hidden />
+        <span className="truncate text-xs font-medium text-muted-foreground">{label}</span>
+      </div>
+      <p className={cn("text-2xl font-semibold tabular-nums", count > 0 ? tone : "text-foreground")}>{count}</p>
+    </Card>
+  );
+}
+
+/* ---------------- Row ---------------- */
+
+function FollowUpRow({
+  fu,
+  onToggle,
+  onSnooze,
+  onEdit,
+  onDelete,
+}: {
+  fu: FollowUp;
+  onToggle: (fu: FollowUp) => void;
+  onSnooze: (fu: FollowUp) => void;
+  onEdit: (fu: FollowUp) => void;
+  onDelete: (fu: FollowUp) => void;
+}) {
+  const openContact = useCrmStore((s) => s.openContact);
+  const completed = fu.status === "COMPLETED";
+  const label = dueLabel(fu.dueDate);
+  const contact = fu.contact;
+
+  return (
+    <Card
+      className={cn(
+        "flex-row items-center gap-3 p-3",
+        !completed && label.tone === "overdue" && "border-l-4 border-l-rose-500",
+        !completed && label.tone === "today" && "border-l-4 border-l-amber-400"
+      )}
+    >
+      <Button
+        variant="ghost"
+        size="icon"
+        className="h-8 w-8 shrink-0 rounded-full p-0"
+        aria-label={completed ? `Mark ${fu.title} as pending` : `Mark ${fu.title} as completed`}
+        onClick={() => onToggle(fu)}
+      >
+        {completed ? (
+          <CheckCircle2 className="h-5 w-5 fill-emerald-500 text-emerald-500" />
+        ) : (
+          <Check className="h-4 w-4 text-muted-foreground" />
+        )}
+      </Button>
+      <FollowUpTypeIcon type={fu.type} className="hidden sm:inline-flex" />
+      <div className="min-w-0 flex-1">
+        <p className={cn("truncate text-sm font-medium", completed && "text-muted-foreground line-through")}>
+          {fu.title}
+        </p>
+        {fu.description && <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">{fu.description}</p>}
+        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+          {contact ? (
+            <button
+              type="button"
+              onClick={() => openContact(contact.id)}
+              className="inline-flex max-w-[220px] items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium transition hover:bg-accent"
+              title="Open contact"
+            >
+              <span className="truncate">
+                {contact.name}
+                {contact.company ? ` - ${contact.company}` : ""}
+              </span>
+            </button>
+          ) : (
+            <span className="text-xs italic text-muted-foreground">No contact</span>
+          )}
+          {fu.deal && (
+            <span className="max-w-[180px] truncate rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+              {fu.deal.title}
+            </span>
+          )}
+          <PriorityTag priority={fu.priority} />
+          <span className={cn("text-xs font-medium", completed ? "text-muted-foreground" : TONE_CLS[label.tone])}>
+            {label.text}
+          </span>
+          <MemberAvatar name={fu.assignedTo?.name} color={fu.assignedTo?.color} size="xs" />
+        </div>
+      </div>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0" aria-label="Follow-up actions">
+            <MoreHorizontal className="h-4 w-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-44">
+          {fu.status !== "COMPLETED" && (
+            <DropdownMenuItem onSelect={() => onSnooze(fu)}>
+              <Clock /> Snooze 1 day
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem onSelect={() => onEdit(fu)}>
+            <Pencil /> Edit
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive" onSelect={() => onDelete(fu)}>
+            <Trash2 /> Delete
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </Card>
+  );
+}
+
+/* ---------------- Loading ---------------- */
+
+function ListSkeleton() {
+  return (
+    <div className="space-y-2">
+      {[0, 1, 2, 3].map((i) => (
+        <Skeleton key={i} className="h-16 w-full rounded-xl" />
+      ))}
+    </div>
+  );
+}
+
+/* ---------------- View ---------------- */
+
+export function FollowUpsView() {
+  const { toast } = useToast();
+  const currentUserId = useCrmStore((s) => s.currentUserId);
+  const bumpDataVersion = useCrmStore((s) => s.bumpDataVersion);
+  const dataVersion = useCrmStore((s) => s.dataVersion);
+
+  const [bucket, setBucket] = useState<Bucket>("overdue");
+  const [owner, setOwner] = useState("ALL");
+  const [notif, setNotif] = useState<NotifState>("default");
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editing, setEditing] = useState<FollowUp | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<FollowUp | null>(null);
+  const [form, setForm] = useState<FollowUpFormState>({
+    title: "",
+    description: "",
+    type: "CALL",
+    due: "",
+    priority: "MEDIUM",
+    contactId: NONE,
+    dealId: NONE,
+    assignedToId: NONE,
+  });
+
+  const teamApi = useApi<TeamMember[]>("/api/team", [dataVersion]);
+  const contactsApi = useApi<Contact[]>("/api/contacts", [dataVersion]);
+  const ownerQuery = owner === "ALL" ? "" : `assignedTo=${encodeURIComponent(owner)}`;
+  const listUrl = `/api/followups?bucket=${bucket}${ownerQuery ? `&${ownerQuery}` : ""}`;
+  const listApi = useApi<FollowUp[]>(listUrl, [dataVersion]);
+  const allUrl = `/api/followups${ownerQuery ? `?${ownerQuery}` : ""}`;
+  const allApi = useApi<FollowUp[]>(allUrl, [dataVersion]);
+  const dealOptionsUrl = dialogOpen
+    ? form.contactId !== NONE
+      ? `/api/deals?contactId=${encodeURIComponent(form.contactId)}`
+      : "/api/deals"
+    : null;
+  const dealOptionsApi = useApi<Deal[]>(dealOptionsUrl, [dataVersion]);
+
+  const team = teamApi.data ?? [];
+  const contacts = contactsApi.data ?? [];
+  const dealOptions = dealOptionsApi.data ?? [];
+
+  /* ----- notification permission ----- */
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    setNotif("Notification" in window ? Notification.permission : "unsupported");
+  }, []);
+
+  const enableReminders = async () => {
+    const { requestNotificationPermission } = await import("@/components/crm/pwa");
+    const ok = await requestNotificationPermission();
+    setNotif(ok ? "granted" : "Notification" in window ? Notification.permission : "unsupported");
+    toast({
+      title: ok ? "Reminders enabled" : "Reminders not enabled",
+      description: ok
+        ? "You will be notified when follow-ups are due."
+        : "Notification permission was not granted.",
+    });
+  };
+
+  /* ----- auto reminders: check every 60s for follow-ups due within 15 min ----- */
+
+  const pendingRef = useRef<FollowUp[]>([]);
+  useEffect(() => {
+    pendingRef.current = allApi.data ?? [];
+  }, [allApi.data]);
+  const notifiedRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const tick = () => {
+      if (typeof window === "undefined") return;
+      if (!("Notification" in window) || Notification.permission !== "granted") return;
+      const now = Date.now();
+      for (const fu of pendingRef.current) {
+        if (fu.status !== "PENDING" || notifiedRef.current.has(fu.id)) continue;
+        const due = new Date(fu.dueDate).getTime();
+        if (due < now - 60000 || due > now + 15 * 60000) continue;
+        notifiedRef.current.add(fu.id);
+        void import("@/components/crm/pwa")
+          .then(({ pushReminderNotification }) => {
+            pushReminderNotification(fu.title, `Due now - ${fu.contact?.name ?? fu.deal?.title ?? "no contact linked"}`);
+          })
+          .catch(() => {});
+      }
+    };
+    tick();
+    const timer = setInterval(tick, 60000);
+    return () => clearInterval(timer);
+  }, []);
+
+  /* ----- counts from all follow-ups ----- */
+
+  const counts = useMemo(() => {
+    const result: Record<Bucket, number> = { overdue: 0, today: 0, upcoming: 0, completed: 0 };
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const endOfToday = startOfToday + 86400000;
+    for (const fu of allApi.data ?? []) {
+      if (fu.status === "COMPLETED") {
+        result.completed += 1;
+      } else if (fu.status === "PENDING") {
+        const due = new Date(fu.dueDate).getTime();
+        if (due < startOfToday) result.overdue += 1;
+        else if (due < endOfToday) result.today += 1;
+        else result.upcoming += 1;
+      }
+    }
+    return result;
+  }, [allApi.data]);
+
+  /* ----- group overdue/today by due date ----- */
+
+  const groups = useMemo(() => {
+    const items = listApi.data ?? [];
+    if (bucket !== "overdue" && bucket !== "today") {
+      return [{ key: "all", label: "", items }];
+    }
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const map = new Map<string, { key: string; label: string; items: FollowUp[] }>();
+    for (const fu of items) {
+      const due = new Date(fu.dueDate);
+      const dayStart = new Date(due.getFullYear(), due.getMonth(), due.getDate()).getTime();
+      const dayDiff = Math.round((dayStart - startOfToday) / 86400000);
+      const label = dayDiff === 0 ? "Today" : dayDiff < 0 ? `Overdue - ${-dayDiff}d` : formatDate(fu.dueDate);
+      const key = String(dayStart);
+      const group = map.get(key) ?? { key, label, items: [] };
+      group.items.push(fu);
+      map.set(key, group);
+    }
+    return Array.from(map.values());
+  }, [bucket, listApi.data]);
+
+  /* ----- row actions ----- */
+
+  const toggle = async (fu: FollowUp) => {
+    const status = fu.status === "COMPLETED" ? "PENDING" : "COMPLETED";
+    try {
+      await apiFetch<FollowUp>(`/api/followups/${fu.id}`, { method: "PATCH", body: JSON.stringify({ status }) });
+      toast({ title: status === "COMPLETED" ? "Follow-up completed" : "Follow-up reopened" });
+      bumpDataVersion();
+    } catch (e) {
+      toast({ title: "Update failed", description: errMsg(e) });
+    }
+  };
+
+  const snooze = async (fu: FollowUp) => {
+    try {
+      const nextDue = new Date(new Date(fu.dueDate).getTime() + 86400000).toISOString();
+      await apiFetch<FollowUp>(`/api/followups/${fu.id}`, { method: "PATCH", body: JSON.stringify({ dueDate: nextDue }) });
+      toast({ title: "Snoozed 1 day", description: fu.title });
+      bumpDataVersion();
+    } catch (e) {
+      toast({ title: "Could not snooze", description: errMsg(e) });
+    }
+  };
+
+  /* ----- dialog actions ----- */
+
+  const openNew = () => {
+    setEditing(null);
+    setForm({
+      title: "",
+      description: "",
+      type: "CALL",
+      due: toLocalInput(new Date(Date.now() + 3600000).toISOString()),
+      priority: "MEDIUM",
+      contactId: NONE,
+      dealId: NONE,
+      assignedToId: currentUserId ?? NONE,
+    });
+    setDialogOpen(true);
+  };
+
+  const openEdit = (fu: FollowUp) => {
+    setEditing(fu);
+    setForm({
+      title: fu.title,
+      description: fu.description ?? "",
+      type: fu.type,
+      due: toLocalInput(fu.dueDate),
+      priority: fu.priority,
+      contactId: fu.contactId ?? NONE,
+      dealId: fu.dealId ?? NONE,
+      assignedToId: fu.assignedToId ?? NONE,
+    });
+    setDialogOpen(true);
+  };
+
+  const saveFollowUp = async () => {
+    if (!form.title.trim()) {
+      toast({ title: "Title is required" });
+      return;
+    }
+    const dueDate = new Date(form.due);
+    if (!form.due || Number.isNaN(dueDate.getTime())) {
+      toast({ title: "A valid due date is required" });
+      return;
+    }
+    setSaving(true);
+    const payload = {
+      title: form.title.trim(),
+      description: form.description || null,
+      type: form.type,
+      dueDate: dueDate.toISOString(),
+      priority: form.priority,
+      contactId: form.contactId === NONE ? null : form.contactId,
+      dealId: form.dealId === NONE ? null : form.dealId,
+      assignedToId: form.assignedToId === NONE ? null : form.assignedToId,
+      userId: currentUserId,
+    };
+    try {
+      if (editing) {
+        await apiFetch<FollowUp>(`/api/followups/${editing.id}`, { method: "PATCH", body: JSON.stringify(payload) });
+        toast({ title: "Follow-up updated" });
+      } else {
+        await apiFetch<FollowUp>("/api/followups", { method: "POST", body: JSON.stringify(payload) });
+        toast({ title: "Follow-up created" });
+      }
+      setDialogOpen(false);
+      setEditing(null);
+      bumpDataVersion();
+    } catch (e) {
+      toast({ title: "Failed to save follow-up", description: errMsg(e) });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    const id = deleteTarget.id;
+    setDeleteTarget(null);
+    try {
+      await apiFetch<{ ok: boolean }>(`/api/followups/${id}`, { method: "DELETE" });
+      toast({ title: "Follow-up deleted" });
+      bumpDataVersion();
+    } catch (e) {
+      toast({ title: "Delete failed", description: errMsg(e) });
+    }
+  };
+
+  /* ----- render ----- */
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Follow-ups"
+        description="Never miss a client callback, email or WhatsApp reminder"
+        actions={
+          <>
+            {notif === "granted" ? (
+              <Button variant="outline" className="h-9" aria-label="Reminders are enabled">
+                <Bell className="text-emerald-600 dark:text-emerald-400" /> Reminders on
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                className="h-9"
+                onClick={() => void enableReminders()}
+                disabled={notif === "unsupported"}
+              >
+                <Bell /> Enable reminders
+              </Button>
+            )}
+            <Button onClick={openNew} className="h-9">
+              <Plus /> New Follow-up
+            </Button>
+          </>
+        }
+      />
+
+      <div className="grid grid-cols-3 gap-4">
+        <MiniCount label="Overdue" count={counts.overdue} dot="bg-rose-500" tone="text-rose-600 dark:text-rose-400" />
+        <MiniCount label="Due today" count={counts.today} dot="bg-amber-500" tone="text-amber-600 dark:text-amber-400" />
+        <MiniCount label="Upcoming" count={counts.upcoming} dot="bg-emerald-500" tone="text-emerald-600 dark:text-emerald-400" />
+      </div>
+
+      <Tabs value={bucket} onValueChange={(v) => setBucket(v as Bucket)}>
+        <TabsList className="h-auto w-full flex-wrap justify-start">
+          {BUCKET_META.map((b) => (
+            <TabsTrigger key={b.value} value={b.value} className="gap-1.5">
+              <span className={cn("h-1.5 w-1.5 rounded-full", b.dot)} aria-hidden />
+              {b.label}
+              <span className="rounded-full bg-muted px-1.5 text-[10px] font-semibold tabular-nums text-muted-foreground">
+                {counts[b.value]}
+              </span>
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Select value={owner} onValueChange={setOwner}>
+          <SelectTrigger className="h-9 w-[150px] sm:w-[180px]" aria-label="Filter follow-ups by owner">
+            <SelectValue placeholder="All owners" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ALL">All owners</SelectItem>
+            {team.map((m) => (
+              <SelectItem key={m.id} value={m.id}>
+                {m.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <span className="text-xs text-muted-foreground">
+          {listApi.data?.length ?? 0} in {BUCKET_META.find((b) => b.value === bucket)?.label.toLowerCase()}
+        </span>
+      </div>
+
+      {listApi.error && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+          <span>{listApi.error}</span>
+          <Button size="sm" variant="outline" onClick={() => void listApi.refetch()} className="ml-auto">
+            <RefreshCw /> Retry
+          </Button>
+        </div>
+      )}
+
+      {listApi.loading && !listApi.data ? (
+        <ListSkeleton />
+      ) : (listApi.data ?? []).length === 0 ? (
+        <EmptyState
+          icon={CalendarCheck}
+          title={EMPTY_STATE_COPY[bucket].title}
+          description={EMPTY_STATE_COPY[bucket].description}
+          action={
+            bucket !== "completed" ? (
+              <Button size="sm" variant="outline" onClick={openNew}>
+                <Plus /> New Follow-up
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <div className="max-h-[65vh] space-y-4 overflow-y-auto pr-1 scrollbar-slim">
+          {groups.map((group) => (
+            <div key={group.key} className="space-y-2">
+              {group.label && (
+                <div className="sticky top-0 z-10 -mx-1 bg-background/95 px-1 py-1 backdrop-blur-sm">
+                  <span className="text-xs font-semibold text-muted-foreground">{group.label}</span>
+                </div>
+              )}
+              <div className="space-y-2">
+                {group.items.map((fu) => (
+                  <FollowUpRow key={fu.id} fu={fu} onToggle={toggle} onSnooze={snooze} onEdit={openEdit} onDelete={setDeleteTarget} />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* New / Edit dialog */}
+      <Dialog
+        open={dialogOpen}
+        onOpenChange={(open) => {
+          setDialogOpen(open);
+          if (!open) setEditing(null);
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{editing ? "Edit follow-up" : "New follow-up"}</DialogTitle>
+            <DialogDescription>
+              {editing ? "Update the reminder details below." : "Schedule a callback, email, WhatsApp or task reminder."}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4">
+            <div className="grid gap-2">
+              <Label htmlFor="fu-title">Title *</Label>
+              <Input
+                id="fu-title"
+                value={form.title}
+                onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+                placeholder="e.g. Follow up on proposal"
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="fu-description">Description</Label>
+              <Textarea
+                id="fu-description"
+                rows={2}
+                value={form.description}
+                onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+                placeholder="Context for the reminder..."
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid gap-2">
+                <Label htmlFor="fu-type">Type</Label>
+                <Select value={form.type} onValueChange={(v) => setForm((f) => ({ ...f, type: v }))}>
+                  <SelectTrigger id="fu-type" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {FOLLOWUP_TYPES.map((t) => (
+                      <SelectItem key={t} value={t}>
+                        {FOLLOWUP_TYPE_META[t]?.label ?? t}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="fu-priority">Priority</Label>
+                <Select value={form.priority} onValueChange={(v) => setForm((f) => ({ ...f, priority: v }))}>
+                  <SelectTrigger id="fu-priority" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PRIORITIES.map((p) => (
+                      <SelectItem key={p} value={p}>
+                        {PRIORITY_LABELS[p] ?? p}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="fu-due">Due date &amp; time *</Label>
+              <Input
+                id="fu-due"
+                type="datetime-local"
+                value={form.due}
+                onChange={(e) => setForm((f) => ({ ...f, due: e.target.value }))}
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="fu-contact">Contact</Label>
+              <Select
+                value={form.contactId}
+                onValueChange={(v) => setForm((f) => ({ ...f, contactId: v, dealId: NONE }))}
+              >
+                <SelectTrigger id="fu-contact" className="w-full">
+                  <SelectValue placeholder="No contact" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>No contact</SelectItem>
+                  {contacts.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.name}
+                      {c.company ? ` - ${c.company}` : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid gap-2">
+                <Label htmlFor="fu-deal">Deal (optional)</Label>
+                <Select value={form.dealId} onValueChange={(v) => setForm((f) => ({ ...f, dealId: v }))}>
+                  <SelectTrigger id="fu-deal" className="w-full">
+                    <SelectValue placeholder="No deal" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE}>No deal</SelectItem>
+                    {dealOptions.map((d) => (
+                      <SelectItem key={d.id} value={d.id}>
+                        {d.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="fu-assignee">Assign to</Label>
+                <Select value={form.assignedToId} onValueChange={(v) => setForm((f) => ({ ...f, assignedToId: v }))}>
+                  <SelectTrigger id="fu-assignee" className="w-full">
+                    <SelectValue placeholder="Unassigned" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE}>Unassigned</SelectItem>
+                    {team.map((m) => (
+                      <SelectItem key={m.id} value={m.id}>
+                        {m.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={() => void saveFollowUp()} disabled={saving}>
+              {saving ? "Saving..." : editing ? "Save changes" : "Create follow-up"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete confirm */}
+      <AlertDialog open={deleteTarget !== null} onOpenChange={(open) => !open && setDeleteTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete follow-up?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently remove &ldquo;{deleteTarget?.title}&rdquo;. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-rose-600 text-white hover:bg-rose-600/90"
+              onClick={() => void confirmDelete()}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}

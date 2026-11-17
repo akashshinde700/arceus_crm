@@ -1,0 +1,77 @@
+import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import ZAI from "z-ai-web-dev-sdk";
+
+/**
+ * AI-assisted drafting for emails and WhatsApp follow-up messages.
+ * POST { channel: "email" | "whatsapp", contactId?, goal, tone?, extra? }
+ */
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const channel = body.channel === "whatsapp" ? "whatsapp" : "email";
+    const goal = (body.goal || "").trim();
+    if (!goal) return NextResponse.json({ error: "goal (what the message should achieve) is required" }, { status: 400 });
+
+    let contact: {
+      name: string;
+      company: string | null;
+      position: string | null;
+      city: string | null;
+      status: string;
+      notes: string | null;
+    } | null = null;
+    if (body.contactId) {
+      const found = await db.contact.findUnique({
+        where: { id: body.contactId },
+        select: { name: true, company: true, position: true, city: true, status: true, notes: true },
+      });
+      contact = found;
+    }
+
+    const settings = await db.settings.findUnique({ where: { id: "default" } });
+    const companyName = settings?.companyName || "our company";
+
+    const contactCtx = contact
+      ? `Contact details: name=${contact.name}, company=${contact.company || "unknown"}, position=${contact.position || "unknown"}, city=${contact.city || "unknown"}, current status=${contact.status}. Notes: ${contact.notes || "none"}.`
+      : "No specific contact - write a generic template with {{name}} placeholder.";
+
+    const tone = body.tone || "professional and friendly";
+    const extra = body.extra?.trim() ? `Additional context from the sales rep: ${body.extra}` : "";
+
+    const system =
+      channel === "email"
+        ? `You are an expert B2B sales email writer for "${companyName}". Write concise, high-converting sales/follow-up emails. Always respond with valid JSON only, in this exact shape: {"subject": string, "body": string}. The email body should be plain text (no markdown), 120-180 words, with a clear call to action.`
+        : `You are an expert WhatsApp sales message writer for "${companyName}". Write short (max 90 words), warm, conversational messages that get replies. No markdown, no asterisks. Always respond with valid JSON only, in this exact shape: {"message": string}.`;
+
+    const user = `Write a ${tone} ${channel === "email" ? "email" : "WhatsApp message"} with this goal: "${goal}". ${contactCtx} ${extra}`;
+
+    const zai = await ZAI.create();
+    const completion = await zai.chat.completions.create({
+      messages: [
+        { role: "assistant", content: system },
+        { role: "user", content: user },
+      ],
+      thinking: { type: "disabled" },
+    });
+
+    const raw = completion.choices[0]?.message?.content || "";
+    let parsed: { subject?: string; body?: string; message?: string } = {};
+    try {
+      const jsonStr = raw.replace(/```json|```/g, "").trim();
+      parsed = JSON.parse(jsonStr);
+    } catch {
+      // Fallback: treat whole response as the message body
+      parsed = channel === "email" ? { subject: `Follow-up: ${goal}`, body: raw } : { message: raw };
+    }
+
+    if (channel === "email") {
+      if (!parsed.subject || !parsed.body) return NextResponse.json({ error: "AI returned an incomplete email" }, { status: 502 });
+      return NextResponse.json({ channel, subject: parsed.subject, body: parsed.body });
+    }
+    if (!parsed.message) return NextResponse.json({ error: "AI returned an incomplete message" }, { status: 502 });
+    return NextResponse.json({ channel, message: parsed.message });
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "AI drafting failed" }, { status: 500 });
+  }
+}

@@ -1,0 +1,489 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import { ThemeProvider, useTheme } from "next-themes";
+import { useCrmStore } from "@/lib/store";
+import { useApi, apiFetch, dueLabel, timeAgo } from "@/lib/crm-client";
+import { useToast } from "@/hooks/use-toast";
+import { pushReminderNotification } from "@/components/crm/pwa";
+import { PwaProvider } from "@/components/crm/pwa";
+import { ContactDetailDrawer } from "@/components/crm/ContactDetailDrawer";
+import { FollowUpTypeIcon, MemberAvatar } from "@/components/crm/shared";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Skeleton } from "@/components/ui/skeleton";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import type { ViewId } from "@/lib/types";
+import {
+  LayoutDashboard,
+  Users,
+  KanbanSquare,
+  CalendarCheck,
+  Mail,
+  MessageCircle,
+  UsersRound,
+  Settings,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
+  Bell,
+  Moon,
+  Sun,
+  HeartPulse,
+  CheckCircle2,
+} from "lucide-react";
+
+// Lazy-loaded views (each is a named export)
+const DashboardView = dynamic(() => import("@/components/crm/views/DashboardView").then((m) => m.DashboardView), { loading: () => <ViewSkeleton /> });
+const LeadsView = dynamic(() => import("@/components/crm/views/LeadsView").then((m) => m.LeadsView), { loading: () => <ViewSkeleton /> });
+const PipelineView = dynamic(() => import("@/components/crm/views/PipelineView").then((m) => m.PipelineView), { loading: () => <ViewSkeleton /> });
+const FollowUpsView = dynamic(() => import("@/components/crm/views/FollowUpsView").then((m) => m.FollowUpsView), { loading: () => <ViewSkeleton /> });
+const EmailCenterView = dynamic(() => import("@/components/crm/views/EmailCenterView").then((m) => m.EmailCenterView), { loading: () => <ViewSkeleton /> });
+const WhatsAppCenterView = dynamic(() => import("@/components/crm/views/WhatsAppCenterView").then((m) => m.WhatsAppCenterView), { loading: () => <ViewSkeleton /> });
+const TeamView = dynamic(() => import("@/components/crm/views/TeamView").then((m) => m.TeamView), { loading: () => <ViewSkeleton /> });
+const SettingsView = dynamic(() => import("@/components/crm/views/SettingsView").then((m) => m.SettingsView), { loading: () => <ViewSkeleton /> });
+
+function ViewSkeleton() {
+  return (
+    <div className="space-y-4">
+      <Skeleton className="h-8 w-56" />
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <Skeleton key={i} className="h-28 rounded-xl" />
+        ))}
+      </div>
+      <Skeleton className="h-72 rounded-xl" />
+    </div>
+  );
+}
+
+const NAV: { group: string; items: { id: ViewId; label: string; icon: React.ComponentType<{ className?: string }> }[] }[] = [
+  {
+    group: "Overview",
+    items: [{ id: "dashboard", label: "Dashboard", icon: LayoutDashboard }],
+  },
+  {
+    group: "Sales",
+    items: [
+      { id: "leads", label: "Leads", icon: Users },
+      { id: "pipeline", label: "Pipeline", icon: KanbanSquare },
+      { id: "followups", label: "Follow-ups", icon: CalendarCheck },
+    ],
+  },
+  {
+    group: "Outreach",
+    items: [
+      { id: "email", label: "Email", icon: Mail },
+      { id: "whatsapp", label: "WhatsApp", icon: MessageCircle },
+    ],
+  },
+  {
+    group: "Manage",
+    items: [
+      { id: "team", label: "Team", icon: UsersRound },
+      { id: "settings", label: "Settings", icon: Settings },
+    ],
+  },
+];
+
+const VIEW_TITLES: Record<ViewId, string> = {
+  dashboard: "Dashboard",
+  leads: "Leads",
+  pipeline: "Pipeline",
+  followups: "Follow-ups",
+  email: "Email Outreach",
+  whatsapp: "WhatsApp Outreach",
+  team: "Team",
+  settings: "Settings",
+};
+
+interface TeamMemberLite {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  color: string;
+  active: boolean;
+}
+
+interface FollowUpLite {
+  id: string;
+  title: string;
+  type: string;
+  dueDate: string;
+  status: string;
+  priority: string;
+  contact?: { id: string; name: string; company?: string | null } | null;
+}
+
+export function CrmApp() {
+  const view = useCrmStore((s) => s.view);
+  const setView = useCrmStore((s) => s.setView);
+  const sidebarOpen = useCrmStore((s) => s.sidebarOpen);
+  const setSidebarOpen = useCrmStore((s) => s.setSidebarOpen);
+  const sidebarCollapsed = useCrmStore((s) => s.sidebarCollapsed);
+  const toggleSidebarCollapsed = useCrmStore((s) => s.toggleSidebarCollapsed);
+  const currentUserId = useCrmStore((s) => s.currentUserId);
+  const setCurrentUserId = useCrmStore((s) => s.setCurrentUserId);
+  const dataVersion = useCrmStore((s) => s.dataVersion);
+
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const notifiedRef = useRef<Set<string>>(new Set());
+  const { toast } = useToast();
+
+  const { data: team } = useApi<TeamMemberLite[]>("/api/team", [dataVersion]);
+  const { data: dueFollowups, refetch: refetchDue } = useApi<FollowUpLite[]>("/api/followups?status=PENDING", [dataVersion]);
+
+  // Set current user once team loads
+  useEffect(() => {
+    if (team && team.length > 0 && !currentUserId) {
+      setCurrentUserId(team[0].id);
+    }
+  }, [team, currentUserId, setCurrentUserId]);
+
+  const me = team?.find((m) => m.id === currentUserId) || team?.[0];
+
+  const pending = useMemo(() => (dueFollowups || []).filter((f) => f.status === "PENDING"), [dueFollowups]);
+  const overdue = useMemo(() => pending.filter((f) => new Date(f.dueDate) < new Date()), [pending]);
+  const reminderList = useMemo(() => pending.filter((f) => new Date(f.dueDate).getTime() - Date.now() < 15 * 60 * 1000).slice(0, 5), [pending]);
+
+  // Reminder loop: browser notification for follow-ups due within 15 minutes
+  useEffect(() => {
+    const check = () => {
+      for (const f of reminderList) {
+        if (notifiedRef.current.has(f.id)) continue;
+        notifiedRef.current.add(f.id);
+        pushReminderNotification(
+          "Follow-up reminder",
+          `${f.title}${f.contact ? ` - ${f.contact.name}` : ""}`
+        );
+      }
+    };
+    check();
+    const interval = setInterval(check, 60000);
+    return () => clearInterval(interval);
+  }, [reminderList]);
+
+  // Cmd+K palette
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (e.key === "k" && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        setSearchOpen((open) => !open);
+      }
+    };
+    document.addEventListener("keydown", down);
+    return () => document.removeEventListener("keydown", down);
+  }, []);
+
+  const { data: allContacts } = useApi<Array<{ id: string; name: string; company?: string | null; phone?: string | null; email?: string | null }>>("/api/contacts", [searchOpen, dataVersion]);
+  const { data: allDeals } = useApi<Array<{ id: string; title: string; value: number; stage: string; contact?: { name?: string | null } | null }>>("/api/deals", [searchOpen, dataVersion]);
+
+  const completeFollowUp = async (f: FollowUpLite) => {
+    try {
+      await apiFetch(`/api/followups/${f.id}`, { method: "PATCH", body: JSON.stringify({ status: "COMPLETED", userId: currentUserId }) });
+      toast({ title: "Follow-up completed", description: f.title });
+      refetchDue();
+      setNotifOpen(false);
+      setView("followups");
+    } catch {
+      toast({ title: "Could not complete", variant: "destructive" });
+    }
+  };
+
+  const currentTitle = VIEW_TITLES[view];
+
+  const sidebarContent = (collapsed: boolean) => (
+    <div className="flex h-full flex-col">
+      <div className={`flex h-14 items-center gap-2.5 border-b border-sidebar-border px-4 ${collapsed ? "justify-center px-2" : ""}`}>
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-sm">
+          <HeartPulse className="h-4.5 w-4.5" />
+        </div>
+        {!collapsed && (
+          <div className="min-w-0">
+            <p className="truncate text-sm font-bold tracking-tight">PulseCRM</p>
+            <p className="text-[10px] text-muted-foreground">Team Sales CRM</p>
+          </div>
+        )}
+      </div>
+      <nav className="flex-1 space-y-4 overflow-y-auto scrollbar-slim px-2 py-4" aria-label="Main navigation">
+        {NAV.map((g) => (
+          <div key={g.group}>
+            {!collapsed && <p className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">{g.group}</p>}
+            <ul className="space-y-0.5">
+              {g.items.map((item) => {
+                const active = view === item.id;
+                const Icon = item.icon;
+                return (
+                  <li key={item.id}>
+                    <button
+                      onClick={() => setView(item.id)}
+                      aria-current={active ? "page" : undefined}
+                      title={collapsed ? item.label : undefined}
+                      className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors ${
+                        active
+                          ? "bg-primary text-primary-foreground shadow-sm"
+                          : "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                      } ${collapsed ? "justify-center" : ""}`}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span>{item.label}</span>}
+                      {!collapsed && item.id === "followups" && overdue.length > 0 && (
+                        <span className="ml-auto rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">{overdue.length}</span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+      </nav>
+      <div className={`border-t border-sidebar-border p-3 ${collapsed ? "px-2" : ""}`}>
+        {me ? (
+          <div className={`flex items-center gap-2.5 ${collapsed ? "justify-center" : ""}`}>
+            <MemberAvatar name={me.name} color={me.color} size="sm" />
+            {!collapsed && (
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-semibold">{me.name}</p>
+                <p className="truncate text-[10px] text-muted-foreground">{me.role}</p>
+              </div>
+            )}
+            <ThemeToggle compact={collapsed} />
+          </div>
+        ) : (
+          <Skeleton className="h-8 w-full" />
+        )}
+        {!collapsed && (
+          <button
+            onClick={toggleSidebarCollapsed}
+            className="mt-2 flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-sidebar-accent"
+          >
+            <PanelLeftClose className="h-3.5 w-3.5" /> Collapse
+          </button>
+        )}
+        {collapsed && (
+          <button
+            onClick={toggleSidebarCollapsed}
+            aria-label="Expand sidebar"
+            className="mt-2 flex w-full items-center justify-center rounded-md p-1.5 text-muted-foreground hover:bg-sidebar-accent"
+          >
+            <PanelLeftOpen className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex min-h-screen bg-background">
+      {/* Desktop sidebar */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 hidden border-r border-sidebar-border bg-sidebar md:block transition-all duration-200 ${
+          sidebarCollapsed ? "w-[64px]" : "w-[230px]"
+        }`}
+      >
+        {sidebarContent(sidebarCollapsed)}
+      </aside>
+
+      {/* Mobile sidebar */}
+      <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
+        <SheetContent side="left" className="w-[260px] bg-sidebar p-0 [&>button]:hidden">
+          <SheetHeader className="sr-only">
+            <SheetTitle>Navigation</SheetTitle>
+          </SheetHeader>
+          {sidebarContent(false)}
+        </SheetContent>
+      </Sheet>
+
+      {/* Main column */}
+      <div className={`flex min-h-screen w-full flex-col transition-all duration-200 ${sidebarCollapsed ? "md:pl-[64px]" : "md:pl-[230px]"}`}>
+        {/* Topbar */}
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/80 px-3 backdrop-blur sm:px-5">
+          <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setSidebarOpen(true)} aria-label="Open menu">
+            <Menu className="h-5 w-5" />
+          </Button>
+          <h2 className="hidden text-sm font-semibold sm:block sm:w-40">{currentTitle}</h2>
+
+          <button
+            onClick={() => setSearchOpen(true)}
+            className="ml-0 flex h-9 flex-1 items-center gap-2 rounded-lg border bg-muted/40 px-3 text-sm text-muted-foreground transition-colors hover:bg-muted sm:ml-2 sm:max-w-md"
+            aria-label="Search contacts and deals"
+          >
+            <Search className="h-4 w-4" />
+            <span className="flex-1 text-left">Search leads, deals...</span>
+            <kbd className="hidden rounded border bg-background px-1.5 text-[10px] font-semibold sm:inline-block">Ctrl K</kbd>
+          </button>
+
+          <div className="ml-auto flex items-center gap-1.5">
+            <PwaProvider />
+            <Popover open={notifOpen} onOpenChange={setNotifOpen}>
+              <PopoverTrigger asChild>
+                <Button variant="ghost" size="icon" className="relative" aria-label={`Notifications, ${overdue.length + pending.filter((f) => new Date(f.dueDate) >= new Date() && new Date(f.dueDate).getTime() < new Date().getTime() + 86400000).length} due`}>
+                  <Bell className="h-4.5 w-4.5" />
+                  {overdue.length > 0 && (
+                    <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white">
+                      {overdue.length}
+                    </span>
+                  )}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-80 p-0">
+                <div className="border-b px-3 py-2.5">
+                  <p className="text-sm font-semibold">Reminders</p>
+                  <p className="text-xs text-muted-foreground">{overdue.length} overdue - {pending.filter((f) => new Date(f.dueDate) >= new Date()).length} upcoming</p>
+                </div>
+                <div className="max-h-72 overflow-y-auto scrollbar-slim">
+                  {pending.length === 0 && <p className="p-4 text-center text-xs text-muted-foreground">All caught up. Nice work!</p>}
+                  {pending.slice(0, 10).map((f) => {
+                    const due = dueLabel(f.dueDate);
+                    return (
+                      <div key={f.id} className="flex items-center gap-2.5 border-b px-3 py-2.5 last:border-0">
+                        <FollowUpTypeIcon type={f.type} />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-medium">{f.title}</p>
+                          <p className={`text-[11px] ${dueToneClass(due.tone)}`}>{due.text}{f.contact ? ` - ${f.contact.name}` : ""}</p>
+                        </div>
+                        <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => completeFollowUp(f)} aria-label="Complete follow-up">
+                          <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </div>
+                <button
+                  className="w-full border-t py-2 text-xs font-medium text-primary hover:bg-accent"
+                  onClick={() => {
+                    setNotifOpen(false);
+                    setView("followups");
+                  }}
+                >
+                  View all follow-ups
+                </button>
+              </PopoverContent>
+            </Popover>
+          </div>
+        </header>
+
+        {/* View body */}
+        <main className="flex-1 px-3 py-4 sm:px-5 sm:py-6">
+          <div className="mx-auto max-w-[1400px] pb-4">
+            {view === "dashboard" && <DashboardView />}
+            {view === "leads" && <LeadsView />}
+            {view === "pipeline" && <PipelineView />}
+            {view === "followups" && <FollowUpsView />}
+            {view === "email" && <EmailCenterView />}
+            {view === "whatsapp" && <WhatsAppCenterView />}
+            {view === "team" && <TeamView />}
+            {view === "settings" && <SettingsView />}
+          </div>
+        </main>
+
+        {/* Sticky footer */}
+        <footer className="mt-auto border-t bg-sidebar/60">
+          <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-muted-foreground">
+            <p className="flex items-center gap-1.5">
+              <HeartPulse className="h-3.5 w-3.5 text-emerald-500" />
+              <span className="font-semibold text-foreground">PulseCRM</span>
+              <span className="hidden sm:inline">- Team sales CRM with pipeline, follow-ups, email & WhatsApp outreach</span>
+            </p>
+            <p>
+              {pending.length} open follow-ups - {timeAgoSafe()} 
+              <span className="hidden sm:inline"> - Works offline as a PWA</span>
+            </p>
+          </div>
+        </footer>
+      </div>
+
+      {/* Contact drawer */}
+      <ContactDetailDrawer />
+
+      {/* Command palette */}
+      <CommandDialog open={searchOpen} onOpenChange={setSearchOpen}>
+        <CommandInput placeholder="Search leads, companies, deals or jump to a view..." />
+        <CommandList className="max-h-[400px] scrollbar-slim">
+          <CommandEmpty>No results found.</CommandEmpty>
+          <CommandGroup heading="Go to">
+            {NAV.flatMap((g) => g.items).map((item) => (
+              <CommandItem key={item.id} onSelect={() => { setView(item.id); setSearchOpen(false); }}>
+                <item.icon className="mr-2 h-4 w-4" />
+                {item.label}
+              </CommandItem>
+            ))}
+          </CommandGroup>
+          <CommandGroup heading="Leads">
+            {(allContacts || []).slice(0, 8).map((c) => (
+              <CommandItem key={c.id} onSelect={() => { useCrmStore.getState().openContact(c.id); setSearchOpen(false); }}>
+                <Users className="mr-2 h-4 w-4 text-muted-foreground" />
+                <span>{c.name}</span>
+                {c.company && <span className="ml-1 text-xs text-muted-foreground">- {c.company}</span>}
+              </CommandItem>
+            ))}
+          </CommandGroup>
+          <CommandGroup heading="Deals">
+            {(allDeals || []).slice(0, 6).map((d) => (
+              <CommandItem key={d.id} onSelect={() => { setView("pipeline"); setSearchOpen(false); }}>
+                <KanbanSquare className="mr-2 h-4 w-4 text-muted-foreground" />
+                <span>{d.title}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        </CommandList>
+      </CommandDialog>
+    </div>
+  );
+}
+
+function dueToneClass(tone: "overdue" | "today" | "soon" | "later") {
+  switch (tone) {
+    case "overdue":
+      return "text-rose-500";
+    case "today":
+      return "text-amber-500";
+    case "soon":
+      return "text-emerald-600 dark:text-emerald-400";
+    default:
+      return "text-muted-foreground";
+  }
+}
+
+function timeAgoSafe() {
+  return new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
+
+function ThemeToggle({ compact }: { compact?: boolean }) {
+  const { setTheme } = useTheme();
+  const toggle = () => {
+    const isDark = document.documentElement.classList.contains("dark");
+    setTheme(isDark ? "light" : "dark");
+  };
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="h-7 w-7"
+      onClick={toggle}
+      aria-label="Toggle dark mode"
+      title="Toggle theme"
+    >
+      <Sun className="h-3.5 w-3.5 dark:hidden" />
+      <Moon className="hidden h-3.5 w-3.5 dark:block" />
+    </Button>
+  );
+}
+
+export default function Page() {
+  return (
+    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+      <TooltipProvider delayDuration={200}>
+        <CrmApp />
+      </TooltipProvider>
+    </ThemeProvider>
+  );
+}

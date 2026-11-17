@@ -1,0 +1,52 @@
+import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/lib/db";
+
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const contact = await db.contact.findUnique({
+    where: { id },
+    include: {
+      assignedTo: true,
+      deals: { include: { assignedTo: true }, orderBy: { updatedAt: "desc" } },
+      followUps: { include: { assignedTo: true }, orderBy: { dueDate: "asc" } },
+      activities: { include: { user: true }, orderBy: { createdAt: "desc" }, take: 50 },
+      emailLogs: { orderBy: { createdAt: "desc" }, take: 20 },
+      whatsappLogs: { orderBy: { createdAt: "desc" }, take: 20 },
+    },
+  });
+  if (!contact) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  return NextResponse.json(contact);
+}
+
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  try {
+    const body = await req.json();
+    const prev = await db.contact.findUnique({ where: { id } });
+    if (!prev) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+    const data: Record<string, unknown> = {};
+    for (const key of ["name", "email", "phone", "company", "position", "source", "status", "tags", "city", "address", "website", "notes", "assignedToId"]) {
+      if (key in body) data[key] = body[key] === "" ? null : body[key];
+    }
+    if ("rating" in body) data.rating = Number(body.rating);
+    if ("score" in body) data.score = Number(body.score);
+
+    const contact = await db.contact.update({ where: { id }, data, include: { assignedTo: true } });
+
+    if (body.status && body.status !== prev.status) {
+      await db.activity.create({
+        data: { type: "STATUS_CHANGE", content: `Lead status changed to ${body.status} - ${contact.name}`, contactId: id, userId: body.userId || null },
+      });
+    }
+    return NextResponse.json(contact);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Failed to update" }, { status: 500 });
+  }
+}
+
+export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  await db.contact.delete({ where: { id } });
+  return NextResponse.json({ ok: true });
+}

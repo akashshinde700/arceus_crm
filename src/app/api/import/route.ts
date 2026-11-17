@@ -1,0 +1,58 @@
+import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/lib/db";
+
+/**
+ * Bulk lead import - paste rows from a Google Maps scraper CSV (or any source).
+ * POST { source: "GOOGLE_MAPS" | "IMPORT" | ..., assignedToId?, rows: [{ name, email?, phone?, company?, address?, city?, website?, rating?, notes? }] }
+ */
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const rows = Array.isArray(body.rows) ? body.rows : [];
+    if (rows.length === 0) return NextResponse.json({ error: "No rows to import" }, { status: 400 });
+    if (rows.length > 500) return NextResponse.json({ error: "Max 500 rows per import" }, { status: 400 });
+
+    const created: string[] = [];
+    const skipped: string[] = [];
+
+    for (const row of rows) {
+      const name = (row.name || row.company || "").trim();
+      if (!name) {
+        skipped.push("(empty name)");
+        continue;
+      }
+      const contact = await db.contact.create({
+        data: {
+          name,
+          email: row.email || null,
+          phone: row.phone ? String(row.phone) : null,
+          company: row.company || null,
+          position: row.position || null,
+          address: row.address || null,
+          city: row.city || null,
+          website: row.website || null,
+          rating: Math.max(1, Math.min(5, Number(row.rating) || 3)),
+          score: Math.max(0, Math.min(100, Number(row.score) || 50)),
+          notes: row.notes || null,
+          source: body.source || "IMPORT",
+          status: "NEW",
+          tags: body.tags || "",
+          assignedToId: body.assignedToId || null,
+        },
+      });
+      await db.activity.create({
+        data: {
+          type: "CREATED",
+          content: `Lead imported from ${body.source === "GOOGLE_MAPS" ? "Google Maps scrape" : "CSV import"} - ${contact.name}`,
+          contactId: contact.id,
+          userId: body.userId || body.assignedToId || null,
+        },
+      });
+      created.push(contact.name);
+    }
+
+    return NextResponse.json({ created: created.length, skipped: skipped.length }, { status: 201 });
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Import failed" }, { status: 500 });
+  }
+}

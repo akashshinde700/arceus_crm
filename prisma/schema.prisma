@@ -1,0 +1,161 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Team members who work together on sales
+model TeamMember {
+  id          String        @id @default(cuid())
+  name        String
+  email       String        @unique
+  role        String        @default("REP") // ADMIN | MANAGER | REP
+  color       String        @default("#10b981") // avatar color hex
+  phone       String?
+  active      Boolean       @default(true)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  contacts    Contact[]
+  deals       Deal[]
+  followUps   FollowUp[]
+  activities  Activity[]
+  emailLogs   EmailLog[]    @relation("EmailSentBy")
+  whatsappLogs WhatsAppLog[] @relation("WhatsappSentBy")
+}
+
+// Leads / Contacts
+model Contact {
+  id           String        @id @default(cuid())
+  name         String
+  email        String?
+  phone        String?
+  company      String?
+  position     String?
+  source       String        @default("MANUAL") // MANUAL | GOOGLE_MAPS | REFERRAL | WEBSITE | WHATSAPP | CAMPAIGN | IMPORT
+  status       String        @default("NEW") // NEW | CONTACTED | QUALIFIED | CUSTOMER | LOST
+  tags         String        @default("") // comma separated
+  city         String?
+  address      String?
+  website      String?
+  rating       Int           @default(3) // lead quality 1-5
+  score        Int           @default(50) // lead score 0-100
+  notes        String?
+  assignedToId String?
+  assignedTo   TeamMember?   @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
+  deals        Deal[]
+  followUps    FollowUp[]
+  activities   Activity[]
+  emailLogs    EmailLog[]
+  whatsappLogs WhatsAppLog[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+}
+
+// Deals in the sales pipeline
+model Deal {
+  id                String     @id @default(cuid())
+  title             String
+  value             Float      @default(0)
+  currency          String     @default("INR")
+  stage             String     @default("NEW") // NEW | QUALIFIED | PROPOSAL | NEGOTIATION | WON | LOST
+  probability       Int        @default(20) // 0-100
+  contactId         String?
+  contact           Contact?   @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  assignedToId      String?
+  assignedTo        TeamMember? @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
+  expectedCloseDate DateTime?
+  closedAt          DateTime?
+  notes             String?
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+  followUps         FollowUp[]
+  activities        Activity[]
+  emailLogs         EmailLog[]
+  whatsappLogs      WhatsAppLog[]
+}
+
+// Follow-ups / tasks with reminders
+model FollowUp {
+  id           String      @id @default(cuid())
+  title        String
+  description  String?
+  type         String      @default("TASK") // CALL | EMAIL | WHATSAPP | MEETING | TASK
+  dueDate      DateTime
+  status       String      @default("PENDING") // PENDING | COMPLETED | CANCELLED
+  priority     String      @default("MEDIUM") // LOW | MEDIUM | HIGH
+  contactId    String?
+  contact      Contact?    @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  dealId       String?
+  deal         Deal?       @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  assignedToId String?
+  assignedTo   TeamMember? @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
+  completedAt  DateTime?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+}
+
+// Activity timeline entries
+model Activity {
+  id        String      @id @default(cuid())
+  type      String // NOTE | CALL | EMAIL | WHATSAPP | MEETING | STAGE_CHANGE | STATUS_CHANGE | CREATED
+  content   String
+  contactId String?
+  contact   Contact?    @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  dealId    String?
+  deal      Deal?       @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      TeamMember? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt DateTime    @default(now())
+}
+
+// Email log (outbox)
+model EmailLog {
+  id        String      @id @default(cuid())
+  toEmail   String
+  subject   String
+  body      String
+  status    String      @default("SENT") // QUEUED | SENT | FAILED
+  contactId String?
+  contact   Contact?    @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  dealId    String?
+  deal      Deal?       @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  sentById  String?
+  sentBy    TeamMember? @relation("EmailSentBy", fields: [sentById], references: [id], onDelete: SetNull)
+  createdAt DateTime    @default(now())
+}
+
+// WhatsApp message log
+model WhatsAppLog {
+  id        String      @id @default(cuid())
+  toPhone   String
+  message   String
+  template  String?
+  status    String      @default("SENT") // SENT | DELIVERED | READ | FAILED
+  contactId String?
+  contact   Contact?    @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  dealId    String?
+  deal      Deal?       @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  sentById  String?
+  sentBy    TeamMember? @relation("WhatsappSentBy", fields: [sentById], references: [id], onDelete: SetNull)
+  createdAt DateTime    @default(now())
+}
+
+// Single-row app settings
+model Settings {
+  id                 String  @id @default("default")
+  companyName        String  @default("PulseCRM")
+  currency           String  @default("INR")
+  emailSignature     String  @default("Best regards,\nSales Team")
+  waDefaultTemplate  String  @default("Hi {{name}}, I wanted to follow up regarding our conversation. Are you available for a quick chat?")
+  // Evolution API (self-hosted WhatsApp gateway) — https://github.com/EvolutionAPI
+  evolutionApiUrl    String  @default("")
+  evolutionApiKey    String  @default("")
+  evolutionInstance  String  @default("")
+  // SMTP for real email sending (optional)
+  smtpHost           String  @default("")
+  smtpUser           String  @default("")
+  smtpPass           String  @default("")
+}

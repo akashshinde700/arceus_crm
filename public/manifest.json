@@ -1,0 +1,57 @@
+{
+  "name": "PulseCRM - Team Sales CRM",
+  "short_name": "PulseCRM",
+  "description": "Team CRM with leads, deals pipeline, follow-ups, email, WhatsApp outreach and reminders. Works offline.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#ffffff",
+  "theme_color": "#059669",
+  "lang": "en",
+  "categories": ["business", "productivity"],
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Leads",
+      "short_name": "Leads",
+      "description": "Browse your leads",
+      "url": "/?view=leads",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Follow-ups",
+      "short_name": "Tasks",
+      "description": "Today's follow-ups and reminders",
+      "url": "/?view=followups",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "WhatsApp Outreach",
+      "short_name": "WhatsApp",
+      "description": "Send WhatsApp messages to leads",
+      "url": "/?view=whatsapp",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}
