@@ -15,9 +15,15 @@ import {
   Star,
   Users,
   FilterX,
-  Lightbulb,
+  UserPlus,
+  ThumbsDown,
+  BellOff,
+  RefreshCw,
+  Loader2,
 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -76,103 +82,13 @@ import {
   Stars,
   StatusBadge,
 } from "@/components/crm/shared";
-import { CONTACT_STATUSES, LEAD_SOURCES, type Contact, type TeamMember } from "@/lib/types";
+import { CONTACT_STATUSES, LEAD_SOURCES, type Contact, type Settings, type TeamMember } from "@/lib/types";
 import { cn } from "@/lib/utils";
-
-/* ---------- import parsing helpers ---------- */
-
-interface ImportRow {
-  name: string;
-  email?: string;
-  phone?: string;
-  company?: string;
-  position?: string;
-  city?: string;
-  address?: string;
-  website?: string;
-  rating?: number;
-  notes?: string;
-}
-
-const FIELD_MATCHERS: Array<[keyof ImportRow, string[]]> = [
-  ["name", ["name", "lead name", "contact name"]],
-  ["email", ["email", "e-mail", "mail"]],
-  ["phone", ["phone", "mobile", "whatsapp", "contact number", "tel"]],
-  ["company", ["company", "business", "organization", "organisation"]],
-  ["position", ["position", "title", "designation", "role"]],
-  ["city", ["city", "town", "locality"]],
-  ["address", ["address", "location", "street"]],
-  ["website", ["website", "site", "url", "domain"]],
-  ["rating", ["rating", "stars", "review"]],
-  ["notes", ["notes", "note", "remarks", "comment"]],
-];
-
-/** Split a line by tab or comma, whichever separator appears more often. */
-function splitCells(line: string): string[] {
-  const tabs = (line.match(/\t/g) || []).length;
-  const commas = (line.match(/,/g) || []).length;
-  return (tabs >= commas ? line.split("\t") : line.split(",")).map((c) => c.trim());
-}
-
-function detectHeaderMap(headerCells: string[]): Partial<Record<keyof ImportRow, number>> {
-  const map: Partial<Record<keyof ImportRow, number>> = {};
-  headerCells.forEach((cell, idx) => {
-    const c = cell.trim().toLowerCase();
-    if (!c) return;
-    for (const [key, aliases] of FIELD_MATCHERS) {
-      if (map[key] !== undefined) continue;
-      if (aliases.some((a) => c === a || c.includes(a))) {
-        map[key] = idx;
-        break;
-      }
-    }
-  });
-  return map;
-}
-
-function parseImportRows(text: string): ImportRow[] {
-  const lines = text
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  if (lines.length === 0) return [];
-
-  const hasHeader = lines[0].toLowerCase().includes("name");
-  let headerMap: Partial<Record<keyof ImportRow, number>> | null = null;
-  let dataLines = lines;
-  if (hasHeader) {
-    headerMap = detectHeaderMap(splitCells(lines[0]));
-    dataLines = lines.slice(1);
-  }
-
-  return dataLines
-    .map((line) => {
-      const cells = splitCells(line);
-      const row: ImportRow = { name: "" };
-      if (headerMap) {
-        for (const [key, idx] of Object.entries(headerMap)) {
-          if (idx === undefined) continue;
-          const val = cells[idx] ?? "";
-          if (key === "rating") {
-            const n = Number(val);
-            if (!Number.isNaN(n) && n > 0) row.rating = Math.min(5, Math.max(1, Math.round(n)));
-          } else if (val) {
-            (row as unknown as Record<string, string | number | undefined>)[key] = val;
-          }
-        }
-      } else {
-        // No header: assume name,email,phone,company column order.
-        row.name = cells[0] ?? "";
-        if (cells[1]) row.email = cells[1];
-        if (cells[2]) row.phone = cells[2];
-        if (cells[3]) row.company = cells[3];
-      }
-      return row;
-    })
-    .filter((r) => r.name.trim().length > 0);
-}
+import { ImportDialog } from "./ImportDialog";
 
 /* ---------- shared bits ---------- */
+
+const BULK_STATUSES = ["NEW", "CONTACTED", "QUALIFIED", "CUSTOMER"] as const;
 
 function Panel({ className, children, ...props }: React.ComponentProps<"div">) {
   return (
@@ -525,169 +441,235 @@ function LeadFormDialog({
   );
 }
 
-function ImportDialog({
+/* ---------- Not-Interested helpers ---------- */
+
+function notInterestedState(
+  contact: Contact,
+  cooldownDays: number
+): { cooling: boolean; daysLeft: number } | null {
+  if (!contact.notInterestedAt) return null;
+  const days = Math.max(
+    0,
+    Math.floor((Date.now() - new Date(contact.notInterestedAt).getTime()) / 86_400_000)
+  );
+  const daysLeft = Math.ceil(cooldownDays - days);
+  return { cooling: daysLeft > 0, daysLeft };
+}
+
+function NotInterestedBadges({
+  contact,
+  cooldownDays,
+  mobile = false,
+  onReapproach,
+  reapproaching = false,
+}: {
+  contact: Contact;
+  cooldownDays: number;
+  mobile?: boolean;
+  onReapproach?: () => void;
+  reapproaching?: boolean;
+}) {
+  const state = notInterestedState(contact, cooldownDays);
+  const ready = state !== null && !state.cooling;
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+      {contact.doNotContact && (
+        <Badge
+          variant="outline"
+          className="border-transparent bg-muted text-muted-foreground"
+          title="All automated email/WhatsApp stopped"
+        >
+          <BellOff className="h-3 w-3" />
+          Muted
+        </Badge>
+      )}
+      {state && state.cooling && (
+        <Badge
+          variant="outline"
+          className="border-transparent bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
+        >
+          Cool-down: {Math.max(0, state.daysLeft)}d left
+        </Badge>
+      )}
+      {state && !state.cooling && (
+        <Badge
+          variant="outline"
+          className="border-transparent bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+        >
+          <RefreshCw className="h-3 w-3" />
+          Ready to re-approach
+        </Badge>
+      )}
+      {ready && onReapproach && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className={cn(
+            "border-emerald-200 text-xs text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 dark:border-emerald-500/30 dark:text-emerald-300 dark:hover:bg-emerald-500/10",
+            mobile ? "h-9 px-3" : "h-7 px-2"
+          )}
+          onClick={(e) => {
+            e.stopPropagation();
+            onReapproach();
+          }}
+          disabled={reapproaching}
+        >
+          <RefreshCw className={cn("h-3 w-3", reapproaching && "animate-spin")} />
+          Re-approach
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/* ---------- forward to team dialog ---------- */
+
+function ForwardDialog({
   open,
   onOpenChange,
+  contactIds,
   team,
-  onImported,
+  onForwarded,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  contactIds: string[];
   team: TeamMember[];
-  onImported: () => void;
+  onForwarded: () => void;
 }) {
   const { toast } = useToast();
   const currentUserId = useCrmStore((s) => s.currentUserId);
-  const [text, setText] = useState("");
-  const [source, setSource] = useState("GOOGLE_MAPS");
-  const [owner, setOwner] = useState("UNASSIGNED");
-  const [tags, setTags] = useState("");
-  const [importing, setImporting] = useState(false);
-  const [importError, setImportError] = useState<string | null>(null);
-
-  const rows = useMemo(() => parseImportRows(text), [text]);
-  const preview = rows.slice(0, 5);
+  const activeMembers = useMemo(() => team.filter((m) => m.active), [team]);
+  const [memberId, setMemberId] = useState("");
+  const [notify, setNotify] = useState("BOTH");
+  const [note, setNote] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (open) setImportError(null);
+    if (!open) return;
+    setMemberId("");
+    setNotify("BOTH");
+    setNote("");
+    setError(null);
   }, [open]);
 
-  async function handleImport() {
-    if (rows.length === 0) return;
-    setImporting(true);
-    setImportError(null);
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!memberId) {
+      setError("Select a team member to forward to.");
+      return;
+    }
+    setSending(true);
+    setError(null);
     try {
-      const res = await apiFetch<{ created: number; skipped: number }>("/api/import", {
+      const res = await apiFetch<{
+        assigned: number;
+        members: number;
+        whatsappPings: number;
+        emailPings: number;
+      }>("/api/contacts/forward", {
         method: "POST",
         body: JSON.stringify({
-          source,
-          assignedToId: owner === "UNASSIGNED" ? null : owner,
-          tags: tags.trim(),
+          contactIds,
+          memberIds: [memberId],
+          note: note.trim(),
+          notify,
           userId: currentUserId,
-          rows,
         }),
       });
-      toast({
-        title: "Import complete",
-        description: `${res.created} lead${res.created === 1 ? "" : "s"} created${
-          res.skipped > 0 ? `, ${res.skipped} skipped` : ""
-        }.`,
-      });
-      setText("");
-      setTags("");
-      onImported();
+      const member = activeMembers.find((m) => m.id === memberId);
+      const bits = [
+        `${res.assigned} lead${res.assigned === 1 ? "" : "s"} assigned to ${member?.name ?? "teammate"}`,
+      ];
+      if (res.whatsappPings > 0)
+        bits.push(`${res.whatsappPings} WhatsApp ping${res.whatsappPings === 1 ? "" : "s"}`);
+      if (res.emailPings > 0)
+        bits.push(`${res.emailPings} email ping${res.emailPings === 1 ? "" : "s"}`);
+      toast({ title: "Forwarded to team", description: `${bits.join(" - ")}.` });
+      onForwarded();
       onOpenChange(false);
     } catch (err) {
-      setImportError(err instanceof Error ? err.message : "Import failed. Please try again.");
+      setError(err instanceof Error ? err.message : "Forward failed. Please try again.");
     } finally {
-      setImporting(false);
+      setSending(false);
     }
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] gap-0 overflow-y-auto scrollbar-slim sm:max-w-2xl">
+      <DialogContent className="max-h-[90vh] overflow-y-auto scrollbar-slim sm:max-w-md">
         <DialogHeader className="pb-2">
-          <DialogTitle>Import leads</DialogTitle>
+          <DialogTitle>Forward to team</DialogTitle>
           <DialogDescription>
-            Paste CSV or TSV rows - one lead per line. The first row can be a header.
+            Hand {contactIds.length === 1 ? "1 lead" : `${contactIds.length} leads`} to a teammate. They
+            get an in-app notification and can be pinged on WhatsApp/email.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4 py-2">
-          <div className="flex items-start gap-2 rounded-lg bg-teal-50 p-3 text-xs text-teal-800 ring-1 ring-teal-200 dark:bg-teal-500/10 dark:text-teal-300 dark:ring-teal-500/30">
-            <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <p>
-              Tip: In Google Maps, use the Maps scraper export and paste CSV columns: Name, Email, Phone,
-              Company, City, Address, Website, Rating, Notes
-            </p>
+        <form onSubmit={handleSubmit} className="space-y-4 py-2">
+          <div className="space-y-1.5">
+            <Label>Team member</Label>
+            <Select value={memberId || undefined} onValueChange={setMemberId}>
+              <SelectTrigger className="w-full" aria-label="Team member">
+                <SelectValue placeholder="Select teammate" />
+              </SelectTrigger>
+              <SelectContent>
+                {activeMembers.map((m) => (
+                  <SelectItem key={m.id} value={m.id}>
+                    {m.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="import-text">Rows</Label>
-            <Textarea
-              id="import-text"
-              rows={8}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              className="font-mono text-xs"
-              placeholder={"Name, Email, Phone, Company\nPriya Sharma, priya@acme.in, +91 98765 43210, Acme Retail\nRahul Verma, rahul@shopsy.in, +91 91234 56780, Shopsy"}
+            <Label>Notify via</Label>
+            <Select value={notify} onValueChange={setNotify}>
+              <SelectTrigger className="w-full" aria-label="Notification mode">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="BOTH">Both (WhatsApp + email)</SelectItem>
+                <SelectItem value="WHATSAPP">WhatsApp only</SelectItem>
+                <SelectItem value="EMAIL">Email only</SelectItem>
+                <SelectItem value="NONE">No notification</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="forward-note">Note (optional)</Label>
+            <Input
+              id="forward-note"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Context for your teammate..."
             />
           </div>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="space-y-1.5">
-              <Label>Source</Label>
-              <Select value={source} onValueChange={setSource}>
-                <SelectTrigger className="w-full" aria-label="Import source">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="GOOGLE_MAPS">Google Maps</SelectItem>
-                  <SelectItem value="IMPORT">CSV import</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>Owner</Label>
-              <Select value={owner} onValueChange={setOwner}>
-                <SelectTrigger className="w-full" aria-label="Import owner">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="UNASSIGNED">Unassigned</SelectItem>
-                  {team.map((m) => (
-                    <SelectItem key={m.id} value={m.id}>
-                      {m.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="import-tags">Tags</Label>
-              <Input
-                id="import-tags"
-                value={tags}
-                onChange={(e) => setTags(e.target.value)}
-                placeholder="google-maps, mumbai"
-              />
-            </div>
-          </div>
-          <div className="rounded-lg border bg-muted/40 p-3">
-            <p className="text-sm font-medium">
-              {rows.length} row{rows.length === 1 ? "" : "s"} detected
-            </p>
-            {preview.length > 0 && (
-              <ul className="mt-2 max-h-36 space-y-1.5 overflow-y-auto scrollbar-slim">
-                {preview.map((r, i) => (
-                  <li key={i} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                    <span className="font-medium">{r.name}</span>
-                    {r.company && <span className="text-muted-foreground">{r.company}</span>}
-                    {r.phone && <span className="text-muted-foreground">{r.phone}</span>}
-                    {r.email && <span className="truncate text-muted-foreground">{r.email}</span>}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {rows.length > preview.length && (
-              <p className="mt-1.5 text-xs text-muted-foreground">
-                + {rows.length - preview.length} more row{rows.length - preview.length === 1 ? "" : "s"}
-              </p>
-            )}
-          </div>
-          {importError && (
-            <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">
-              {importError}
+          {activeMembers.length === 0 && (
+            <p className="text-xs text-amber-600 dark:text-amber-400">
+              No active team members found - add one in the Team view first.
             </p>
           )}
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={importing}>
-            Cancel
-          </Button>
-          <Button onClick={handleImport} disabled={importing || rows.length === 0}>
-            <Upload className="h-4 w-4" />
-            {importing ? "Importing..." : `Import ${rows.length || ""} lead${rows.length === 1 ? "" : "s"}`}
-          </Button>
-        </DialogFooter>
+          {error && (
+            <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">
+              {error}
+            </p>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={sending}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={sending || activeMembers.length === 0}>
+              {sending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <UserPlus className="h-4 w-4" />
+              )}
+              {sending ? "Forwarding..." : "Forward"}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );
@@ -699,10 +681,12 @@ function LeadActionsMenu({
   contact,
   onEdit,
   onDelete,
+  onForward,
 }: {
   contact: Contact;
   onEdit: (c: Contact) => void;
   onDelete: (c: Contact) => void;
+  onForward: (c: Contact) => void;
 }) {
   const openComposeEmail = useCrmStore((s) => s.openComposeEmail);
   const openWhatsApp = useCrmStore((s) => s.openWhatsApp);
@@ -736,6 +720,9 @@ function LeadActionsMenu({
         >
           <MessageCircle className="h-4 w-4" /> WhatsApp
         </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => onForward(contact)}>
+          <UserPlus className="h-4 w-4" /> Forward to team...
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => onEdit(contact)}>
           <Pencil className="h-4 w-4" /> Edit
@@ -755,9 +742,11 @@ export function LeadsView() {
   const dataVersion = useCrmStore((s) => s.dataVersion);
   const bumpDataVersion = useCrmStore((s) => s.bumpDataVersion);
   const openContact = useCrmStore((s) => s.openContact);
+  const currentUserId = useCrmStore((s) => s.currentUserId);
 
   const contacts = useApi<Contact[]>("/api/contacts", [dataVersion]);
   const team = useApi<TeamMember[]>("/api/team", [dataVersion]);
+  const settingsApi = useApi<Settings>("/api/settings", [dataVersion]);
 
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
@@ -770,6 +759,15 @@ export function LeadsView() {
   const [importOpen, setImportOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Contact | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  // Bulk selection + actions
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [statusSelectKey, setStatusSelectKey] = useState(0);
+  const [assignSelectKey, setAssignSelectKey] = useState(0);
+  const [forwardOpen, setForwardOpen] = useState(false);
+  const [forwardIds, setForwardIds] = useState<string[]>([]);
+  const [reapproachingId, setReapproachingId] = useState<string | null>(null);
 
   // Debounce the search box (300ms).
   useEffect(() => {
@@ -801,6 +799,125 @@ export function LeadsView() {
   }, [allContacts, search, statusFilter, sourceFilter, ownerFilter]);
 
   const teamMembers = team.data ?? [];
+
+  // Not-Interested cool-down (from Settings, default 10 days)
+  const cooldownDays = settingsApi.data?.notInterestedCooldownDays ?? 10;
+  const selectedCount = selectedIds.size;
+  const allFilteredIds = filtered.map((c) => c.id);
+  const allSelected = allFilteredIds.length > 0 && allFilteredIds.every((id) => selectedIds.has(id));
+  const someSelected = allFilteredIds.some((id) => selectedIds.has(id));
+
+  function clearSelection() {
+    setSelectedIds(new Set());
+  }
+
+  function toggleSelected(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleAllSelected() {
+    setSelectedIds(allSelected ? new Set() : new Set(allFilteredIds));
+  }
+
+  function openForward(ids: string[]) {
+    if (ids.length === 0) return;
+    setForwardIds(ids);
+    setForwardOpen(true);
+  }
+
+  async function runBulk(body: Record<string, unknown>): Promise<boolean> {
+    setBulkBusy(true);
+    try {
+      await apiFetch("/api/contacts/bulk", { method: "POST", body: JSON.stringify(body) });
+      return true;
+    } catch (e) {
+      toast({
+        title: "Bulk action failed",
+        description: e instanceof Error ? e.message : "Please try again.",
+        variant: "destructive",
+      });
+      return false;
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkStatus(value: string) {
+    if (selectedIds.size === 0) return;
+    const n = selectedIds.size;
+    const ok = await runBulk({ ids: [...selectedIds], action: "status", value, userId: currentUserId });
+    if (!ok) return;
+    toast({
+      title: `${n} lead${n === 1 ? "" : "s"} updated`,
+      description: `Status set to ${value.charAt(0) + value.slice(1).toLowerCase()}.`,
+    });
+    clearSelection();
+    bumpDataVersion();
+    await contacts.refetch();
+  }
+
+  async function handleBulkAssign(memberId: string) {
+    if (selectedIds.size === 0) return;
+    const n = selectedIds.size;
+    const ok = await runBulk({ ids: [...selectedIds], action: "assign", value: memberId, userId: currentUserId });
+    if (!ok) return;
+    const member = teamMembers.find((m) => m.id === memberId);
+    toast({
+      title: `${n} lead${n === 1 ? "" : "s"} assigned`,
+      description: `Owner set to ${member?.name ?? "teammate"}.`,
+    });
+    clearSelection();
+    bumpDataVersion();
+    await contacts.refetch();
+  }
+
+  async function handleBulkNotInterested() {
+    if (selectedIds.size === 0) return;
+    const n = selectedIds.size;
+    const ok = await runBulk({ ids: [...selectedIds], action: "status", value: "LOST", userId: currentUserId });
+    if (!ok) return;
+    toast({
+      title: `${n} lead${n === 1 ? "" : "s"} marked Not Interested`,
+      description: "Automated emails/WhatsApp stopped - these leads are muted.",
+    });
+    clearSelection();
+    bumpDataVersion();
+    await contacts.refetch();
+  }
+
+  async function handleReapproach(c: Contact) {
+    setReapproachingId(c.id);
+    try {
+      await apiFetch(`/api/contacts/${c.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: "CONTACTED", userId: currentUserId }),
+      });
+      toast({
+        title: "Lead re-approached",
+        description: `${c.name} is back in the pipeline - automated email/WhatsApp re-enabled.`,
+      });
+      bumpDataVersion();
+      await contacts.refetch();
+    } catch (e) {
+      toast({
+        title: "Could not re-approach lead",
+        description: e instanceof Error ? e.message : "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setReapproachingId(null);
+    }
+  }
+
+  function handleImported(_info: { created: number; source: string; autoOutreach: number }) {
+    bumpDataVersion();
+    void contacts.refetch();
+  }
 
   function clearFilters() {
     setSearchInput("");
@@ -848,8 +965,79 @@ export function LeadsView() {
   const ownerName = (id?: string | null) =>
     id ? (teamMembers.find((m) => m.id === id)?.name ?? "") : "";
 
+  const bulkItems = (
+    <>
+      <Badge variant="secondary" className="tabular-nums">
+        {selectedCount} selected
+      </Badge>
+      <Button
+        variant="outline"
+        className="h-11 md:h-9"
+        disabled={bulkBusy}
+        onClick={() => openForward([...selectedIds])}
+      >
+        <UserPlus className="h-4 w-4" /> Forward to team
+      </Button>
+      <Button
+        variant="destructive"
+        className="h-11 md:h-9"
+        disabled={bulkBusy}
+        onClick={() => void handleBulkNotInterested()}
+      >
+        {bulkBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ThumbsDown className="h-4 w-4" />}
+        Not Interested
+      </Button>
+      <Select
+        key={`bulk-status-${statusSelectKey}`}
+        onValueChange={(v) => {
+          setStatusSelectKey((k) => k + 1);
+          void handleBulkStatus(v);
+        }}
+      >
+        <SelectTrigger
+          className="h-11 w-[130px] md:h-9"
+          aria-label="Set status for selected leads"
+          disabled={bulkBusy}
+        >
+          <SelectValue placeholder="Set status" />
+        </SelectTrigger>
+        <SelectContent>
+          {BULK_STATUSES.map((st) => (
+            <SelectItem key={st} value={st}>
+              {st.charAt(0) + st.slice(1).toLowerCase()}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Select
+        key={`bulk-assign-${assignSelectKey}`}
+        onValueChange={(v) => {
+          setAssignSelectKey((k) => k + 1);
+          void handleBulkAssign(v);
+        }}
+      >
+        <SelectTrigger
+          className="h-11 w-[140px] md:h-9"
+          aria-label="Assign selected leads to team member"
+          disabled={bulkBusy}
+        >
+          <SelectValue placeholder="Assign to" />
+        </SelectTrigger>
+        <SelectContent>
+          {teamMembers
+            .filter((m) => m.active)
+            .map((m) => (
+              <SelectItem key={m.id} value={m.id}>
+                {m.name}
+              </SelectItem>
+            ))}
+        </SelectContent>
+      </Select>
+    </>
+  );
+
   return (
-    <div className="space-y-4 sm:space-y-6">
+    <div className={cn("space-y-4 sm:space-y-6", selectedCount > 0 && "pb-44 md:pb-0")}>
       <PageHeader
         title="Leads"
         description="Capture, qualify and convert your leads"
@@ -949,7 +1137,7 @@ export function LeadsView() {
           All
           <span className="font-semibold tabular-nums">{allContacts.length}</span>
         </button>
-        {CONTACT_STATUSES.map((st) => (
+        {CONTACT_STATUSES.filter((st) => st !== "LOST").map((st) => (
           <button
             key={st}
             type="button"
@@ -966,7 +1154,32 @@ export function LeadsView() {
             <span className="font-semibold tabular-nums">{statusCounts[st] ?? 0}</span>
           </button>
         ))}
+        <button
+          type="button"
+          onClick={() => setStatusFilter((prev) => (prev === "LOST" ? "ALL" : "LOST"))}
+          aria-pressed={statusFilter === "LOST"}
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors",
+            statusFilter === "LOST"
+              ? "border-rose-500/40 bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"
+              : "bg-card hover:bg-accent"
+          )}
+        >
+          <ThumbsDown className="h-3 w-3" />
+          Not Interested
+          <span className="font-semibold tabular-nums">{statusCounts["LOST"] ?? 0}</span>
+        </button>
       </div>
+
+      {statusFilter === "LOST" && (
+        <div className="flex items-start gap-2 rounded-lg bg-rose-50 p-3 text-xs text-rose-800 ring-1 ring-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:ring-rose-500/30">
+          <BellOff className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <p>
+            Not Interested leads are muted - Arceus CRM never emails or WhatsApps them automatically.
+            Re-approach a lead once its cool-down ends to resume outreach.
+          </p>
+        </div>
+      )}
 
       {contacts.loading ? (
         <>
@@ -1022,7 +1235,15 @@ export function LeadsView() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="pl-4 sm:pl-6">Lead</TableHead>
+                    <TableHead className="w-10 pl-4 sm:pl-6">
+                      <Checkbox
+                        checked={allSelected ? true : someSelected ? "indeterminate" : false}
+                        onCheckedChange={toggleAllSelected}
+                        aria-label="Select all filtered leads"
+                        disabled={filtered.length === 0}
+                      />
+                    </TableHead>
+                    <TableHead>Lead</TableHead>
                     <TableHead className="hidden lg:table-cell">Contact</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead className="hidden lg:table-cell">Source</TableHead>
@@ -1042,7 +1263,14 @@ export function LeadsView() {
                       className="cursor-pointer"
                       onClick={() => openContact(c.id)}
                     >
-                      <TableCell className="pl-4 sm:pl-6">
+                      <TableCell className="w-10 pl-4 sm:pl-6" onClick={(e) => e.stopPropagation()}>
+                        <Checkbox
+                          checked={selectedIds.has(c.id)}
+                          onCheckedChange={() => toggleSelected(c.id)}
+                          aria-label={`Select ${c.name}`}
+                        />
+                      </TableCell>
+                      <TableCell>
                         <div className="flex items-center gap-3">
                           <ContactAvatar name={c.name} />
                           <div className="min-w-0">
@@ -1078,6 +1306,14 @@ export function LeadsView() {
                       </TableCell>
                       <TableCell>
                         <StatusBadge status={c.status} />
+                        {c.status === "LOST" && (
+                          <NotInterestedBadges
+                            contact={c}
+                            cooldownDays={cooldownDays}
+                            onReapproach={() => void handleReapproach(c)}
+                            reapproaching={reapproachingId === c.id}
+                          />
+                        )}
                       </TableCell>
                       <TableCell className="hidden lg:table-cell">
                         <SourceBadge source={c.source} />
@@ -1106,7 +1342,12 @@ export function LeadsView() {
                         {timeAgo(c.updatedAt)}
                       </TableCell>
                       <TableCell className="pr-2 text-right" onClick={(e) => e.stopPropagation()}>
-                        <LeadActionsMenu contact={c} onEdit={openEdit} onDelete={setDeleteTarget} />
+                        <LeadActionsMenu
+                          contact={c}
+                          onEdit={openEdit}
+                          onDelete={setDeleteTarget}
+                          onForward={(lead) => openForward([lead.id])}
+                        />
                       </TableCell>
                     </TableRow>
                   ))}
@@ -1132,7 +1373,17 @@ export function LeadsView() {
                 className="cursor-pointer rounded-xl border bg-card p-4 shadow-sm transition-colors hover:bg-accent/60"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className="-ml-1.5 flex h-11 w-11 shrink-0 items-center justify-center"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <Checkbox
+                        checked={selectedIds.has(c.id)}
+                        onCheckedChange={() => toggleSelected(c.id)}
+                        aria-label={`Select ${c.name}`}
+                      />
+                    </span>
                     <ContactAvatar name={c.name} />
                     <div className="min-w-0">
                       <p className="truncate font-medium">{c.name}</p>
@@ -1142,12 +1393,26 @@ export function LeadsView() {
                     </div>
                   </div>
                   <div onClick={(e) => e.stopPropagation()}>
-                    <LeadActionsMenu contact={c} onEdit={openEdit} onDelete={setDeleteTarget} />
+                    <LeadActionsMenu
+                      contact={c}
+                      onEdit={openEdit}
+                      onDelete={setDeleteTarget}
+                      onForward={(lead) => openForward([lead.id])}
+                    />
                   </div>
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <StatusBadge status={c.status} />
                   <SourceBadge source={c.source} />
+                  {c.status === "LOST" && (
+                    <NotInterestedBadges
+                      contact={c}
+                      cooldownDays={cooldownDays}
+                      mobile
+                      onReapproach={() => void handleReapproach(c)}
+                      reapproaching={reapproachingId === c.id}
+                    />
+                  )}
                   {c.machineInterest && (
                     <span className="inline-flex max-w-full items-center gap-1 rounded bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
                       <Package className="h-3 w-3 shrink-0" />
@@ -1178,6 +1443,18 @@ export function LeadsView() {
         </>
       )}
 
+      {/* Bulk action bar - inline on desktop, fixed bottom sheet on mobile */}
+      {selectedCount > 0 && (
+        <>
+          <div className="hidden rounded-xl border bg-card p-2 shadow-sm md:block">
+            <div className="flex flex-wrap items-center gap-2">{bulkItems}</div>
+          </div>
+          <div className="fixed inset-x-0 bottom-0 z-40 border-t bg-card/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(0,0,0,0.12)] backdrop-blur md:hidden">
+            <div className="flex flex-wrap items-center gap-2">{bulkItems}</div>
+          </div>
+        </>
+      )}
+
       {/* Add / Edit dialog */}
       <LeadFormDialog
         open={formOpen}
@@ -1188,11 +1465,19 @@ export function LeadsView() {
       />
 
       {/* Import dialog */}
-      <ImportDialog
-        open={importOpen}
-        onOpenChange={setImportOpen}
+      <ImportDialog open={importOpen} onOpenChange={setImportOpen} onImported={handleImported} />
+
+      {/* Forward to team dialog */}
+      <ForwardDialog
+        open={forwardOpen}
+        onOpenChange={setForwardOpen}
+        contactIds={forwardIds}
         team={teamMembers}
-        onImported={handleSaved}
+        onForwarded={() => {
+          clearSelection();
+          bumpDataVersion();
+          void contacts.refetch();
+        }}
       />
 
       {/* Delete confirmation */}

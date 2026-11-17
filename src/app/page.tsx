@@ -17,6 +17,7 @@ import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, C
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import type { Notification } from "@/lib/types";
 import type { ViewId } from "@/lib/types";
 import {
   LayoutDashboard,
@@ -25,6 +26,7 @@ import {
   CalendarCheck,
   Mail,
   MessageCircle,
+  Megaphone,
   UsersRound,
   Settings,
   Menu,
@@ -36,6 +38,10 @@ import {
   Sun,
   HeartPulse,
   CheckCircle2,
+  Zap,
+  ShieldAlert,
+  UserPlus,
+  RefreshCw,
 } from "lucide-react";
 
 // Lazy-loaded views (each is a named export)
@@ -47,6 +53,7 @@ const EmailCenterView = dynamic(() => import("@/components/crm/views/EmailCenter
 const WhatsAppCenterView = dynamic(() => import("@/components/crm/views/WhatsAppCenterView").then((m) => m.WhatsAppCenterView), { loading: () => <ViewSkeleton /> });
 const TeamView = dynamic(() => import("@/components/crm/views/TeamView").then((m) => m.TeamView), { loading: () => <ViewSkeleton /> });
 const SettingsView = dynamic(() => import("@/components/crm/views/SettingsView").then((m) => m.SettingsView), { loading: () => <ViewSkeleton /> });
+const CampaignsView = dynamic(() => import("@/components/crm/views/CampaignsView").then((m) => m.CampaignsView), { loading: () => <ViewSkeleton /> });
 
 function ViewSkeleton() {
   return (
@@ -80,6 +87,7 @@ const NAV: { group: string; items: { id: ViewId; label: string; icon: React.Comp
     items: [
       { id: "email", label: "Email", icon: Mail },
       { id: "whatsapp", label: "WhatsApp", icon: MessageCircle },
+      { id: "campaigns", label: "Bulk Campaigns", icon: Megaphone },
     ],
   },
   {
@@ -98,6 +106,7 @@ const VIEW_TITLES: Record<ViewId, string> = {
   followups: "Follow-ups",
   email: "Email Outreach",
   whatsapp: "WhatsApp Outreach",
+  campaigns: "Bulk Campaigns",
   team: "Team",
   settings: "Settings",
 };
@@ -139,6 +148,16 @@ export function CrmApp() {
 
   const { data: team } = useApi<TeamMemberLite[]>("/api/team", [dataVersion]);
   const { data: dueFollowups, refetch: refetchDue } = useApi<FollowUpLite[]>("/api/followups?status=PENDING", [dataVersion]);
+
+  // Automation alerts (missed follow-ups, cool-downs, forwarded leads)
+  const { data: notifData, refetch: refetchNotifs } = useApi<{ items: Notification[]; unread: number }>("/api/notifications", [notifOpen, dataVersion]);
+  useEffect(() => {
+    const t = setInterval(() => refetchNotifs(), 30000);
+    return () => clearInterval(t);
+  }, [refetchNotifs]);
+
+  const notifications = notifData?.items || [];
+  const unreadNotifs = notifData?.unread || 0;
 
   // Set current user once team loads
   useEffect(() => {
@@ -325,21 +344,54 @@ export function CrmApp() {
             <PwaProvider />
             <Popover open={notifOpen} onOpenChange={setNotifOpen}>
               <PopoverTrigger asChild>
-                <Button variant="ghost" size="icon" className="relative" aria-label={`Notifications, ${overdue.length + pending.filter((f) => new Date(f.dueDate) >= new Date() && new Date(f.dueDate).getTime() < new Date().getTime() + 86400000).length} due`}>
+                <Button variant="ghost" size="icon" className="relative" aria-label={`Alerts, ${unreadNotifs + overdue.length} unread`}>
                   <Bell className="h-4.5 w-4.5" />
-                  {overdue.length > 0 && (
+                  {unreadNotifs + overdue.length > 0 && (
                     <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white">
-                      {overdue.length}
+                      {unreadNotifs + overdue.length > 99 ? "99+" : unreadNotifs + overdue.length}
                     </span>
                   )}
                 </Button>
               </PopoverTrigger>
-              <PopoverContent align="end" className="w-80 p-0">
-                <div className="border-b px-3 py-2.5">
-                  <p className="text-sm font-semibold">Reminders</p>
-                  <p className="text-xs text-muted-foreground">{overdue.length} overdue - {pending.filter((f) => new Date(f.dueDate) >= new Date()).length} upcoming</p>
+              <PopoverContent align="end" className="w-96 p-0">
+                <div className="flex items-center justify-between border-b px-3 py-2.5">
+                  <div>
+                    <p className="text-sm font-semibold">Alerts & Reminders</p>
+                    <p className="text-xs text-muted-foreground">{overdue.length} overdue follow-ups - {unreadNotifs} unread alerts</p>
+                  </div>
+                  {unreadNotifs > 0 && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 text-xs"
+                      onClick={async () => {
+                        await apiFetch("/api/notifications", { method: "PATCH", body: JSON.stringify({ all: true }) });
+                        refetchNotifs();
+                      }}
+                    >
+                      <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Mark read
+                    </Button>
+                  )}
                 </div>
-                <div className="max-h-72 overflow-y-auto scrollbar-slim">
+                {/* Automation alerts */}
+                {notifications.length > 0 && (
+                  <div className="max-h-64 overflow-y-auto scrollbar-slim">
+                    <p className="sticky top-0 bg-background/95 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground backdrop-blur">Automation alerts</p>
+                    {notifications.slice(0, 8).map((n) => (
+                      <div key={n.id} className={`flex items-start gap-2.5 border-b px-3 py-2.5 last:border-0 ${n.read ? "opacity-60" : ""}`}>
+                        <div className="mt-0.5 shrink-0">{notifIcon(n.type)}</div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-medium">{n.title}</p>
+                          {n.body && <p className="line-clamp-2 text-[11px] text-muted-foreground">{n.body}</p>}
+                          <p className="text-[10px] text-muted-foreground/70">{timeAgo(n.createdAt)}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {/* Follow-up reminders */}
+                <div className="max-h-64 overflow-y-auto scrollbar-slim">
+                  <p className="sticky top-0 bg-background/95 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground backdrop-blur">Follow-up reminders</p>
                   {pending.length === 0 && <p className="p-4 text-center text-xs text-muted-foreground">All caught up. Nice work!</p>}
                   {pending.slice(0, 10).map((f) => {
                     const due = dueLabel(f.dueDate);
@@ -380,6 +432,7 @@ export function CrmApp() {
             {view === "followups" && <FollowUpsView />}
             {view === "email" && <EmailCenterView />}
             {view === "whatsapp" && <WhatsAppCenterView />}
+            {view === "campaigns" && <CampaignsView />}
             {view === "team" && <TeamView />}
             {view === "settings" && <SettingsView />}
           </div>
@@ -451,6 +504,15 @@ function dueToneClass(tone: "overdue" | "today" | "soon" | "later") {
     default:
       return "text-muted-foreground";
   }
+}
+
+function notifIcon(type: string) {
+  const cls = "h-4 w-4";
+  if (type === "FOLLOW_UP_OVERDUE") return <ShieldAlert className={`${cls} text-amber-500`} />;
+  if (type === "FOLLOW_UP_ESCALATED") return <Zap className={`${cls} text-rose-500`} />;
+  if (type === "COOLDOWN_READY") return <RefreshCw className={`${cls} text-emerald-500`} />;
+  if (type === "LEAD_FORWARDED") return <UserPlus className={`${cls} text-sky-500`} />;
+  return <Zap className={`${cls} text-primary`} />;
 }
 
 function timeAgoSafe() {

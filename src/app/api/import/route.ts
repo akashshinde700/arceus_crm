@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { enrollAutoOutreach } from "@/lib/automations";
 
 /**
  * Bulk lead import - paste rows from a Google Maps scraper CSV (or any source).
@@ -34,6 +35,7 @@ export async function POST(req: NextRequest) {
           rating: Math.max(1, Math.min(5, Number(row.rating) || 3)),
           score: Math.max(0, Math.min(100, Number(row.score) || 50)),
           notes: row.notes || null,
+          machineInterest: row.machineInterest || null,
           source: body.source || "IMPORT",
           status: "NEW",
           tags: body.tags || "",
@@ -45,13 +47,24 @@ export async function POST(req: NextRequest) {
           type: "CREATED",
           content: `Lead imported from ${body.source === "GOOGLE_MAPS" ? "Google Maps scrape" : "CSV import"} - ${contact.name}`,
           contactId: contact.id,
-          userId: body.userId || body.assignedToId || null,
         },
       });
-      created.push(contact.name);
+      created.push(contact.id);
     }
 
-    return NextResponse.json({ created: created.length, skipped: skipped.length }, { status: 201 });
+    // Auto Outreach: new leads get intro email + WhatsApp automatically (with human delays)
+    const sourceLabel = body.source === "GOOGLE_MAPS" ? "Google Maps" : "CSV";
+    const outreach = await enrollAutoOutreach(created, sourceLabel);
+
+    return NextResponse.json(
+      {
+        created: created.length,
+        skipped: skipped.length,
+        autoOutreach: outreach.enrolled,
+        note: outreach.enrolled > 0 ? "Import done and Auto Outreach started - intro email + WhatsApp going out automatically." : undefined,
+      },
+      { status: 201 }
+    );
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Import failed" }, { status: 500 });
   }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { sendWaText, sendWaMedia, waConfigured } from "@/lib/evolution";
 
 function buildWaLink(phone: string, message: string): string {
   const digits = phone.replace(/[^0-9]/g, "");
@@ -25,6 +26,7 @@ export async function GET(req: NextRequest) {
  * Log a WhatsApp message and return a wa.me deep link so the agent can open
  * WhatsApp (web/app) with the message pre-filled. If Evolution API is
  * configured in Settings, also try to send directly via the gateway.
+ * Media: pass { mediaUrl } to attach an image/PDF (Evolution API sendMedia).
  */
 export async function POST(req: NextRequest) {
   try {
@@ -33,37 +35,29 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "toPhone and message are required" }, { status: 400 });
     }
     const settings = await db.settings.findUnique({ where: { id: "default" } });
+    const mediaUrl: string | null = body.mediaUrl?.trim() || null;
 
     let status = "SENT";
     let viaApi = false;
+    let error: string | null = null;
 
-    if (settings?.evolutionApiUrl && settings?.evolutionApiKey && settings?.evolutionInstance) {
-      try {
-        const url = `${settings.evolutionApiUrl.replace(/\/$/, "")}/message/sendText/${settings.evolutionInstance}`;
-        const res = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", apikey: settings.evolutionApiKey },
-          body: JSON.stringify({
-            number: body.toPhone.replace(/[^0-9]/g, ""),
-            text: body.message,
-          }),
-          signal: AbortSignal.timeout(8000),
-        });
-        if (res.ok) {
-          status = "SENT";
-          viaApi = true;
-        } else {
-          status = "FAILED";
-        }
-      } catch {
+    if (settings && waConfigured(settings)) {
+      const res = mediaUrl
+        ? await sendWaMedia(settings, body.toPhone, mediaUrl, body.message)
+        : await sendWaText(settings, body.toPhone, body.message);
+      if (res.ok) {
+        status = "SENT";
+        viaApi = true;
+      } else {
         status = "FAILED";
+        error = res.error || "Evolution API send failed";
       }
     }
 
     const log = await db.whatsAppLog.create({
       data: {
         toPhone: body.toPhone.trim(),
-        message: body.message.trim(),
+        message: mediaUrl ? `${body.message.trim()}\n[Media: ${mediaUrl}]` : body.message.trim(),
         template: body.template || null,
         status: status === "FAILED" ? "FAILED" : "SENT",
         contactId: body.contactId || null,
@@ -75,7 +69,7 @@ export async function POST(req: NextRequest) {
 
     if (status !== "FAILED") {
       await db.activity.create({
-        data: { type: "WHATSAPP", content: `WhatsApp message sent to ${log.toPhone}`, contactId: log.contactId, dealId: log.dealId, userId: log.sentById },
+        data: { type: "WHATSAPP", content: `WhatsApp message sent to ${log.toPhone}${mediaUrl ? " (with media)" : ""}`, contactId: log.contactId, dealId: log.dealId, userId: log.sentById },
       });
     }
 
@@ -84,10 +78,13 @@ export async function POST(req: NextRequest) {
         ...log,
         viaApi,
         waLink: buildWaLink(log.toPhone, log.message),
+        error,
         note: viaApi
-          ? "Delivered via Evolution API"
+          ? mediaUrl
+            ? "Delivered via Evolution API with media"
+            : "Delivered via Evolution API"
           : status === "FAILED"
-            ? "Evolution API send failed - open wa.me link to send manually"
+            ? `Evolution API send failed${error ? `: ${error}` : ""} - open wa.me link to send manually`
             : "Open the wa.me link to send this message via WhatsApp",
       },
       { status: 201 }

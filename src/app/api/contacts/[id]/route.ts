@@ -32,6 +32,20 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if ("rating" in body) data.rating = Number(body.rating);
     if ("score" in body) data.score = Number(body.score);
 
+    // --- Not-Interested / suppression engine ---
+    // Marking a lead LOST => stop ALL automated email/WhatsApp from now on.
+    // Leaving LOST (re-approach) => clear the suppression.
+    if (data.status === "LOST" && prev.status !== "LOST") {
+      data.doNotContact = true;
+      data.notInterestedAt = new Date();
+      data.cooldownNotified = false;
+    }
+    if (prev.status === "LOST" && typeof data.status === "string" && data.status !== "LOST") {
+      data.doNotContact = false;
+      data.notInterestedAt = null;
+      data.cooldownNotified = false;
+    }
+
     const contact = await db.contact.update({ where: { id }, data, include: { assignedTo: true } });
 
     if (body.status && body.status !== prev.status) {

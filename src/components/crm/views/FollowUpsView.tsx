@@ -4,14 +4,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
   CalendarCheck,
+  CalendarClock,
   Check,
   CheckCircle2,
-  Clock,
   MoreHorizontal,
   Pencil,
   Plus,
   RefreshCw,
+  ShieldAlert,
   Trash2,
+  Zap,
 } from "lucide-react";
 
 import {
@@ -24,6 +26,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -39,6 +42,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -83,6 +89,8 @@ const TONE_CLS: Record<DueTone, string> = {
 
 const PRIORITY_LABELS: Record<string, string> = { LOW: "Low", MEDIUM: "Medium", HIGH: "High" };
 
+const SNOOZE_DAYS = [1, 3, 7] as const;
+
 const EMPTY_STATE_COPY: Record<Bucket, { title: string; description: string }> = {
   overdue: {
     title: "All caught up",
@@ -125,9 +133,21 @@ interface FollowUpFormState {
 
 /* ---------------- Summary ---------------- */
 
-function MiniCount({ label, count, dot, tone }: { label: string; count: number; dot: string; tone?: string }) {
+function MiniCount({
+  label,
+  count,
+  dot,
+  tone,
+  alert,
+}: {
+  label: string;
+  count: number;
+  dot: string;
+  tone?: string;
+  alert?: boolean;
+}) {
   return (
-    <Card className="gap-1 p-4">
+    <Card className={cn("gap-1 p-4", alert && count > 0 && "border-rose-300 dark:border-rose-500/40")}>
       <div className="flex items-center gap-2">
         <span className={cn("h-2 w-2 shrink-0 rounded-full", dot)} aria-hidden />
         <span className="truncate text-xs font-medium text-muted-foreground">{label}</span>
@@ -148,7 +168,7 @@ function FollowUpRow({
 }: {
   fu: FollowUp;
   onToggle: (fu: FollowUp) => void;
-  onSnooze: (fu: FollowUp) => void;
+  onSnooze: (fu: FollowUp, days: number) => void;
   onEdit: (fu: FollowUp) => void;
   onDelete: (fu: FollowUp) => void;
 }) {
@@ -209,6 +229,24 @@ function FollowUpRow({
           <span className={cn("text-xs font-medium", completed ? "text-muted-foreground" : TONE_CLS[label.tone])}>
             {label.text}
           </span>
+          {fu.status === "PENDING" && label.tone === "overdue" && fu.customerNudgedAt && (
+            <Badge
+              className="border-transparent bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+              title="Customer was automatically reminded on WhatsApp/Email by the automation engine"
+            >
+              <Zap />
+              Auto-reminder sent
+            </Badge>
+          )}
+          {fu.status === "PENDING" && label.tone === "overdue" && fu.ownerAlertedAt && (
+            <Badge
+              className="border-transparent bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
+              title="Owner was alerted in-app about this overdue follow-up"
+            >
+              <ShieldAlert />
+              Overdue alert
+            </Badge>
+          )}
           <MemberAvatar name={fu.assignedTo?.name} color={fu.assignedTo?.color} size="xs" />
         </div>
       </div>
@@ -219,10 +257,19 @@ function FollowUpRow({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-44">
-          {fu.status !== "COMPLETED" && (
-            <DropdownMenuItem onSelect={() => onSnooze(fu)}>
-              <Clock /> Snooze 1 day
-            </DropdownMenuItem>
+          {fu.status === "PENDING" && (
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                <CalendarClock /> Snooze
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="w-36">
+                {SNOOZE_DAYS.map((d) => (
+                  <DropdownMenuItem key={d} onSelect={() => onSnooze(fu, d)}>
+                    +{d} day{d > 1 ? "s" : ""}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
           )}
           <DropdownMenuItem onSelect={() => onEdit(fu)}>
             <Pencil /> Edit
@@ -398,11 +445,14 @@ export function FollowUpsView() {
     }
   };
 
-  const snooze = async (fu: FollowUp) => {
+  const snooze = async (fu: FollowUp, days: number) => {
     try {
-      const nextDue = new Date(new Date(fu.dueDate).getTime() + 86400000).toISOString();
-      await apiFetch<FollowUp>(`/api/followups/${fu.id}`, { method: "PATCH", body: JSON.stringify({ dueDate: nextDue }) });
-      toast({ title: "Snoozed 1 day", description: fu.title });
+      const nextDue = new Date(Date.now() + days * 86400000).toISOString();
+      await apiFetch<FollowUp>(`/api/followups/${fu.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ dueDate: nextDue, status: "PENDING" }),
+      });
+      toast({ title: `Snoozed ${days} day${days > 1 ? "s" : ""}`, description: fu.title });
       bumpDataVersion();
     } catch (e) {
       toast({ title: "Could not snooze", description: errMsg(e) });
@@ -525,7 +575,7 @@ export function FollowUpsView() {
       />
 
       <div className="grid grid-cols-3 gap-4">
-        <MiniCount label="Overdue" count={counts.overdue} dot="bg-rose-500" tone="text-rose-600 dark:text-rose-400" />
+        <MiniCount label="Overdue" count={counts.overdue} dot="bg-rose-500" tone="text-rose-600 dark:text-rose-400" alert />
         <MiniCount label="Due today" count={counts.today} dot="bg-amber-500" tone="text-amber-600 dark:text-amber-400" />
         <MiniCount label="Upcoming" count={counts.upcoming} dot="bg-emerald-500" tone="text-emerald-600 dark:text-emerald-400" />
       </div>
@@ -533,7 +583,11 @@ export function FollowUpsView() {
       <Tabs value={bucket} onValueChange={(v) => setBucket(v as Bucket)}>
         <TabsList className="h-auto w-full flex-wrap justify-start">
           {BUCKET_META.map((b) => (
-            <TabsTrigger key={b.value} value={b.value} className="gap-1.5">
+            <TabsTrigger
+              key={b.value}
+              value={b.value}
+              className={cn("gap-1.5", b.value === "overdue" && counts.overdue > 0 && "text-rose-600 dark:text-rose-400")}
+            >
               <span className={cn("h-1.5 w-1.5 rounded-full", b.dot)} aria-hidden />
               {b.label}
               <span className="rounded-full bg-muted px-1.5 text-[10px] font-semibold tabular-nums text-muted-foreground">

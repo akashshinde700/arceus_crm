@@ -17,6 +17,11 @@ export interface SmtpSettings {
   emailSignature?: string | null;
 }
 
+export interface MailAttachment {
+  filename?: string;
+  path?: string; // http(s) URL or file path - nodemailer downloads URLs automatically
+}
+
 export interface SendMailOptions {
   to: string;
   cc?: string;
@@ -25,6 +30,7 @@ export interface SendMailOptions {
   body: string;
   fromName?: string;
   priority?: "high" | "normal" | "low";
+  attachments?: MailAttachment[];
 }
 
 export interface SendMailResult {
@@ -80,6 +86,7 @@ export async function sendViaSmtp(s: SmtpSettings, opts: SendMailOptions): Promi
       text: opts.body,
       html: textToHtml(opts.body),
       priority: opts.priority && opts.priority !== "normal" ? opts.priority : undefined,
+      attachments: opts.attachments?.length ? opts.attachments : undefined,
     });
     return { ok: true, messageId: info.messageId, response: info.response };
   } catch (e) {

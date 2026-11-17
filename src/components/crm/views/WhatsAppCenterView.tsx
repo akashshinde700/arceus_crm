@@ -81,6 +81,8 @@ interface ComposeHandlers {
   onTemplateChange: (key: string) => void;
   message: string;
   onMessageChange: (v: string) => void;
+  mediaUrl: string;
+  onMediaUrlChange: (v: string) => void;
   aiGoal: string;
   onAiGoalChange: (v: string) => void;
   aiLoading: boolean;
@@ -107,6 +109,8 @@ function ComposeFields({
     onTemplateChange,
     message,
     onMessageChange,
+    mediaUrl,
+    onMediaUrlChange,
     aiGoal,
     onAiGoalChange,
     aiLoading,
@@ -171,6 +175,21 @@ function ComposeFields({
             ))}
           </SelectContent>
         </Select>
+      </div>
+
+      <div className="space-y-1.5">
+        <Label htmlFor={`${idPrefix}-media`}>Media URL (optional)</Label>
+        <Input
+          id={`${idPrefix}-media`}
+          type="url"
+          placeholder="https://example.com/catalog.pdf - image/video/PDF link"
+          value={mediaUrl}
+          onChange={(e) => onMediaUrlChange(e.target.value)}
+          autoComplete="off"
+        />
+        <p className="text-xs text-muted-foreground">
+          Attached to the WhatsApp message via Evolution API (image, video, audio or document).
+        </p>
       </div>
 
       <div className="space-y-1.5">
@@ -344,6 +363,7 @@ export function WhatsAppCenterView() {
   const [toPhone, setToPhone] = useState("");
   const [templateKey, setTemplateKey] = useState("default");
   const [message, setMessage] = useState("");
+  const [mediaUrl, setMediaUrl] = useState("");
   const [aiGoal, setAiGoal] = useState("");
   const [aiLoading, setAiLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -446,6 +466,7 @@ export function WhatsAppCenterView() {
           body: JSON.stringify({
             toPhone: phone,
             message: text,
+            mediaUrl: mediaUrl.trim() || undefined,
             template: templateKey === "custom" ? undefined : templateLabel,
             contactId: contactId || undefined,
             sentById: currentUserId || undefined,
@@ -458,6 +479,7 @@ export function WhatsAppCenterView() {
         description: resp.note,
       });
       setMessage("");
+      setMediaUrl("");
       setAiGoal("");
       setExpandedId(null);
       await logsApi.refetch();
@@ -483,6 +505,8 @@ export function WhatsAppCenterView() {
     onTemplateChange: handleTemplateChange,
     message,
     onMessageChange: setMessage,
+    mediaUrl,
+    onMediaUrlChange: setMediaUrl,
     aiGoal,
     onAiGoalChange: setAiGoal,
     aiLoading,

@@ -27,10 +27,53 @@ export interface Contact {
   score: number;
   machineInterest?: string | null; // machine/product the enquiry is about
   notes?: string | null;
+  doNotContact: boolean; // true => never auto-email/WhatsApp this lead
+  notInterestedAt?: string | null; // marked Not Interested at
+  cooldownNotified: boolean;
   assignedToId?: string | null;
   assignedTo?: TeamMember | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface Campaign {
+  id: string;
+  name: string;
+  channel: string; // EMAIL | WHATSAPP
+  status: string; // RUNNING | PAUSED | COMPLETED | CANCELLED
+  subject?: string | null;
+  body: string;
+  mediaUrl?: string | null;
+  system: boolean;
+  total: number;
+  sent: number;
+  failed: number;
+  skipped: number;
+  createdAt: string;
+  completedAt?: string | null;
+  messages?: CampaignMessage[];
+}
+
+export interface CampaignMessage {
+  id: string;
+  campaignId: string;
+  contactId?: string | null;
+  contact?: { id: string; name: string; company?: string | null } | null;
+  to: string;
+  toName?: string | null;
+  status: string; // PENDING | SENT | FAILED | SKIPPED
+  error?: string | null;
+  sentAt?: string | null;
+  createdAt: string;
+}
+
+export interface Notification {
+  id: string;
+  type: string; // FOLLOW_UP_OVERDUE | FOLLOW_UP_ESCALATED | COOLDOWN_READY | LEAD_FORWARDED | IMPORT | SYSTEM
+  title: string;
+  body?: string | null;
+  read: boolean;
+  createdAt: string;
 }
 
 export interface Deal {
@@ -80,6 +123,8 @@ export interface FollowUp {
   assignedToId?: string | null;
   assignedTo?: TeamMember | null;
   completedAt?: string | null;
+  ownerAlertedAt?: string | null; // owner alerted in-app (overdue)
+  customerNudgedAt?: string | null; // customer auto-reminded via WA/Email
   createdAt: string;
 }
 
@@ -141,6 +186,23 @@ export interface Settings {
   smtpSecure: boolean;
   smtpUser: string;
   smtpPass: string;
+  // Automation engine
+  autoOutreachEnabled: boolean;
+  autoOutreachEmailSubject: string;
+  autoOutreachEmailBody: string;
+  autoOutreachWaBody: string;
+  autoOutreachMediaUrl: string;
+  waDelayMinSec: number;
+  waDelayMaxSec: number;
+  emailDelayMinSec: number;
+  emailDelayMaxSec: number;
+  missedFollowUpDays: number;
+  followUpNudgeWaBody: string;
+  followUpNudgeEmailSubject: string;
+  followUpNudgeEmailBody: string;
+  notInterestedCooldownDays: number;
+  indiamartApiKey: string;
+  metaVerifyToken: string;
 }
 
 export interface DashboardStats {
@@ -177,5 +239,6 @@ export type ViewId =
   | "followups"
   | "email"
   | "whatsapp"
+  | "campaigns"
   | "team"
   | "settings";

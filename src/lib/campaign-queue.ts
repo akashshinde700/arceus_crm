@@ -1,0 +1,228 @@
+import { db } from "@/lib/db";
+import { sendViaSmtp, smtpConfigured } from "@/lib/mailer";
+import { sendWaText, sendWaMedia, waConfigured, guessMediaType } from "@/lib/evolution";
+
+/**
+ * Humanized campaign queue.
+ *
+ * - WhatsApp: waits a RANDOM delay between sends (default 12-60 seconds,
+ *   configurable) so Meta cannot fingerprint a bot-like burst pattern.
+ * - Email: smaller random delay (default 3-10s) to stay out of spam filters.
+ * - Recipients flagged Not-Interested / LOST / Do-Not-Contact are skipped.
+ * - Survives server restarts: on boot the scheduler resumes RUNNING campaigns.
+ */
+
+const globalQueue = globalThis as unknown as {
+  __campaignRunning?: Set<string>;
+};
+
+const running: Set<string> = globalQueue.__campaignRunning ?? new Set<string>();
+globalQueue.__campaignRunning = running;
+
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export function randomInt(min: number, max: number): number {
+  const lo = Math.max(1, Math.min(min, max));
+  const hi = Math.max(lo, max);
+  return Math.floor(lo + Math.random() * (hi - lo + 1));
+}
+
+/** Fill {{name}} {{company}} {{city}} {{machine}} variables. */
+export function fillVars(
+  tpl: string,
+  contact?: { name?: string | null; company?: string | null; city?: string | null; machineInterest?: string | null } | null
+): string {
+  if (!contact) return tpl;
+  return tpl
+    .replace(/\{\{\s*name\s*\}\}/gi, contact.name?.split(" ")[0] || "there")
+    .replace(/\{\{\s*fullname\s*\}\}/gi, contact.name || "there")
+    .replace(/\{\{\s*company\s*\}\}/gi, contact.company || "your company")
+    .replace(/\{\{\s*city\s*\}\}/gi, contact.city || "your area")
+    .replace(/\{\{\s*machine\s*\}\}/gi, contact.machineInterest || "machinery");
+}
+
+/** Kick off (or no-op if already processing) a campaign. Fire-and-forget. */
+export function kickCampaign(campaignId: string): void {
+  if (running.has(campaignId)) return;
+  running.add(campaignId);
+  processCampaign(campaignId)
+    .catch((e) => console.error(`[campaign-queue] campaign ${campaignId} crashed:`, e))
+    .finally(() => running.delete(campaignId));
+}
+
+/** Resume every RUNNING campaign (called by scheduler on boot + every tick). */
+export async function resumeCampaigns(): Promise<number> {
+  const camps = await db.campaign.findMany({ where: { status: "RUNNING" }, select: { id: true }, take: 50 });
+  let resumed = 0;
+  for (const c of camps) {
+    if (!running.has(c.id)) {
+      kickCampaign(c.id);
+      resumed++;
+    }
+  }
+  return resumed;
+}
+
+async function markCompletedIfDone(campaignId: string): Promise<void> {
+  const pending = await db.campaignMessage.count({ where: { campaignId, status: "PENDING" } });
+  if (pending === 0) {
+    await db.campaign.update({ where: { id: campaignId }, data: { status: "COMPLETED", completedAt: new Date() } });
+  }
+}
+
+async function processCampaign(campaignId: string): Promise<void> {
+  for (;;) {
+    const campaign = await db.campaign.findUnique({ where: { id: campaignId } });
+    if (!campaign || campaign.status !== "RUNNING") return;
+
+    const next = await db.campaignMessage.findFirst({
+      where: { campaignId, status: "PENDING" },
+      orderBy: { createdAt: "asc" },
+    });
+    if (!next) {
+      await markCompletedIfDone(campaignId);
+      return;
+    }
+
+    const contact = next.contactId ? await db.contact.findUnique({ where: { id: next.contactId } }) : null;
+
+    // Suppression: never contact Not-Interested / LOST / do-not-contact leads
+    if (contact && (contact.doNotContact || contact.status === "LOST")) {
+      await db.campaignMessage.update({
+        where: { id: next.id },
+        data: { status: "SKIPPED", error: "Not interested / do-not-contact" },
+      });
+      await db.campaign.update({ where: { id: campaignId }, data: { skipped: { increment: 1 } } });
+      continue; // no delay for skips
+    }
+    if (!contact && !next.to) {
+      await db.campaignMessage.update({ where: { id: next.id }, data: { status: "SKIPPED", error: "No recipient" } });
+      await db.campaign.update({ where: { id: campaignId }, data: { skipped: { increment: 1 } } });
+      continue;
+    }
+
+    // Human-like random delay BEFORE each send (skipped when the channel is not
+    // configured - fail fast instead of burning minutes of waiting)
+    const settings = await db.settings.findUnique({ where: { id: "default" } });
+    const waReady = waConfigured(settings);
+    const emailReady = smtpConfigured(settings);
+    const [min, max] =
+      campaign.channel === "WHATSAPP"
+        ? [settings?.waDelayMinSec ?? 12, settings?.waDelayMaxSec ?? 60]
+        : [settings?.emailDelayMinSec ?? 3, settings?.emailDelayMaxSec ?? 10];
+    let delaySec = 0;
+    if ((campaign.channel === "WHATSAPP" && waReady) || (campaign.channel === "EMAIL" && emailReady)) {
+      delaySec = randomInt(min, max);
+      await sleep(delaySec * 1000);
+    }
+
+    // Campaign may have been paused/cancelled while sleeping
+    const stillRunning = await db.campaign.findUnique({ where: { id: campaignId }, select: { status: true } });
+    if (!stillRunning || stillRunning.status !== "RUNNING") return;
+
+    const rendered = fillVars(campaign.body, contact);
+    let status = "SENT";
+    let error: string | null = null;
+
+    if (campaign.channel === "WHATSAPP") {
+      const target = contact?.phone || next.to;
+      if (!target) {
+        status = "SKIPPED";
+        error = "No phone number on lead";
+      } else if (!waConfigured(settings)) {
+        status = "FAILED";
+        error = "Evolution API not configured - add WhatsApp gateway in Settings";
+      } else {
+        const mediaUrl = campaign.mediaUrl?.trim();
+        const res = mediaUrl
+          ? await sendWaMedia(settings as never, target, mediaUrl, rendered)
+          : await sendWaText(settings as never, target, rendered);
+        status = res.ok ? "SENT" : "FAILED";
+        error = res.ok ? null : res.error || "WhatsApp send failed";
+        if (res.ok && contact) {
+          await db.whatsAppLog.create({
+            data: {
+              toPhone: target,
+              message: rendered + (campaign.mediaUrl ? `\n[Media: ${campaign.mediaUrl}]` : ""),
+              status: "SENT",
+              contactId: contact.id,
+            },
+          });
+          await db.activity.create({
+            data: {
+              type: "WHATSAPP",
+              content: `Campaign "${campaign.name}" WhatsApp sent (${delaySec}s human delay)`,
+              contactId: contact.id,
+            },
+          });
+        }
+      }
+    } else {
+      // EMAIL
+      const target = contact?.email || next.to;
+      if (!target || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(target)) {
+        status = "SKIPPED";
+        error = "No valid email on lead";
+      } else if (!smtpConfigured(settings)) {
+        status = "FAILED";
+        error = "SMTP not configured - add email credentials in Settings";
+      } else {
+        const attachments = campaign.mediaUrl?.trim()
+          ? [{ filename: fileNameFromUrl(campaign.mediaUrl.trim()), path: campaign.mediaUrl.trim() }]
+          : undefined;
+        const res = await sendViaSmtp(settings as never, {
+          to: target,
+          subject: fillVars(campaign.subject || `Hello ${contact?.name?.split(" ")[0] || "there"}`, contact),
+          body: `${rendered}\n\n${settings?.emailSignature || ""}`,
+          attachments,
+        });
+        status = res.ok ? "SENT" : "FAILED";
+        error = res.ok ? null : res.error || "SMTP send failed";
+        if (contact) {
+          await db.emailLog.create({
+            data: {
+              toEmail: target,
+              subject: fillVars(campaign.subject || "Hello", contact),
+              body: rendered,
+              status: res.ok ? "SENT" : "FAILED",
+              error: res.ok ? null : error,
+              contactId: contact.id,
+            },
+          });
+          await db.activity.create({
+            data: {
+              type: "EMAIL",
+              content: `Campaign "${campaign.name}" email sent (${delaySec}s delay)`,
+              contactId: contact.id,
+            },
+          });
+        }
+      }
+    }
+
+    await db.campaignMessage.update({
+      where: { id: next.id },
+      data: { status, error, sentAt: status === "SENT" ? new Date() : null },
+    });
+    if (status === "SENT") {
+      await db.campaign.update({ where: { id: campaignId }, data: { sent: { increment: 1 } } });
+    } else if (status === "FAILED") {
+      await db.campaign.update({ where: { id: campaignId }, data: { failed: { increment: 1 } } });
+    } else {
+      await db.campaign.update({ where: { id: campaignId }, data: { skipped: { increment: 1 } } });
+    }
+
+    await markCompletedIfDone(campaignId);
+  }
+}
+
+function fileNameFromUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    const last = u.pathname.split("/").filter(Boolean).pop();
+    if (last) return last;
+  } catch {
+    // not a parseable URL - fall through
+  }
+  return guessMediaType(url) === "image" ? "catalog.jpg" : "catalog.pdf";
+}

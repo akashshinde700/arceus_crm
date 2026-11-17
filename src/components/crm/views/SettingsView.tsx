@@ -11,6 +11,7 @@ import {
   Loader2,
   Mail,
   MessageCircle,
+  Play,
   Save,
   Send,
   Zap,
@@ -35,6 +36,7 @@ import { PageHeader } from "@/components/crm/shared";
 import { useToast } from "@/hooks/use-toast";
 import { apiFetch, formatMoney, useApi } from "@/lib/crm-client";
 import { useCrmStore } from "@/lib/store";
+import { cn } from "@/lib/utils";
 import type { Contact, DashboardStats, Settings } from "@/lib/types";
 
 /* ---------------- Types & constants ---------------- */
@@ -55,6 +57,14 @@ interface WaTestResult {
   error?: string;
 }
 
+interface AutomationRunResult {
+  ownerAlerts: number;
+  customerNudges: { whatsapp: boolean; email: boolean; contact: string }[];
+  cooldownReady: number;
+  campaignsResumed?: number;
+  errors?: string[];
+}
+
 /* ---------------- Small building blocks ---------------- */
 
 function SettingsCard({
@@ -62,17 +72,23 @@ function SettingsCard({
   title,
   description,
   children,
+  className,
+  tone,
 }: {
   icon: React.ComponentType<{ className?: string }>;
   title: string;
   description: string;
   children: React.ReactNode;
+  className?: string;
+  tone?: "emerald";
 }) {
+  const iconWrapClass = tone === "emerald" ? "bg-emerald-100 dark:bg-emerald-500/15" : "bg-muted";
+  const iconClass = tone === "emerald" ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground";
   return (
-    <Card className="p-4 sm:p-6">
+    <Card className={cn("p-4 sm:p-6", className)}>
       <div className="flex items-center gap-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted">
-          <Icon className="h-4 w-4 text-muted-foreground" />
+        <span className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-lg", iconWrapClass)}>
+          <Icon className={cn("h-4 w-4", iconClass)} />
         </span>
         <div className="min-w-0">
           <h2 className="text-sm font-semibold leading-tight">{title}</h2>
@@ -137,6 +153,24 @@ export function SettingsView() {
   const [waKey, setWaKey] = useState("");
   const [waInstance, setWaInstance] = useState("");
 
+  // Automation engine
+  const [autoOutreachEnabled, setAutoOutreachEnabled] = useState(true);
+  const [autoOutreachEmailSubject, setAutoOutreachEmailSubject] = useState("");
+  const [autoOutreachEmailBody, setAutoOutreachEmailBody] = useState("");
+  const [autoOutreachWaBody, setAutoOutreachWaBody] = useState("");
+  const [autoOutreachMediaUrl, setAutoOutreachMediaUrl] = useState("");
+  const [waDelayMinSec, setWaDelayMinSec] = useState("12");
+  const [waDelayMaxSec, setWaDelayMaxSec] = useState("60");
+  const [emailDelayMinSec, setEmailDelayMinSec] = useState("3");
+  const [emailDelayMaxSec, setEmailDelayMaxSec] = useState("10");
+  const [missedFollowUpDays, setMissedFollowUpDays] = useState("10");
+  const [followUpNudgeWaBody, setFollowUpNudgeWaBody] = useState("");
+  const [followUpNudgeEmailSubject, setFollowUpNudgeEmailSubject] = useState("");
+  const [followUpNudgeEmailBody, setFollowUpNudgeEmailBody] = useState("");
+  const [notInterestedCooldownDays, setNotInterestedCooldownDays] = useState("10");
+  const [indiamartApiKey, setIndiamartApiKey] = useState("");
+  const [metaVerifyToken, setMetaVerifyToken] = useState("");
+
   const [savingCompany, setSavingCompany] = useState(false);
   const [savingEmail, setSavingEmail] = useState(false);
   const [savingGateway, setSavingGateway] = useState(false);
@@ -145,6 +179,8 @@ export function SettingsView() {
   const [testingSmtp, setTestingSmtp] = useState(false);
   const [smtpTestTo, setSmtpTestTo] = useState("");
   const [exporting, setExporting] = useState(false);
+  const [savingAutomation, setSavingAutomation] = useState(false);
+  const [runningAutomations, setRunningAutomations] = useState(false);
 
   // Hydrate local form state once settings arrive (and after each save refetch)
   useEffect(() => {
@@ -160,6 +196,22 @@ export function SettingsView() {
     setWaUrl(settings.evolutionApiUrl || "");
     setWaKey(settings.evolutionApiKey || "");
     setWaInstance(settings.evolutionInstance || "");
+    setAutoOutreachEnabled(Boolean(settings.autoOutreachEnabled));
+    setAutoOutreachEmailSubject(settings.autoOutreachEmailSubject || "");
+    setAutoOutreachEmailBody(settings.autoOutreachEmailBody || "");
+    setAutoOutreachWaBody(settings.autoOutreachWaBody || "");
+    setAutoOutreachMediaUrl(settings.autoOutreachMediaUrl || "");
+    setWaDelayMinSec(String(settings.waDelayMinSec ?? 12));
+    setWaDelayMaxSec(String(settings.waDelayMaxSec ?? 60));
+    setEmailDelayMinSec(String(settings.emailDelayMinSec ?? 3));
+    setEmailDelayMaxSec(String(settings.emailDelayMaxSec ?? 10));
+    setMissedFollowUpDays(String(settings.missedFollowUpDays ?? 10));
+    setFollowUpNudgeWaBody(settings.followUpNudgeWaBody || "");
+    setFollowUpNudgeEmailSubject(settings.followUpNudgeEmailSubject || "");
+    setFollowUpNudgeEmailBody(settings.followUpNudgeEmailBody || "");
+    setNotInterestedCooldownDays(String(settings.notInterestedCooldownDays ?? 10));
+    setIndiamartApiKey(settings.indiamartApiKey || "");
+    setMetaVerifyToken(settings.metaVerifyToken || "");
   }, [settings]);
 
   const putSettings = async (patch: Partial<Settings>): Promise<boolean> => {
@@ -225,6 +277,58 @@ export function SettingsView() {
       evolutionInstance: waInstance.trim(),
     });
     setSavingGateway(false);
+  };
+
+  const saveAutomation = async () => {
+    // Numbers are parsed on save; if min > max the pair is swapped so ranges stay valid.
+    const parsePair = (minRaw: string, maxRaw: string, fallbackMin: number, fallbackMax: number): [number, number] => {
+      const min = Math.max(0, Number(minRaw) || fallbackMin);
+      const max = Math.max(0, Number(maxRaw) || fallbackMax);
+      return min <= max ? [min, max] : [max, min];
+    };
+    const [waMin, waMax] = parsePair(waDelayMinSec, waDelayMaxSec, 12, 60);
+    const [emailMin, emailMax] = parsePair(emailDelayMinSec, emailDelayMaxSec, 3, 10);
+    setSavingAutomation(true);
+    await putSettings({
+      autoOutreachEnabled,
+      autoOutreachEmailSubject: autoOutreachEmailSubject.trim(),
+      autoOutreachEmailBody,
+      autoOutreachWaBody,
+      autoOutreachMediaUrl: autoOutreachMediaUrl.trim(),
+      waDelayMinSec: waMin,
+      waDelayMaxSec: waMax,
+      emailDelayMinSec: emailMin,
+      emailDelayMaxSec: emailMax,
+      missedFollowUpDays: Math.max(1, Number(missedFollowUpDays) || 10),
+      followUpNudgeWaBody,
+      followUpNudgeEmailSubject: followUpNudgeEmailSubject.trim(),
+      followUpNudgeEmailBody,
+      notInterestedCooldownDays: Math.max(1, Number(notInterestedCooldownDays) || 10),
+      indiamartApiKey: indiamartApiKey.trim(),
+      metaVerifyToken: metaVerifyToken.trim(),
+    });
+    setSavingAutomation(false);
+  };
+
+  const runAutomationsNow = async () => {
+    setRunningAutomations(true);
+    try {
+      const res = await apiFetch<AutomationRunResult>("/api/automations/run", { method: "POST" });
+      const resumed = res.campaignsResumed ?? 0;
+      toast({
+        title: "Automations run complete",
+        description: `${res.ownerAlerts} owner alert${res.ownerAlerts === 1 ? "" : "s"}, ${res.customerNudges.length} customer reminder${res.customerNudges.length === 1 ? "" : "s"}, ${res.cooldownReady} re-approach lead${res.cooldownReady === 1 ? "" : "s"}, ${resumed} campaign${resumed === 1 ? "" : "s"} resumed.`,
+      });
+      bumpDataVersion();
+    } catch (e) {
+      toast({
+        title: "Automation run failed",
+        description: e instanceof Error ? e.message : "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setRunningAutomations(false);
+    }
   };
 
   const testGateway = async () => {
@@ -508,6 +612,230 @@ export function SettingsView() {
               <Button onClick={saveGateway} disabled={savingGateway}>
                 {savingGateway ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                 Save gateway
+              </Button>
+            </div>
+          </SettingsCard>
+
+          {/* Automation engine */}
+          <SettingsCard
+            icon={Zap}
+            tone="emerald"
+            className="lg:col-span-2"
+            title="Automation Engine"
+            description="Auto outreach, humanized bulk sending and follow-up nudges - all on autopilot"
+          >
+            <div className="grid gap-5">
+              <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+                Variables hint: subject/body templates support <code className="font-mono">{"{{name}}"}</code>,{" "}
+                <code className="font-mono">{"{{company}}"}</code>, <code className="font-mono">{"{{city}}"}</code> and{" "}
+                <code className="font-mono">{"{{machine}}"}</code>.
+              </p>
+
+              {/* (a) Auto Outreach */}
+              <section className="grid gap-4" aria-label="Auto Outreach">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Auto Outreach</h3>
+                <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5">
+                  <div className="min-w-0">
+                    <Label htmlFor="auto-outreach" className="text-sm font-medium">
+                      Auto Outreach
+                    </Label>
+                    <p className="text-xs text-muted-foreground">Every imported lead instantly gets an intro Email + WhatsApp</p>
+                  </div>
+                  <Switch id="auto-outreach" checked={autoOutreachEnabled} onCheckedChange={setAutoOutreachEnabled} />
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Auto email subject" htmlFor="auto-email-subject">
+                    <Input
+                      id="auto-email-subject"
+                      value={autoOutreachEmailSubject}
+                      onChange={(e) => setAutoOutreachEmailSubject(e.target.value)}
+                      placeholder="Arceus India - Packaging Machinery Catalog for {{company}}"
+                    />
+                  </Field>
+                  <Field
+                    label="Catalog / media URL"
+                    htmlFor="auto-media-url"
+                    hint="Catalog/PDF link - attached to auto emails and WhatsApp media"
+                  >
+                    <Input
+                      id="auto-media-url"
+                      type="url"
+                      inputMode="url"
+                      value={autoOutreachMediaUrl}
+                      onChange={(e) => setAutoOutreachMediaUrl(e.target.value)}
+                      placeholder="https://arceusindia.com/catalog.pdf"
+                    />
+                  </Field>
+                </div>
+                <Field label="Auto email body" htmlFor="auto-email-body">
+                  <Textarea
+                    id="auto-email-body"
+                    rows={4}
+                    value={autoOutreachEmailBody}
+                    onChange={(e) => setAutoOutreachEmailBody(e.target.value)}
+                    placeholder={"Hi {{name}},\n\nThanks for your interest in Arceus India! ..."}
+                    className="scrollbar-slim"
+                  />
+                </Field>
+                <Field label="Auto WhatsApp body" htmlFor="auto-wa-body">
+                  <Textarea
+                    id="auto-wa-body"
+                    rows={3}
+                    value={autoOutreachWaBody}
+                    onChange={(e) => setAutoOutreachWaBody(e.target.value)}
+                    placeholder="Hi {{name}}, thanks for your enquiry to Arceus India! ..."
+                    className="scrollbar-slim"
+                  />
+                </Field>
+              </section>
+
+              {/* (b) Humanized Bulk Sending */}
+              <section className="grid gap-4 border-t pt-5" aria-label="Humanized Bulk Sending">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Humanized Bulk Sending</h3>
+                <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                  <Field label="WhatsApp min (s)" htmlFor="wa-delay-min">
+                    <Input
+                      id="wa-delay-min"
+                      inputMode="numeric"
+                      value={waDelayMinSec}
+                      onChange={(e) => setWaDelayMinSec(e.target.value.replace(/[^0-9]/g, ""))}
+                      placeholder="12"
+                    />
+                  </Field>
+                  <Field label="WhatsApp max (s)" htmlFor="wa-delay-max">
+                    <Input
+                      id="wa-delay-max"
+                      inputMode="numeric"
+                      value={waDelayMaxSec}
+                      onChange={(e) => setWaDelayMaxSec(e.target.value.replace(/[^0-9]/g, ""))}
+                      placeholder="60"
+                    />
+                  </Field>
+                  <Field label="Email min (s)" htmlFor="email-delay-min">
+                    <Input
+                      id="email-delay-min"
+                      inputMode="numeric"
+                      value={emailDelayMinSec}
+                      onChange={(e) => setEmailDelayMinSec(e.target.value.replace(/[^0-9]/g, ""))}
+                      placeholder="3"
+                    />
+                  </Field>
+                  <Field label="Email max (s)" htmlFor="email-delay-max">
+                    <Input
+                      id="email-delay-max"
+                      inputMode="numeric"
+                      value={emailDelayMaxSec}
+                      onChange={(e) => setEmailDelayMaxSec(e.target.value.replace(/[^0-9]/g, ""))}
+                      placeholder="10"
+                    />
+                  </Field>
+                </div>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Random delay between WhatsApp sends (12-60s recommended) so WhatsApp cannot detect bulk/bot sending.
+                  Emails are spread with the same humanized random gap.
+                </p>
+              </section>
+
+              {/* (c) Follow-up Automation & Imports */}
+              <section className="grid gap-4 border-t pt-5" aria-label="Follow-up Automation and Imports">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Follow-up Automation &amp; Imports
+                </h3>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field
+                    label="Missed follow-up reminder (days)"
+                    htmlFor="missed-followup-days"
+                    hint="If a follow-up stays overdue longer than this, the customer gets an automatic WhatsApp + Email reminder and you get an in-app alert"
+                  >
+                    <Input
+                      id="missed-followup-days"
+                      inputMode="numeric"
+                      value={missedFollowUpDays}
+                      onChange={(e) => setMissedFollowUpDays(e.target.value.replace(/[^0-9]/g, ""))}
+                      placeholder="10"
+                    />
+                  </Field>
+                  <Field
+                    label="Not-Interested cool-down (days)"
+                    htmlFor="cooldown-days"
+                    hint="Not-Interested leads go silent immediately and resurface in the re-approach list after this many days"
+                  >
+                    <Input
+                      id="cooldown-days"
+                      inputMode="numeric"
+                      value={notInterestedCooldownDays}
+                      onChange={(e) => setNotInterestedCooldownDays(e.target.value.replace(/[^0-9]/g, ""))}
+                      placeholder="10"
+                    />
+                  </Field>
+                </div>
+                <Field label="Nudge WhatsApp body" htmlFor="nudge-wa-body">
+                  <Textarea
+                    id="nudge-wa-body"
+                    rows={3}
+                    value={followUpNudgeWaBody}
+                    onChange={(e) => setFollowUpNudgeWaBody(e.target.value)}
+                    placeholder="Hi {{name}}, just checking in - your follow-up with Arceus India is still pending ..."
+                    className="scrollbar-slim"
+                  />
+                </Field>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Nudge email subject" htmlFor="nudge-email-subject">
+                    <Input
+                      id="nudge-email-subject"
+                      value={followUpNudgeEmailSubject}
+                      onChange={(e) => setFollowUpNudgeEmailSubject(e.target.value)}
+                      placeholder="Following up on your Arceus India requirement"
+                    />
+                  </Field>
+                  <Field label="Nudge email body" htmlFor="nudge-email-body">
+                    <Textarea
+                      id="nudge-email-body"
+                      rows={3}
+                      value={followUpNudgeEmailBody}
+                      onChange={(e) => setFollowUpNudgeEmailBody(e.target.value)}
+                      placeholder={"Hi {{name}},\n\nJust a gentle reminder about our pending discussion..."}
+                      className="scrollbar-slim"
+                    />
+                  </Field>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field
+                    label="IndiaMART API key"
+                    htmlFor="indiamart-key"
+                    hint="IndiaMART Lead Manager API key (crm.indiamart.com -> Settings -> API) used by Lead imports"
+                  >
+                    <Input
+                      id="indiamart-key"
+                      type="password"
+                      value={indiamartApiKey}
+                      onChange={(e) => setIndiamartApiKey(e.target.value)}
+                      placeholder="Paste your IndiaMART key"
+                    />
+                  </Field>
+                  <Field
+                    label="Meta verify token"
+                    htmlFor="meta-verify-token"
+                    hint="Meta webhook verify token for real-time Lead Ads"
+                  >
+                    <Input
+                      id="meta-verify-token"
+                      value={metaVerifyToken}
+                      onChange={(e) => setMetaVerifyToken(e.target.value)}
+                      placeholder="your-webhook-verify-token"
+                    />
+                  </Field>
+                </div>
+              </section>
+            </div>
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+              <Button variant="outline" onClick={runAutomationsNow} disabled={runningAutomations}>
+                {runningAutomations ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                Run automations now
+              </Button>
+              <Button onClick={saveAutomation} disabled={savingAutomation}>
+                {savingAutomation ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                Save automation settings
               </Button>
             </div>
           </SettingsCard>

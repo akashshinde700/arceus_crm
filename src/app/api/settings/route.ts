@@ -13,12 +13,31 @@ export async function PUT(req: NextRequest) {
   try {
     const body = await req.json();
     const data: Record<string, unknown> = {};
-    for (const key of ["companyName", "currency", "emailSignature", "waDefaultTemplate", "evolutionApiUrl", "evolutionApiKey", "evolutionInstance", "smtpHost", "smtpUser", "smtpPass"]) {
+    for (const key of [
+      "companyName", "currency", "emailSignature", "waDefaultTemplate",
+      "evolutionApiUrl", "evolutionApiKey", "evolutionInstance",
+      "smtpHost", "smtpUser", "smtpPass",
+      "autoOutreachEmailSubject", "autoOutreachEmailBody", "autoOutreachWaBody", "autoOutreachMediaUrl",
+      "followUpNudgeWaBody", "followUpNudgeEmailSubject", "followUpNudgeEmailBody",
+      "indiamartApiKey", "metaVerifyToken",
+    ]) {
       if (key in body) data[key] = body[key] ?? "";
     }
     // SMTP port / TLS toggle need type coercion (they are not strings)
     if ("smtpPort" in body) data.smtpPort = Math.max(1, Math.min(65535, Number(body.smtpPort) || 587));
     if ("smtpSecure" in body) data.smtpSecure = Boolean(body.smtpSecure);
+    if ("autoOutreachEnabled" in body) data.autoOutreachEnabled = Boolean(body.autoOutreachEnabled);
+    // Delay bounds (humanized sending)
+    for (const key of ["waDelayMinSec", "waDelayMaxSec", "emailDelayMinSec", "emailDelayMaxSec", "missedFollowUpDays", "notInterestedCooldownDays"]) {
+      if (key in body) data[key] = Math.max(1, Math.min(3600, Number(body[key]) || 10));
+    }
+    // Keep min <= max for the humanized delays
+    if ("waDelayMinSec" in data && "waDelayMaxSec" in data && Number(data.waDelayMinSec) > Number(data.waDelayMaxSec)) {
+      data.waDelayMaxSec = data.waDelayMinSec;
+    }
+    if ("emailDelayMinSec" in data && "emailDelayMaxSec" in data && Number(data.emailDelayMinSec) > Number(data.emailDelayMaxSec)) {
+      data.emailDelayMaxSec = data.emailDelayMinSec;
+    }
     const settings = await db.settings.upsert({
       where: { id: "default" },
       update: data,
