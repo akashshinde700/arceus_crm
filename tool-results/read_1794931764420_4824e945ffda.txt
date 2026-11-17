@@ -1,0 +1,1205 @@
+     1→"use client";
+     2→
+     3→import { useEffect, useMemo, useState } from "react";
+     4→import {
+     5→  Search,
+     6→  Plus,
+     7→  Upload,
+     8→  MoreHorizontal,
+     9→  Mail,
+    10→  MessageCircle,
+    11→  Phone,
+    12→  Pencil,
+    13→  Trash2,
+    14→  Star,
+    15→  Users,
+    16→  FilterX,
+    17→  Lightbulb,
+    18→} from "lucide-react";
+    19→import { Button } from "@/components/ui/button";
+    20→import { Input } from "@/components/ui/input";
+    21→import { Label } from "@/components/ui/label";
+    22→import { Textarea } from "@/components/ui/textarea";
+    23→import { Skeleton } from "@/components/ui/skeleton";
+    24→import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+    25→import {
+    26→  Dialog,
+    27→  DialogContent,
+    28→  DialogDescription,
+    29→  DialogFooter,
+    30→  DialogHeader,
+    31→  DialogTitle,
+    32→} from "@/components/ui/dialog";
+    33→import {
+    34→  AlertDialog,
+    35→  AlertDialogAction,
+    36→  AlertDialogCancel,
+    37→  AlertDialogContent,
+    38→  AlertDialogDescription,
+    39→  AlertDialogFooter,
+    40→  AlertDialogHeader,
+    41→  AlertDialogTitle,
+    42→} from "@/components/ui/alert-dialog";
+    43→import {
+    44→  DropdownMenu,
+    45→  DropdownMenuContent,
+    46→  DropdownMenuItem,
+    47→  DropdownMenuSeparator,
+    48→  DropdownMenuTrigger,
+    49→} from "@/components/ui/dropdown-menu";
+    50→import {
+    51→  Select,
+    52→  SelectContent,
+    53→  SelectItem,
+    54→  SelectTrigger,
+    55→  SelectValue,
+    56→} from "@/components/ui/select";
+    57→import {
+    58→  Table,
+    59→  TableBody,
+    60→  TableCell,
+    61→  TableHead,
+    62→  TableHeader,
+    63→  TableRow,
+    64→} from "@/components/ui/table";
+    65→import { apiFetch, timeAgo, useApi } from "@/lib/crm-client";
+    66→import { useCrmStore } from "@/lib/store";
+    67→import { useToast } from "@/hooks/use-toast";
+    68→import {
+    69→  ContactAvatar,
+    70→  EmptyState,
+    71→  MemberAvatar,
+    72→  PageHeader,
+    73→  ScoreBar,
+    74→  SourceBadge,
+    75→  Stars,
+    76→  StatusBadge,
+    77→} from "@/components/crm/shared";
+    78→import { CONTACT_STATUSES, LEAD_SOURCES, type Contact, type TeamMember } from "@/lib/types";
+    79→import { cn } from "@/lib/utils";
+    80→
+    81→/* ---------- import parsing helpers ---------- */
+    82→
+    83→interface ImportRow {
+    84→  name: string;
+    85→  email?: string;
+    86→  phone?: string;
+    87→  company?: string;
+    88→  position?: string;
+    89→  city?: string;
+    90→  address?: string;
+    91→  website?: string;
+    92→  rating?: number;
+    93→  notes?: string;
+    94→}
+    95→
+    96→const FIELD_MATCHERS: Array<[keyof ImportRow, string[]]> = [
+    97→  ["name", ["name", "lead name", "contact name"]],
+    98→  ["email", ["email", "e-mail", "mail"]],
+    99→  ["phone", ["phone", "mobile", "whatsapp", "contact number", "tel"]],
+   100→  ["company", ["company", "business", "organization", "organisation"]],
+   101→  ["position", ["position", "title", "designation", "role"]],
+   102→  ["city", ["city", "town", "locality"]],
+   103→  ["address", ["address", "location", "street"]],
+   104→  ["website", ["website", "site", "url", "domain"]],
+   105→  ["rating", ["rating", "stars", "review"]],
+   106→  ["notes", ["notes", "note", "remarks", "comment"]],
+   107→];
+   108→
+   109→/** Split a line by tab or comma, whichever separator appears more often. */
+   110→function splitCells(line: string): string[] {
+   111→  const tabs = (line.match(/\t/g) || []).length;
+   112→  const commas = (line.match(/,/g) || []).length;
+   113→  return (tabs >= commas ? line.split("\t") : line.split(",")).map((c) => c.trim());
+   114→}
+   115→
+   116→function detectHeaderMap(headerCells: string[]): Partial<Record<keyof ImportRow, number>> {
+   117→  const map: Partial<Record<keyof ImportRow, number>> = {};
+   118→  headerCells.forEach((cell, idx) => {
+   119→    const c = cell.trim().toLowerCase();
+   120→    if (!c) return;
+   121→    for (const [key, aliases] of FIELD_MATCHERS) {
+   122→      if (map[key] !== undefined) continue;
+   123→      if (aliases.some((a) => c === a || c.includes(a))) {
+   124→        map[key] = idx;
+   125→        break;
+   126→      }
+   127→    }
+   128→  });
+   129→  return map;
+   130→}
+   131→
+   132→function parseImportRows(text: string): ImportRow[] {
+   133→  const lines = text
+   134→    .split(/\r?\n/)
+   135→    .map((l) => l.trim())
+   136→    .filter(Boolean);
+   137→  if (lines.length === 0) return [];
+   138→
+   139→  const hasHeader = lines[0].toLowerCase().includes("name");
+   140→  let headerMap: Partial<Record<keyof ImportRow, number>> | null = null;
+   141→  let dataLines = lines;
+   142→  if (hasHeader) {
+   143→    headerMap = detectHeaderMap(splitCells(lines[0]));
+   144→    dataLines = lines.slice(1);
+   145→  }
+   146→
+   147→  return dataLines
+   148→    .map((line) => {
+   149→      const cells = splitCells(line);
+   150→      const row: ImportRow = { name: "" };
+   151→      if (headerMap) {
+   152→        for (const [key, idx] of Object.entries(headerMap)) {
+   153→          if (idx === undefined) continue;
+   154→          const val = cells[idx] ?? "";
+   155→          if (key === "rating") {
+   156→            const n = Number(val);
+   157→            if (!Number.isNaN(n) && n > 0) row.rating = Math.min(5, Math.max(1, Math.round(n)));
+   158→          } else if (val) {
+   159→            (row as unknown as Record<string, string | number | undefined>)[key] = val;
+   160→          }
+   161→        }
+   162→      } else {
+   163→        // No header: assume name,email,phone,company column order.
+   164→        row.name = cells[0] ?? "";
+   165→        if (cells[1]) row.email = cells[1];
+   166→        if (cells[2]) row.phone = cells[2];
+   167→        if (cells[3]) row.company = cells[3];
+   168→      }
+   169→      return row;
+   170→    })
+   171→    .filter((r) => r.name.trim().length > 0);
+   172→}
+   173→
+   174→/* ---------- shared bits ---------- */
+   175→
+   176→function Panel({ className, children, ...props }: React.ComponentProps<"div">) {
+   177→  return (
+   178→    <div
+   179→      className={cn("rounded-xl border bg-card text-card-foreground shadow-sm p-4 sm:p-6", className)}
+   180→      {...props}
+   181→    >
+   182→      {children}
+   183→    </div>
+   184→  );
+   185→}
+   186→
+   187→interface LeadFormState {
+   188→  name: string;
+   189→  email: string;
+   190→  phone: string;
+   191→  company: string;
+   192→  position: string;
+   193→  city: string;
+   194→  website: string;
+   195→  status: string;
+   196→  source: string;
+   197→  rating: number;
+   198→  score: number;
+   199→  owner: string;
+   200→  tags: string;
+   201→  notes: string;
+   202→}
+   203→
+   204→const EMPTY_FORM: LeadFormState = {
+   205→  name: "",
+   206→  email: "",
+   207→  phone: "",
+   208→  company: "",
+   209→  position: "",
+   210→  city: "",
+   211→  website: "",
+   212→  status: "NEW",
+   213→  source: "MANUAL",
+   214→  rating: 3,
+   215→  score: 50,
+   216→  owner: "",
+   217→  tags: "",
+   218→  notes: "",
+   219→};
+   220→
+   221→function LeadFormDialog({
+   222→  open,
+   223→  onOpenChange,
+   224→  contact,
+   225→  team,
+   226→  onSaved,
+   227→}: {
+   228→  open: boolean;
+   229→  onOpenChange: (open: boolean) => void;
+   230→  contact: Contact | null;
+   231→  team: TeamMember[];
+   232→  onSaved: () => void;
+   233→}) {
+   234→  const { toast } = useToast();
+   235→  const currentUserId = useCrmStore((s) => s.currentUserId);
+   236→  const [form, setForm] = useState<LeadFormState>(EMPTY_FORM);
+   237→  const [saving, setSaving] = useState(false);
+   238→  const [formError, setFormError] = useState<string | null>(null);
+   239→
+   240→  useEffect(() => {
+   241→    if (!open) return;
+   242→    setFormError(null);
+   243→    if (contact) {
+   244→      setForm({
+   245→        name: contact.name,
+   246→        email: contact.email ?? "",
+   247→        phone: contact.phone ?? "",
+   248→        company: contact.company ?? "",
+   249→        position: contact.position ?? "",
+   250→        city: contact.city ?? "",
+   251→        website: contact.website ?? "",
+   252→        status: contact.status || "NEW",
+   253→        source: contact.source || "MANUAL",
+   254→        rating: contact.rating ?? 3,
+   255→        score: contact.score ?? 50,
+   256→        owner: contact.assignedToId ?? "",
+   257→        tags: contact.tags ?? "",
+   258→        notes: contact.notes ?? "",
+   259→      });
+   260→    } else {
+   261→      setForm(EMPTY_FORM);
+   262→    }
+   263→  }, [contact, open]);
+   264→
+   265→  function update<K extends keyof LeadFormState>(key: K, value: LeadFormState[K]) {
+   266→    setForm((f) => ({ ...f, [key]: value }));
+   267→  }
+   268→
+   269→  async function handleSubmit(e: React.FormEvent) {
+   270→    e.preventDefault();
+   271→    if (!form.name.trim()) {
+   272→      setFormError("Name is required.");
+   273→      return;
+   274→    }
+   275→    setSaving(true);
+   276→    setFormError(null);
+   277→    const payload = {
+   278→      name: form.name.trim(),
+   279→      email: form.email.trim() || null,
+   280→      phone: form.phone.trim() || null,
+   281→      company: form.company.trim() || null,
+   282→      position: form.position.trim() || null,
+   283→      city: form.city.trim() || null,
+   284→      website: form.website.trim() || null,
+   285→      status: form.status,
+   286→      source: form.source,
+   287→      rating: Math.min(5, Math.max(1, Number(form.rating) || 3)),
+   288→      score: Math.min(100, Math.max(0, Number(form.score) || 0)),
+   289→      tags: form.tags.trim(),
+   290→      notes: form.notes.trim() || null,
+   291→      assignedToId: form.owner || null,
+   292→      userId: currentUserId,
+   293→    };
+   294→    try {
+   295→      if (contact) {
+   296→        await apiFetch(`/api/contacts/${contact.id}`, { method: "PATCH", body: JSON.stringify(payload) });
+   297→        toast({ title: "Lead updated", description: `${payload.name} was saved.` });
+   298→      } else {
+   299→        await apiFetch("/api/contacts", { method: "POST", body: JSON.stringify(payload) });
+   300→        toast({ title: "Lead added", description: `${payload.name} is now in your pipeline.` });
+   301→      }
+   302→      onSaved();
+   303→      onOpenChange(false);
+   304→    } catch (err) {
+   305→      setFormError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+   306→    } finally {
+   307→      setSaving(false);
+   308→    }
+   309→  }
+   310→
+   311→  const inputCls = "w-full";
+   312→
+   313→  return (
+   314→    <Dialog open={open} onOpenChange={onOpenChange}>
+   315→      <DialogContent className="max-h-[90vh] gap-0 overflow-y-auto scrollbar-slim sm:max-w-2xl">
+   316→        <DialogHeader className="pb-2">
+   317→          <DialogTitle>{contact ? "Edit lead" : "Add lead"}</DialogTitle>
+   318→          <DialogDescription>
+   319→            {contact
+   320→              ? `Update details for ${contact.name}.`
+   321→              : "Capture a new lead and assign it to a teammate."}
+   322→          </DialogDescription>
+   323→        </DialogHeader>
+   324→        <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-4 py-2 sm:grid-cols-2">
+   325→          <div className="space-y-1.5 sm:col-span-2">
+   326→            <Label htmlFor="lead-name">
+   327→              Name <span className="text-rose-500">*</span>
+   328→            </Label>
+   329→            <Input
+   330→              id="lead-name"
+   331→              value={form.name}
+   332→              onChange={(e) => update("name", e.target.value)}
+   333→              placeholder="Priya Sharma"
+   334→              required
+   335→            />
+   336→          </div>
+   337→          <div className="space-y-1.5">
+   338→            <Label htmlFor="lead-email">Email</Label>
+   339→            <Input
+   340→              id="lead-email"
+   341→              type="email"
+   342→              value={form.email}
+   343→              onChange={(e) => update("email", e.target.value)}
+   344→              placeholder="priya@acme.in"
+   345→            />
+   346→          </div>
+   347→          <div className="space-y-1.5">
+   348→            <Label htmlFor="lead-phone">Phone</Label>
+   349→            <Input
+   350→              id="lead-phone"
+   351→              type="tel"
+   352→              value={form.phone}
+   353→              onChange={(e) => update("phone", e.target.value)}
+   354→              placeholder="+91 98765 43210"
+   355→            />
+   356→          </div>
+   357→          <div className="space-y-1.5">
+   358→            <Label htmlFor="lead-company">Company</Label>
+   359→            <Input
+   360→              id="lead-company"
+   361→              value={form.company}
+   362→              onChange={(e) => update("company", e.target.value)}
+   363→              placeholder="Acme Retail"
+   364→            />
+   365→          </div>
+   366→          <div className="space-y-1.5">
+   367→            <Label htmlFor="lead-position">Position</Label>
+   368→            <Input
+   369→              id="lead-position"
+   370→              value={form.position}
+   371→              onChange={(e) => update("position", e.target.value)}
+   372→              placeholder="Owner"
+   373→            />
+   374→          </div>
+   375→          <div className="space-y-1.5">
+   376→            <Label htmlFor="lead-city">City</Label>
+   377→            <Input
+   378→              id="lead-city"
+   379→              value={form.city}
+   380→              onChange={(e) => update("city", e.target.value)}
+   381→              placeholder="Mumbai"
+   382→            />
+   383→          </div>
+   384→          <div className="space-y-1.5">
+   385→            <Label htmlFor="lead-website">Website</Label>
+   386→            <Input
+   387→              id="lead-website"
+   388→              value={form.website}
+   389→              onChange={(e) => update("website", e.target.value)}
+   390→              placeholder="acme.in"
+   391→            />
+   392→          </div>
+   393→          <div className="space-y-1.5">
+   394→            <Label>Status</Label>
+   395→            <Select value={form.status} onValueChange={(v) => update("status", v)}>
+   396→              <SelectTrigger className={inputCls} aria-label="Lead status">
+   397→                <SelectValue placeholder="Select status" />
+   398→              </SelectTrigger>
+   399→              <SelectContent>
+   400→                {CONTACT_STATUSES.map((st) => (
+   401→                  <SelectItem key={st} value={st}>
+   402→                    {st.charAt(0) + st.slice(1).toLowerCase()}
+   403→                  </SelectItem>
+   404→                ))}
+   405→              </SelectContent>
+   406→            </Select>
+   407→          </div>
+   408→          <div className="space-y-1.5">
+   409→            <Label>Source</Label>
+   410→            <Select value={form.source} onValueChange={(v) => update("source", v)}>
+   411→              <SelectTrigger className={inputCls} aria-label="Lead source">
+   412→                <SelectValue placeholder="Select source" />
+   413→              </SelectTrigger>
+   414→              <SelectContent>
+   415→                {LEAD_SOURCES.map((src) => (
+   416→                  <SelectItem key={src} value={src}>
+   417→                    {src.replace(/_/g, " ")}
+   418→                  </SelectItem>
+   419→                ))}
+   420→              </SelectContent>
+   421→            </Select>
+   422→          </div>
+   423→          <div className="space-y-1.5">
+   424→            <Label id="lead-rating-label">Rating</Label>
+   425→            <div className="flex h-9 items-center gap-1" role="group" aria-labelledby="lead-rating-label">
+   426→              {[1, 2, 3, 4, 5].map((n) => (
+   427→                <button
+   428→                  key={n}
+   429→                  type="button"
+   430→                  aria-label={`Rate ${n} star${n === 1 ? "" : "s"}`}
+   431→                  className="rounded p-0.5 transition-transform hover:scale-110"
+   432→                  onClick={() => update("rating", n)}
+   433→                >
+   434→                  <Star
+   435→                    className={cn(
+   436→                      "h-5 w-5",
+   437→                      n <= form.rating ? "fill-amber-400 text-amber-400" : "text-muted-foreground/40"
+   438→                    )}
+   439→                  />
+   440→                </button>
+   441→              ))}
+   442→              <span className="ml-1 text-xs text-muted-foreground">{form.rating}/5</span>
+   443→            </div>
+   444→          </div>
+   445→          <div className="space-y-1.5">
+   446→            <Label htmlFor="lead-score">Score (0-100)</Label>
+   447→            <Input
+   448→              id="lead-score"
+   449→              type="number"
+   450→              min={0}
+   451→              max={100}
+   452→              value={form.score}
+   453→              onChange={(e) => update("score", Number(e.target.value))}
+   454→            />
+   455→          </div>
+   456→          <div className="space-y-1.5">
+   457→            <Label>Owner</Label>
+   458→            <Select
+   459→              value={form.owner || "UNASSIGNED"}
+   460→              onValueChange={(v) => update("owner", v === "UNASSIGNED" ? "" : v)}
+   461→            >
+   462→              <SelectTrigger className={inputCls} aria-label="Lead owner">
+   463→                <SelectValue placeholder="Select owner" />
+   464→              </SelectTrigger>
+   465→              <SelectContent>
+   466→                <SelectItem value="UNASSIGNED">Unassigned</SelectItem>
+   467→                {team.map((m) => (
+   468→                  <SelectItem key={m.id} value={m.id}>
+   469→                    {m.name}
+   470→                  </SelectItem>
+   471→                ))}
+   472→              </SelectContent>
+   473→            </Select>
+   474→          </div>
+   475→          <div className="space-y-1.5">
+   476→            <Label htmlFor="lead-tags">Tags</Label>
+   477→            <Input
+   478→              id="lead-tags"
+   479→              value={form.tags}
+   480→              onChange={(e) => update("tags", e.target.value)}
+   481→              placeholder="hot, followup-q3"
+   482→            />
+   483→            <p className="text-xs text-muted-foreground">Comma separated tags.</p>
+   484→          </div>
+   485→          <div className="space-y-1.5 sm:col-span-2">
+   486→            <Label htmlFor="lead-notes">Notes</Label>
+   487→            <Textarea
+   488→              id="lead-notes"
+   489→              rows={3}
+   490→              value={form.notes}
+   491→              onChange={(e) => update("notes", e.target.value)}
+   492→              placeholder="Context, next steps, pricing discussed..."
+   493→            />
+   494→          </div>
+   495→          {formError && (
+   496→            <p role="alert" className="text-sm text-rose-600 sm:col-span-2 dark:text-rose-400">
+   497→              {formError}
+   498→            </p>
+   499→          )}
+   500→          <DialogFooter className="sm:col-span-2">
+   501→            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
+   502→              Cancel
+   503→            </Button>
+   504→            <Button type="submit" disabled={saving}>
+   505→              {saving ? "Saving..." : contact ? "Save changes" : "Add lead"}
+   506→            </Button>
+   507→          </DialogFooter>
+   508→        </form>
+   509→      </DialogContent>
+   510→    </Dialog>
+   511→  );
+   512→}
+   513→
+   514→function ImportDialog({
+   515→  open,
+   516→  onOpenChange,
+   517→  team,
+   518→  onImported,
+   519→}: {
+   520→  open: boolean;
+   521→  onOpenChange: (open: boolean) => void;
+   522→  team: TeamMember[];
+   523→  onImported: () => void;
+   524→}) {
+   525→  const { toast } = useToast();
+   526→  const currentUserId = useCrmStore((s) => s.currentUserId);
+   527→  const [text, setText] = useState("");
+   528→  const [source, setSource] = useState("GOOGLE_MAPS");
+   529→  const [owner, setOwner] = useState("UNASSIGNED");
+   530→  const [tags, setTags] = useState("");
+   531→  const [importing, setImporting] = useState(false);
+   532→  const [importError, setImportError] = useState<string | null>(null);
+   533→
+   534→  const rows = useMemo(() => parseImportRows(text), [text]);
+   535→  const preview = rows.slice(0, 5);
+   536→
+   537→  useEffect(() => {
+   538→    if (open) setImportError(null);
+   539→  }, [open]);
+   540→
+   541→  async function handleImport() {
+   542→    if (rows.length === 0) return;
+   543→    setImporting(true);
+   544→    setImportError(null);
+   545→    try {
+   546→      const res = await apiFetch<{ created: number; skipped: number }>("/api/import", {
+   547→        method: "POST",
+   548→        body: JSON.stringify({
+   549→          source,
+   550→          assignedToId: owner === "UNASSIGNED" ? null : owner,
+   551→          tags: tags.trim(),
+   552→          userId: currentUserId,
+   553→          rows,
+   554→        }),
+   555→      });
+   556→      toast({
+   557→        title: "Import complete",
+   558→        description: `${res.created} lead${res.created === 1 ? "" : "s"} created${
+   559→          res.skipped > 0 ? `, ${res.skipped} skipped` : ""
+   560→        }.`,
+   561→      });
+   562→      setText("");
+   563→      setTags("");
+   564→      onImported();
+   565→      onOpenChange(false);
+   566→    } catch (err) {
+   567→      setImportError(err instanceof Error ? err.message : "Import failed. Please try again.");
+   568→    } finally {
+   569→      setImporting(false);
+   570→    }
+   571→  }
+   572→
+   573→  return (
+   574→    <Dialog open={open} onOpenChange={onOpenChange}>
+   575→      <DialogContent className="max-h-[90vh] gap-0 overflow-y-auto scrollbar-slim sm:max-w-2xl">
+   576→        <DialogHeader className="pb-2">
+   577→          <DialogTitle>Import leads</DialogTitle>
+   578→          <DialogDescription>
+   579→            Paste CSV or TSV rows - one lead per line. The first row can be a header.
+   580→          </DialogDescription>
+   581→        </DialogHeader>
+   582→        <div className="grid gap-4 py-2">
+   583→          <div className="flex items-start gap-2 rounded-lg bg-teal-50 p-3 text-xs text-teal-800 ring-1 ring-teal-200 dark:bg-teal-500/10 dark:text-teal-300 dark:ring-teal-500/30">
+   584→            <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+   585→            <p>
+   586→              Tip: In Google Maps, use the Maps scraper export and paste CSV columns: Name, Email, Phone,
+   587→              Company, City, Address, Website, Rating, Notes
+   588→            </p>
+   589→          </div>
+   590→          <div className="space-y-1.5">
+   591→            <Label htmlFor="import-text">Rows</Label>
+   592→            <Textarea
+   593→              id="import-text"
+   594→              rows={8}
+   595→              value={text}
+   596→              onChange={(e) => setText(e.target.value)}
+   597→              className="font-mono text-xs"
+   598→              placeholder={"Name, Email, Phone, Company\nPriya Sharma, priya@acme.in, +91 98765 43210, Acme Retail\nRahul Verma, rahul@shopsy.in, +91 91234 56780, Shopsy"}
+   599→            />
+   600→          </div>
+   601→          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+   602→            <div className="space-y-1.5">
+   603→              <Label>Source</Label>
+   604→              <Select value={source} onValueChange={setSource}>
+   605→                <SelectTrigger className="w-full" aria-label="Import source">
+   606→                  <SelectValue />
+   607→                </SelectTrigger>
+   608→                <SelectContent>
+   609→                  <SelectItem value="GOOGLE_MAPS">Google Maps</SelectItem>
+   610→                  <SelectItem value="IMPORT">CSV import</SelectItem>
+   611→                </SelectContent>
+   612→              </Select>
+   613→            </div>
+   614→            <div className="space-y-1.5">
+   615→              <Label>Owner</Label>
+   616→              <Select value={owner} onValueChange={setOwner}>
+   617→                <SelectTrigger className="w-full" aria-label="Import owner">
+   618→                  <SelectValue />
+   619→                </SelectTrigger>
+   620→                <SelectContent>
+   621→                  <SelectItem value="UNASSIGNED">Unassigned</SelectItem>
+   622→                  {team.map((m) => (
+   623→                    <SelectItem key={m.id} value={m.id}>
+   624→                      {m.name}
+   625→                    </SelectItem>
+   626→                  ))}
+   627→                </SelectContent>
+   628→              </Select>
+   629→            </div>
+   630→            <div className="space-y-1.5">
+   631→              <Label htmlFor="import-tags">Tags</Label>
+   632→              <Input
+   633→                id="import-tags"
+   634→                value={tags}
+   635→                onChange={(e) => setTags(e.target.value)}
+   636→                placeholder="google-maps, mumbai"
+   637→              />
+   638→            </div>
+   639→          </div>
+   640→          <div className="rounded-lg border bg-muted/40 p-3">
+   641→            <p className="text-sm font-medium">
+   642→              {rows.length} row{rows.length === 1 ? "" : "s"} detected
+   643→            </p>
+   644→            {preview.length > 0 && (
+   645→              <ul className="mt-2 max-h-36 space-y-1.5 overflow-y-auto scrollbar-slim">
+   646→                {preview.map((r, i) => (
+   647→                  <li key={i} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+   648→                    <span className="font-medium">{r.name}</span>
+   649→                    {r.company && <span className="text-muted-foreground">{r.company}</span>}
+   650→                    {r.phone && <span className="text-muted-foreground">{r.phone}</span>}
+   651→                    {r.email && <span className="truncate text-muted-foreground">{r.email}</span>}
+   652→                  </li>
+   653→                ))}
+   654→              </ul>
+   655→            )}
+   656→            {rows.length > preview.length && (
+   657→              <p className="mt-1.5 text-xs text-muted-foreground">
+   658→                + {rows.length - preview.length} more row{rows.length - preview.length === 1 ? "" : "s"}
+   659→              </p>
+   660→            )}
+   661→          </div>
+   662→          {importError && (
+   663→            <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">
+   664→              {importError}
+   665→            </p>
+   666→          )}
+   667→        </div>
+   668→        <DialogFooter>
+   669→          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={importing}>
+   670→            Cancel
+   671→          </Button>
+   672→          <Button onClick={handleImport} disabled={importing || rows.length === 0}>
+   673→            <Upload className="h-4 w-4" />
+   674→            {importing ? "Importing..." : `Import ${rows.length || ""} lead${rows.length === 1 ? "" : "s"}`}
+   675→          </Button>
+   676→        </DialogFooter>
+   677→      </DialogContent>
+   678→    </Dialog>
+   679→  );
+   680→}
+   681→
+   682→/* ---------- actions dropdown (shared by table rows + mobile cards) ---------- */
+   683→
+   684→function LeadActionsMenu({
+   685→  contact,
+   686→  onEdit,
+   687→  onDelete,
+   688→}: {
+   689→  contact: Contact;
+   690→  onEdit: (c: Contact) => void;
+   691→  onDelete: (c: Contact) => void;
+   692→}) {
+   693→  const openComposeEmail = useCrmStore((s) => s.openComposeEmail);
+   694→  const openWhatsApp = useCrmStore((s) => s.openWhatsApp);
+   695→  return (
+   696→    <DropdownMenu>
+   697→      <DropdownMenuTrigger asChild>
+   698→        <Button
+   699→          variant="ghost"
+   700→          size="icon"
+   701→          className="h-8 w-8 text-muted-foreground"
+   702→          aria-label={`Lead actions for ${contact.name}`}
+   703→          onClick={(e) => e.stopPropagation()}
+   704→        >
+   705→          <MoreHorizontal className="h-4 w-4" />
+   706→        </Button>
+   707→      </DropdownMenuTrigger>
+   708→      <DropdownMenuContent align="end" className="w-44" onClick={(e) => e.stopPropagation()}>
+   709→        <DropdownMenuItem
+   710→          disabled={!contact.email}
+   711→          onClick={() =>
+   712→            openComposeEmail({ contactId: contact.id, name: contact.name, email: contact.email })
+   713→          }
+   714→        >
+   715→          <Mail className="h-4 w-4" /> Email
+   716→        </DropdownMenuItem>
+   717→        <DropdownMenuItem
+   718→          disabled={!contact.phone}
+   719→          onClick={() =>
+   720→            openWhatsApp({ contactId: contact.id, name: contact.name, phone: contact.phone })
+   721→          }
+   722→        >
+   723→          <MessageCircle className="h-4 w-4" /> WhatsApp
+   724→        </DropdownMenuItem>
+   725→        <DropdownMenuSeparator />
+   726→        <DropdownMenuItem onClick={() => onEdit(contact)}>
+   727→          <Pencil className="h-4 w-4" /> Edit
+   728→        </DropdownMenuItem>
+   729→        <DropdownMenuItem variant="destructive" onClick={() => onDelete(contact)}>
+   730→          <Trash2 className="h-4 w-4" /> Delete
+   731→        </DropdownMenuItem>
+   732→      </DropdownMenuContent>
+   733→    </DropdownMenu>
+   734→  );
+   735→}
+   736→
+   737→/* ---------- main view ---------- */
+   738→
+   739→export function LeadsView() {
+   740→  const { toast } = useToast();
+   741→  const dataVersion = useCrmStore((s) => s.dataVersion);
+   742→  const bumpDataVersion = useCrmStore((s) => s.bumpDataVersion);
+   743→  const openContact = useCrmStore((s) => s.openContact);
+   744→
+   745→  const contacts = useApi<Contact[]>("/api/contacts", [dataVersion]);
+   746→  const team = useApi<TeamMember[]>("/api/team", [dataVersion]);
+   747→
+   748→  const [searchInput, setSearchInput] = useState("");
+   749→  const [search, setSearch] = useState("");
+   750→  const [statusFilter, setStatusFilter] = useState("ALL");
+   751→  const [sourceFilter, setSourceFilter] = useState("ALL");
+   752→  const [ownerFilter, setOwnerFilter] = useState("ALL");
+   753→
+   754→  const [formOpen, setFormOpen] = useState(false);
+   755→  const [editing, setEditing] = useState<Contact | null>(null);
+   756→  const [importOpen, setImportOpen] = useState(false);
+   757→  const [deleteTarget, setDeleteTarget] = useState<Contact | null>(null);
+   758→  const [deleting, setDeleting] = useState(false);
+   759→
+   760→  // Debounce the search box (300ms).
+   761→  useEffect(() => {
+   762→    const t = setTimeout(() => setSearch(searchInput), 300);
+   763→    return () => clearTimeout(t);
+   764→  }, [searchInput]);
+   765→
+   766→  const allContacts = contacts.data ?? [];
+   767→
+   768→  const statusCounts = useMemo(() => {
+   769→    const counts: Record<string, number> = {};
+   770→    for (const c of allContacts) counts[c.status] = (counts[c.status] ?? 0) + 1;
+   771→    return counts;
+   772→  }, [allContacts]);
+   773→
+   774→  const filtered = useMemo(() => {
+   775→    const q = search.trim().toLowerCase();
+   776→    return allContacts.filter((c) => {
+   777→      if (statusFilter !== "ALL" && c.status !== statusFilter) return false;
+   778→      if (sourceFilter !== "ALL" && c.source !== sourceFilter) return false;
+   779→      if (ownerFilter !== "ALL" && c.assignedToId !== ownerFilter) return false;
+   780→      if (!q) return true;
+   781→      const hay = [c.name, c.company, c.phone, c.email, c.tags]
+   782→        .filter(Boolean)
+   783→        .join(" ")
+   784→        .toLowerCase();
+   785→      return hay.includes(q);
+   786→    });
+   787→  }, [allContacts, search, statusFilter, sourceFilter, ownerFilter]);
+   788→
+   789→  const teamMembers = team.data ?? [];
+   790→
+   791→  function clearFilters() {
+   792→    setSearchInput("");
+   793→    setSearch("");
+   794→    setStatusFilter("ALL");
+   795→    setSourceFilter("ALL");
+   796→    setOwnerFilter("ALL");
+   797→  }
+   798→
+   799→  function openAdd() {
+   800→    setEditing(null);
+   801→    setFormOpen(true);
+   802→  }
+   803→
+   804→  function openEdit(c: Contact) {
+   805→    setEditing(c);
+   806→    setFormOpen(true);
+   807→  }
+   808→
+   809→  async function confirmDelete() {
+   810→    if (!deleteTarget) return;
+   811→    setDeleting(true);
+   812→    try {
+   813→      await apiFetch(`/api/contacts/${deleteTarget.id}`, { method: "DELETE" });
+   814→      toast({ title: "Lead deleted", description: `${deleteTarget.name} was removed.` });
+   815→      setDeleteTarget(null);
+   816→      bumpDataVersion();
+   817→      await contacts.refetch();
+   818→    } catch (e) {
+   819→      toast({
+   820→        title: "Delete failed",
+   821→        description: e instanceof Error ? e.message : "Please try again.",
+   822→        variant: "destructive",
+   823→      });
+   824→    } finally {
+   825→      setDeleting(false);
+   826→    }
+   827→  }
+   828→
+   829→  function handleSaved() {
+   830→    bumpDataVersion();
+   831→    void contacts.refetch();
+   832→  }
+   833→
+   834→  const ownerName = (id?: string | null) =>
+   835→    id ? (teamMembers.find((m) => m.id === id)?.name ?? "") : "";
+   836→
+   837→  return (
+   838→    <div className="space-y-4 sm:space-y-6">
+   839→      <PageHeader
+   840→        title="Leads"
+   841→        description="Capture, qualify and convert your leads"
+   842→        actions={
+   843→          <>
+   844→            <Button variant="outline" onClick={() => setImportOpen(true)}>
+   845→              <Upload className="h-4 w-4" /> Import
+   846→            </Button>
+   847→            <Button onClick={openAdd}>
+   848→              <Plus className="h-4 w-4" /> Add Lead
+   849→            </Button>
+   850→          </>
+   851→        }
+   852→      />
+   853→
+   854→      {contacts.error && (
+   855→        <Alert variant="destructive">
+   856→          <AlertTitle>Could not load leads</AlertTitle>
+   857→          <AlertDescription className="flex flex-wrap items-center gap-3">
+   858→            <span>{contacts.error}</span>
+   859→            <Button size="sm" variant="outline" onClick={() => contacts.refetch()}>
+   860→              Retry
+   861→            </Button>
+   862→          </AlertDescription>
+   863→        </Alert>
+   864→      )}
+   865→
+   866→      {/* Filter bar */}
+   867→      <div className="flex flex-wrap items-center gap-2">
+   868→        <div className="relative w-full sm:w-72">
+   869→          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+   870→          <Input
+   871→            value={searchInput}
+   872→            onChange={(e) => setSearchInput(e.target.value)}
+   873→            placeholder="Search name, company, phone, tag..."
+   874→            className="pl-9"
+   875→            aria-label="Search leads"
+   876→          />
+   877→        </div>
+   878→        <Select value={statusFilter} onValueChange={setStatusFilter}>
+   879→          <SelectTrigger className="w-[150px]" aria-label="Filter by status">
+   880→            <SelectValue placeholder="Status" />
+   881→          </SelectTrigger>
+   882→          <SelectContent>
+   883→            <SelectItem value="ALL">All statuses</SelectItem>
+   884→            {CONTACT_STATUSES.map((st) => (
+   885→              <SelectItem key={st} value={st}>
+   886→                {st.charAt(0) + st.slice(1).toLowerCase()}
+   887→              </SelectItem>
+   888→            ))}
+   889→          </SelectContent>
+   890→        </Select>
+   891→        <Select value={sourceFilter} onValueChange={setSourceFilter}>
+   892→          <SelectTrigger className="w-[160px]" aria-label="Filter by source">
+   893→            <SelectValue placeholder="Source" />
+   894→          </SelectTrigger>
+   895→          <SelectContent>
+   896→            <SelectItem value="ALL">All sources</SelectItem>
+   897→            {LEAD_SOURCES.map((src) => (
+   898→              <SelectItem key={src} value={src}>
+   899→                {src.replace(/_/g, " ")}
+   900→              </SelectItem>
+   901→            ))}
+   902→          </SelectContent>
+   903→        </Select>
+   904→        <Select value={ownerFilter} onValueChange={setOwnerFilter}>
+   905→          <SelectTrigger className="w-[160px]" aria-label="Filter by owner">
+   906→            <SelectValue placeholder="Owner" />
+   907→          </SelectTrigger>
+   908→          <SelectContent>
+   909→            <SelectItem value="ALL">All owners</SelectItem>
+   910→            {teamMembers.map((m) => (
+   911→              <SelectItem key={m.id} value={m.id}>
+   912→                {m.name}
+   913→              </SelectItem>
+   914→            ))}
+   915→          </SelectContent>
+   916→        </Select>
+   917→        <span className="ml-auto text-xs text-muted-foreground">
+   918→          {filtered.length} of {allContacts.length} lead{allContacts.length === 1 ? "" : "s"}
+   919→        </span>
+   920→      </div>
+   921→
+   922→      {/* Status chips */}
+   923→      <div className="flex flex-wrap items-center gap-2">
+   924→        <button
+   925→          type="button"
+   926→          onClick={() => setStatusFilter("ALL")}
+   927→          aria-pressed={statusFilter === "ALL"}
+   928→          className={cn(
+   929→            "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors",
+   930→            statusFilter === "ALL"
+   931→              ? "border-emerald-500/40 bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300"
+   932→              : "bg-card hover:bg-accent"
+   933→          )}
+   934→        >
+   935→          All
+   936→          <span className="font-semibold tabular-nums">{allContacts.length}</span>
+   937→        </button>
+   938→        {CONTACT_STATUSES.map((st) => (
+   939→          <button
+   940→            key={st}
+   941→            type="button"
+   942→            onClick={() => setStatusFilter((prev) => (prev === st ? "ALL" : st))}
+   943→            aria-pressed={statusFilter === st}
+   944→            className={cn(
+   945→              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors",
+   946→              statusFilter === st
+   947→                ? "border-emerald-500/40 bg-emerald-50 dark:bg-emerald-500/10"
+   948→                : "bg-card hover:bg-accent"
+   949→            )}
+   950→          >
+   951→            <StatusBadge status={st} />
+   952→            <span className="font-semibold tabular-nums">{statusCounts[st] ?? 0}</span>
+   953→          </button>
+   954→        ))}
+   955→      </div>
+   956→
+   957→      {contacts.loading ? (
+   958→        <>
+   959→          {/* Desktop skeleton */}
+   960→          <Panel className="hidden md:block">
+   961→            <div className="space-y-4">
+   962→              {Array.from({ length: 6 }).map((_, i) => (
+   963→                <Skeleton key={i} className="h-10 w-full" />
+   964→              ))}
+   965→            </div>
+   966→          </Panel>
+   967→          {/* Mobile skeleton */}
+   968→          <div className="grid gap-3 md:hidden">
+   969→            {Array.from({ length: 3 }).map((_, i) => (
+   970→              <Skeleton key={i} className="h-28 w-full rounded-xl" />
+   971→            ))}
+   972→          </div>
+   973→        </>
+   974→      ) : filtered.length === 0 ? (
+   975→        allContacts.length === 0 ? (
+   976→          <EmptyState
+   977→            icon={Users}
+   978→            title="No leads yet"
+   979→            description="Add your first lead or import a list from Google Maps to get your pipeline moving."
+   980→            action={
+   981→              <Button onClick={openAdd}>
+   982→                <Plus className="h-4 w-4" /> Add Lead
+   983→              </Button>
+   984→            }
+   985→          />
+   986→        ) : (
+   987→          <EmptyState
+   988→            icon={FilterX}
+   989→            title="No matching leads"
+   990→            description="Try a different search term or clear the filters to see every lead."
+   991→            action={
+   992→              <div className="flex flex-wrap justify-center gap-2">
+   993→                <Button variant="outline" onClick={clearFilters}>
+   994→                  Clear filters
+   995→                </Button>
+   996→                <Button onClick={openAdd}>
+   997→                  <Plus className="h-4 w-4" /> Add Lead
+   998→                </Button>
+   999→              </div>
+  1000→            }
+  1001→          />
+  1002→        )
+  1003→      ) : (
+  1004→        <>
+  1005→          {/* Desktop table */}
+  1006→          <div className="hidden overflow-hidden rounded-xl border bg-card shadow-sm md:block">
+  1007→            <div className="max-h-[640px] overflow-y-auto scrollbar-slim">
+  1008→              <Table>
+  1009→                <TableHeader>
+  1010→                  <TableRow>
+  1011→                    <TableHead className="pl-4 sm:pl-6">Lead</TableHead>
+  1012→                    <TableHead className="hidden lg:table-cell">Contact</TableHead>
+  1013→                    <TableHead>Status</TableHead>
+  1014→                    <TableHead className="hidden lg:table-cell">Source</TableHead>
+  1015→                    <TableHead>Score</TableHead>
+  1016→                    <TableHead className="hidden xl:table-cell">Owner</TableHead>
+  1017→                    <TableHead className="hidden xl:table-cell">Rating</TableHead>
+  1018→                    <TableHead className="hidden sm:table-cell">Updated</TableHead>
+  1019→                    <TableHead className="pr-4 text-right sm:pr-6">
+  1020→                      <span className="sr-only">Actions</span>
+  1021→                    </TableHead>
+  1022→                  </TableRow>
+  1023→                </TableHeader>
+  1024→                <TableBody>
+  1025→                  {filtered.map((c) => (
+  1026→                    <TableRow
+  1027→                      key={c.id}
+  1028→                      className="cursor-pointer"
+  1029→                      onClick={() => openContact(c.id)}
+  1030→                    >
+  1031→                      <TableCell className="pl-4 sm:pl-6">
+  1032→                        <div className="flex items-center gap-3">
+  1033→                          <ContactAvatar name={c.name} />
+  1034→                          <div className="min-w-0">
+  1035→                            <p className="truncate font-medium">{c.name}</p>
+  1036→                            <p className="truncate text-xs text-muted-foreground">
+  1037→                              {[c.company, c.position].filter(Boolean).join(" · ") || "No company"}
+  1038→                            </p>
+  1039→                          </div>
+  1040→                        </div>
+  1041→                      </TableCell>
+  1042→                      <TableCell className="hidden lg:table-cell">
+  1043→                        <div className="space-y-1">
+  1044→                          {c.email && (
+  1045→                            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+  1046→                              <Mail className="h-3 w-3 shrink-0" />
+  1047→                              <span className="max-w-[180px] truncate">{c.email}</span>
+  1048→                            </span>
+  1049→                          )}
+  1050→                          {c.phone && (
+  1051→                            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+  1052→                              <Phone className="h-3 w-3 shrink-0" />
+  1053→                              {c.phone}
+  1054→                            </span>
+  1055→                          )}
+  1056→                          {!c.email && !c.phone && <span className="text-xs text-muted-foreground">-</span>}
+  1057→                        </div>
+  1058→                      </TableCell>
+  1059→                      <TableCell>
+  1060→                        <StatusBadge status={c.status} />
+  1061→                      </TableCell>
+  1062→                      <TableCell className="hidden lg:table-cell">
+  1063→                        <SourceBadge source={c.source} />
+  1064→                      </TableCell>
+  1065→                      <TableCell>
+  1066→                        <ScoreBar score={c.score} />
+  1067→                      </TableCell>
+  1068→                      <TableCell className="hidden xl:table-cell">
+  1069→                        {c.assignedToId ? (
+  1070→                          <span className="inline-flex items-center gap-2">
+  1071→                            <MemberAvatar
+  1072→                              name={c.assignedTo?.name ?? ownerName(c.assignedToId)}
+  1073→                              color={c.assignedTo?.color}
+  1074→                              size="xs"
+  1075→                            />
+  1076→                            <span className="text-xs">{c.assignedTo?.name ?? ownerName(c.assignedToId)}</span>
+  1077→                          </span>
+  1078→                        ) : (
+  1079→                          <span className="text-xs text-muted-foreground">Unassigned</span>
+  1080→                        )}
+  1081→                      </TableCell>
+  1082→                      <TableCell className="hidden xl:table-cell">
+  1083→                        <Stars value={c.rating} />
+  1084→                      </TableCell>
+  1085→                      <TableCell className="hidden text-xs text-muted-foreground sm:table-cell">
+  1086→                        {timeAgo(c.updatedAt)}
+  1087→                      </TableCell>
+  1088→                      <TableCell className="pr-2 text-right" onClick={(e) => e.stopPropagation()}>
+  1089→                        <LeadActionsMenu contact={c} onEdit={openEdit} onDelete={setDeleteTarget} />
+  1090→                      </TableCell>
+  1091→                    </TableRow>
+  1092→                  ))}
+  1093→                </TableBody>
+  1094→              </Table>
+  1095→            </div>
+  1096→          </div>
+  1097→
+  1098→          {/* Mobile card list */}
+  1099→          <div className="grid gap-3 md:hidden">
+  1100→            {filtered.map((c) => (
+  1101→              <div
+  1102→                key={c.id}
+  1103→                role="button"
+  1104→                tabIndex={0}
+  1105→                onClick={() => openContact(c.id)}
+  1106→                onKeyDown={(e) => {
+  1107→                  if (e.key === "Enter" || e.key === " ") {
+  1108→                    e.preventDefault();
+  1109→                    openContact(c.id);
+  1110→                  }
+  1111→                }}
+  1112→                className="cursor-pointer rounded-xl border bg-card p-4 shadow-sm transition-colors hover:bg-accent/60"
+  1113→              >
+  1114→                <div className="flex items-start justify-between gap-2">
+  1115→                  <div className="flex min-w-0 items-center gap-3">
+  1116→                    <ContactAvatar name={c.name} />
+  1117→                    <div className="min-w-0">
+  1118→                      <p className="truncate font-medium">{c.name}</p>
+  1119→                      <p className="truncate text-xs text-muted-foreground">
+  1120→                        {[c.company, c.position].filter(Boolean).join(" · ") || "No company"}
+  1121→                      </p>
+  1122→                    </div>
+  1123→                  </div>
+  1124→                  <div onClick={(e) => e.stopPropagation()}>
+  1125→                    <LeadActionsMenu contact={c} onEdit={openEdit} onDelete={setDeleteTarget} />
+  1126→                  </div>
+  1127→                </div>
+  1128→                <div className="mt-3 flex flex-wrap items-center gap-2">
+  1129→                  <StatusBadge status={c.status} />
+  1130→                  <SourceBadge source={c.source} />
+  1131→                  {c.phone && (
+  1132→                    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+  1133→                      <Phone className="h-3 w-3" />
+  1134→                      {c.phone}
+  1135→                    </span>
+  1136→                  )}
+  1137→                  {c.email && (
+  1138→                    <span className="inline-flex max-w-full items-center gap-1 text-xs text-muted-foreground">
+  1139→                      <Mail className="h-3 w-3 shrink-0" />
+  1140→                      <span className="truncate">{c.email}</span>
+  1141→                    </span>
+  1142→                  )}
+  1143→                </div>
+  1144→                <div className="mt-3 flex items-center justify-between gap-2">
+  1145→                  <ScoreBar score={c.score} />
+  1146→                  <Stars value={c.rating} />
+  1147→                  <span className="text-xs text-muted-foreground">{timeAgo(c.updatedAt)}</span>
+  1148→                </div>
+  1149→              </div>
+  1150→            ))}
+  1151→          </div>
+  1152→        </>
+  1153→      )}
+  1154→
+  1155→      {/* Add / Edit dialog */}
+  1156→      <LeadFormDialog
+  1157→        open={formOpen}
+  1158→        onOpenChange={setFormOpen}
+  1159→        contact={editing}
+  1160→        team={teamMembers}
+  1161→        onSaved={handleSaved}
+  1162→      />
+  1163→
+  1164→      {/* Import dialog */}
+  1165→      <ImportDialog
+  1166→        open={importOpen}
+  1167→        onOpenChange={setImportOpen}
+  1168→        team={teamMembers}
+  1169→        onImported={handleSaved}
+  1170→      />
+  1171→
+  1172→      {/* Delete confirmation */}
+  1173→      <AlertDialog
+  1174→        open={deleteTarget !== null}
+  1175→        onOpenChange={(open) => {
+  1176→          if (!open) setDeleteTarget(null);
+  1177→        }}
+  1178→      >
+  1179→        <AlertDialogContent>
+  1180→          <AlertDialogHeader>
+  1181→            <AlertDialogTitle>Delete this lead?</AlertDialogTitle>
+  1182→            <AlertDialogDescription>
+  1183→              {deleteTarget?.name} and all linked deals, follow-ups and activity will be permanently
+  1184→              removed. This cannot be undone.
+  1185→            </AlertDialogDescription>
+  1186→          </AlertDialogHeader>
+  1187→          <AlertDialogFooter>
+  1188→            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+  1189→            <AlertDialogAction
+  1190→              className="bg-rose-600 text-white hover:bg-rose-700"
+  1191→              disabled={deleting}
+  1192→              onClick={(e) => {
+  1193→                e.preventDefault();
+  1194→                confirmDelete();
+  1195→              }}
+  1196→            >
+  1197→              {deleting ? "Deleting..." : "Delete"}
+  1198→            </AlertDialogAction>
+  1199→          </AlertDialogFooter>
+  1200→        </AlertDialogContent>
+  1201→      </AlertDialog>
+  1202→    </div>
+  1203→  );
+  1204→}
+  1205→
