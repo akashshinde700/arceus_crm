@@ -84,9 +84,12 @@ export interface Activity {
 export interface EmailLog {
   id: string;
   toEmail: string;
+  cc?: string | null;
+  bcc?: string | null;
   subject: string;
   body: string;
-  status: string;
+  status: string; // SENT | FAILED | SIMULATED
+  error?: string | null;
   contactId?: string | null;
   contact?: Contact | null;
   dealId?: string | null;
@@ -119,6 +122,8 @@ export interface Settings {
   evolutionApiKey: string;
   evolutionInstance: string;
   smtpHost: string;
+  smtpPort: number;
+  smtpSecure: boolean;
   smtpUser: string;
   smtpPass: string;
 }

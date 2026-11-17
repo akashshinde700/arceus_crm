@@ -16,6 +16,9 @@ export async function PUT(req: NextRequest) {
     for (const key of ["companyName", "currency", "emailSignature", "waDefaultTemplate", "evolutionApiUrl", "evolutionApiKey", "evolutionInstance", "smtpHost", "smtpUser", "smtpPass"]) {
       if (key in body) data[key] = body[key] ?? "";
     }
+    // SMTP port / TLS toggle need type coercion (they are not strings)
+    if ("smtpPort" in body) data.smtpPort = Math.max(1, Math.min(65535, Number(body.smtpPort) || 587));
+    if ("smtpSecure" in body) data.smtpSecure = Boolean(body.smtpSecure);
     const settings = await db.settings.upsert({
       where: { id: "default" },
       update: data,

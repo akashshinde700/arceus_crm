@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Loader2, Mail, MailOpen, Send, Sparkles } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Loader2, Mail, MailOpen, Send, Sparkles } from "lucide-react";
 
 import { EmptyState, MemberAvatar, PageHeader } from "@/components/crm/shared";
 import { Badge } from "@/components/ui/badge";
@@ -75,6 +75,8 @@ interface ComposeHandlers {
   onContactChange: (id: string) => void;
   toEmail: string;
   onToEmailChange: (v: string) => void;
+  cc: string;
+  onCcChange: (v: string) => void;
   subject: string;
   onSubjectChange: (v: string) => void;
   body: string;
@@ -106,6 +108,8 @@ function ComposeFields({
     onContactChange,
     toEmail,
     onToEmailChange,
+    cc,
+    onCcChange,
     subject,
     onSubjectChange,
     body,
@@ -156,6 +160,18 @@ function ComposeFields({
             </SelectContent>
           </Select>
         </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <Label htmlFor={`${idPrefix}-cc`}>CC</Label>
+        <Input
+          id={`${idPrefix}-cc`}
+          type="email"
+          placeholder="manager@company.com (optional, comma separated)"
+          value={cc}
+          onChange={(e) => onCcChange(e.target.value)}
+          autoComplete="off"
+        />
       </div>
 
       <div className="space-y-1.5">
@@ -271,6 +287,39 @@ function ComposeFields({
   );
 }
 
+function DeliveryBadge({ status, error }: { status: string; error?: string | null }) {
+  if (status === "FAILED") {
+    return (
+      <span
+        className="inline-flex cursor-help items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-600 dark:bg-rose-500/10 dark:text-rose-300"
+        title={error || "SMTP delivery failed"}
+      >
+        <AlertTriangle className="h-3 w-3" />
+        Failed
+      </span>
+    );
+  }
+  if (status === "SIMULATED") {
+    return (
+      <span
+        className="inline-flex cursor-help items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:bg-amber-500/10 dark:text-amber-300"
+        title="Logged in demo mode - configure SMTP in Settings for real delivery"
+      >
+        Demo
+      </span>
+    );
+  }
+  return (
+    <span
+      className="inline-flex cursor-help items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300"
+      title="Delivered via SMTP"
+    >
+      <CheckCircle2 className="h-3 w-3" />
+      Delivered
+    </span>
+  );
+}
+
 function EmailRow({
   log,
   expanded,
@@ -293,6 +342,8 @@ function EmailRow({
             {log.subject || "(no subject)"}
           </span>
           <span className="truncate text-xs text-muted-foreground">to {log.toEmail}</span>
+          {log.cc && <span className="truncate text-xs text-muted-foreground">cc {log.cc}</span>}
+          <DeliveryBadge status={log.status} error={log.error} />
         </div>
         <button
           type="button"
@@ -347,6 +398,7 @@ export function EmailCenterView() {
 
   const [contactId, setContactId] = useState("");
   const [toEmail, setToEmail] = useState("");
+  const [cc, setCc] = useState("");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [aiGoal, setAiGoal] = useState("");
@@ -433,6 +485,7 @@ export function EmailCenterView() {
   function clearComposedMessage() {
     setSubject("");
     setBody("");
+    setCc("");
     setAiGoal("");
     setAiNotes("");
     setExpandedId(null);
@@ -442,17 +495,23 @@ export function EmailCenterView() {
     if (!toEmail.trim() || !subject.trim() || !body.trim() || sending) return;
     setSending(true);
     try {
-      await apiFetch<EmailLog>("/api/emails", {
+      const res = await apiFetch<EmailLog & { delivered?: boolean; error?: string | null }>("/api/emails", {
         method: "POST",
         body: JSON.stringify({
           toEmail: toEmail.trim(),
+          cc: cc.trim() || undefined,
           subject: subject.trim(),
           body,
           contactId: contactId || undefined,
           sentById: currentUserId || undefined,
         }),
       });
-      toast({ title: "Email sent", description: `Email sent to ${toEmail.trim()}` });
+      toast({
+        title: res.delivered ? "Email delivered" : "Email logged (demo mode)",
+        description: res.delivered
+          ? `Delivered to ${toEmail.trim()} via SMTP.`
+          : "Saved in the outbox. Configure SMTP in Settings for real delivery.",
+      });
       clearComposedMessage();
       await emailsApi.refetch();
       bumpDataVersion();
@@ -473,6 +532,8 @@ export function EmailCenterView() {
     onContactChange: handleContactChange,
     toEmail,
     onToEmailChange: setToEmail,
+    cc,
+    onCcChange: setCc,
     subject,
     onSubjectChange: setSubject,
     body,

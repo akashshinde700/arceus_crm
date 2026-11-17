@@ -115,9 +115,12 @@ model Activity {
 model EmailLog {
   id        String      @id @default(cuid())
   toEmail   String
+  cc        String?
+  bcc       String?
   subject   String
   body      String
-  status    String      @default("SENT") // QUEUED | SENT | FAILED
+  status    String      @default("SENT") // SENT | FAILED | SIMULATED
+  error     String?     // SMTP error message when status = FAILED
   contactId String?
   contact   Contact?    @relation(fields: [contactId], references: [id], onDelete: SetNull)
   dealId    String?
@@ -156,6 +159,8 @@ model Settings {
   evolutionInstance  String  @default("")
   // SMTP for real email sending (optional)
   smtpHost           String  @default("")
+  smtpPort           Int     @default(587)
+  smtpSecure         Boolean @default(false)
   smtpUser           String  @default("")
   smtpPass           String  @default("")
 }

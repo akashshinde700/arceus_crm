@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import {
   BellRing,
   Building2,
+  CheckCircle2,
   Database,
   Download,
   Info,
@@ -11,6 +12,7 @@ import {
   Mail,
   MessageCircle,
   Save,
+  Send,
   Zap,
 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -27,6 +29,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { PageHeader } from "@/components/crm/shared";
 import { useToast } from "@/hooks/use-toast";
@@ -126,6 +129,8 @@ export function SettingsView() {
   const [currency, setCurrency] = useState<string>("INR");
   const [emailSignature, setEmailSignature] = useState("");
   const [smtpHost, setSmtpHost] = useState("");
+  const [smtpPort, setSmtpPort] = useState("587");
+  const [smtpSecure, setSmtpSecure] = useState(false);
   const [smtpUser, setSmtpUser] = useState("");
   const [smtpPass, setSmtpPass] = useState("");
   const [waUrl, setWaUrl] = useState("");
@@ -137,6 +142,8 @@ export function SettingsView() {
   const [savingGateway, setSavingGateway] = useState(false);
   const [testing, setTesting] = useState(false);
   const [waResult, setWaResult] = useState<WaTestResult | null>(null);
+  const [testingSmtp, setTestingSmtp] = useState(false);
+  const [smtpTestTo, setSmtpTestTo] = useState("");
   const [exporting, setExporting] = useState(false);
 
   // Hydrate local form state once settings arrive (and after each save refetch)
@@ -146,6 +153,8 @@ export function SettingsView() {
     setCurrency(settings.currency || "INR");
     setEmailSignature(settings.emailSignature || "");
     setSmtpHost(settings.smtpHost || "");
+    setSmtpPort(String(settings.smtpPort || 587));
+    setSmtpSecure(Boolean(settings.smtpSecure));
     setSmtpUser(settings.smtpUser || "");
     setSmtpPass(settings.smtpPass || "");
     setWaUrl(settings.evolutionApiUrl || "");
@@ -181,10 +190,31 @@ export function SettingsView() {
     await putSettings({
       emailSignature,
       smtpHost: smtpHost.trim(),
+      smtpPort: Math.max(1, Math.min(65535, Number(smtpPort) || 587)),
+      smtpSecure,
       smtpUser: smtpUser.trim(),
       smtpPass,
     });
     setSavingEmail(false);
+  };
+
+  const testSmtp = async () => {
+    setTestingSmtp(true);
+    try {
+      const res = await apiFetch<{ ok: boolean; response?: string; error?: string }>("/api/emails/test", {
+        method: "POST",
+        body: JSON.stringify({ to: smtpTestTo.trim() || undefined }),
+      });
+      if (res.ok) {
+        toast({ title: "Test email sent", description: res.response || "SMTP server accepted the message. Check the inbox." });
+      } else {
+        toast({ title: "SMTP test failed", description: res.error, variant: "destructive" });
+      }
+    } catch (e) {
+      toast({ title: "SMTP test failed", description: e instanceof Error ? e.message : "Connection failed.", variant: "destructive" });
+    } finally {
+      setTestingSmtp(false);
+    }
   };
 
   const saveGateway = async () => {
@@ -376,12 +406,44 @@ export function SettingsView() {
                     placeholder="App password"
                   />
                 </Field>
+                <Field label="Port" htmlFor="smtp-port" hint="587 = STARTTLS, 465 = SSL/TLS">
+                  <Input
+                    id="smtp-port"
+                    inputMode="numeric"
+                    value={smtpPort}
+                    onChange={(e) => setSmtpPort(e.target.value.replace(/[^0-9]/g, ""))}
+                    placeholder="587"
+                  />
+                </Field>
+                <div className="flex flex-col justify-between gap-2 sm:col-span-2">
+                  <div className="flex items-center justify-between rounded-lg border px-3 py-2.5">
+                    <div className="min-w-0">
+                      <Label htmlFor="smtp-secure" className="text-sm font-medium">SSL / TLS encryption</Label>
+                      <p className="text-xs text-muted-foreground">Turn off for STARTTLS on port 587</p>
+                    </div>
+                    <Switch id="smtp-secure" checked={smtpSecure} onCheckedChange={setSmtpSecure} />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      value={smtpTestTo}
+                      onChange={(e) => setSmtpTestTo(e.target.value)}
+                      placeholder="Test email to... (optional)"
+                      className="flex-1"
+                    />
+                    <Button variant="outline" onClick={testSmtp} disabled={testingSmtp || !smtpHost.trim() || !smtpUser.trim() || !smtpPass}>
+                      {testingSmtp ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                      Send test
+                    </Button>
+                  </div>
+                </div>
               </div>
-              <Alert className="border-amber-500/30 bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
-                <Info className="h-4 w-4" />
-                <AlertTitle>SMTP is optional</AlertTitle>
+              <Alert className={smtpHost && smtpUser && smtpPass ? "border-emerald-500/30 bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300" : "border-amber-500/30 bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300"}>
+                {smtpHost && smtpUser && smtpPass ? <CheckCircle2 className="h-4 w-4" /> : <Info className="h-4 w-4" />}
+                <AlertTitle>{smtpHost && smtpUser && smtpPass ? "Real delivery is ON" : "SMTP is optional"}</AlertTitle>
                 <AlertDescription>
-                  Emails are logged in the outbox. Configure SMTP in production to deliver real emails.
+                  {smtpHost && smtpUser && smtpPass
+                    ? "Emails will be delivered for real via SMTP. Failed sends are logged in the outbox with the error."
+                    : "Emails are logged in the outbox in demo mode. Fill host, user and password above to deliver real emails."}
                 </AlertDescription>
               </Alert>
             </div>
