@@ -62,7 +62,7 @@ export function PwaProvider() {
           size="sm"
           onClick={install}
           className="hidden h-9 gap-1.5 sm:inline-flex"
-          title="Install PulseCRM as an app"
+          title="Install Arceus CRM as an app"
         >
           <Download className="h-4 w-4" /> Install app
         </Button>

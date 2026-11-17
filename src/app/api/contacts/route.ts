@@ -22,6 +22,7 @@ export async function GET(req: NextRequest) {
       { company: { contains: search } },
       { city: { contains: search } },
       { tags: { contains: search } },
+      { machineInterest: { contains: search } },
     ];
   }
 
@@ -55,6 +56,7 @@ export async function POST(req: NextRequest) {
         website: body.website || null,
         rating: Number(body.rating) || 3,
         score: Number(body.score) || 50,
+        machineInterest: body.machineInterest?.trim() || null,
         notes: body.notes || null,
         assignedToId: body.assignedToId || null,
       },

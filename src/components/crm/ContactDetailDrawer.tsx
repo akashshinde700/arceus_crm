@@ -33,6 +33,7 @@ import {
   Circle,
   Building2,
   Briefcase,
+  Package,
 } from "lucide-react";
 
 const ACTIVITY_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -177,6 +178,11 @@ export function ContactDetailDrawer() {
                 )}
                 {contact.position && (
                   <p className="flex items-center gap-2 text-muted-foreground"><Briefcase className="h-3.5 w-3.5 shrink-0" /> {contact.position}</p>
+                )}
+                {contact.machineInterest && (
+                  <p className="flex items-center gap-2 font-medium text-amber-600 dark:text-amber-400">
+                    <Package className="h-3.5 w-3.5 shrink-0" /> <span className="min-w-0">{contact.machineInterest}</span>
+                  </p>
                 )}
                 <div className="flex items-center gap-3 pt-1">
                   <SourceBadge source={contact.source} />

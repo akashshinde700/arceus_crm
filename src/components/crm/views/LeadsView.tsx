@@ -8,6 +8,7 @@ import {
   MoreHorizontal,
   Mail,
   MessageCircle,
+  Package,
   Phone,
   Pencil,
   Trash2,
@@ -198,6 +199,7 @@ interface LeadFormState {
   score: number;
   owner: string;
   tags: string;
+  machineInterest: string;
   notes: string;
 }
 
@@ -215,6 +217,7 @@ const EMPTY_FORM: LeadFormState = {
   score: 50,
   owner: "",
   tags: "",
+  machineInterest: "",
   notes: "",
 };
 
@@ -255,6 +258,7 @@ function LeadFormDialog({
         score: contact.score ?? 50,
         owner: contact.assignedToId ?? "",
         tags: contact.tags ?? "",
+        machineInterest: contact.machineInterest ?? "",
         notes: contact.notes ?? "",
       });
     } else {
@@ -287,6 +291,7 @@ function LeadFormDialog({
       rating: Math.min(5, Math.max(1, Number(form.rating) || 3)),
       score: Math.min(100, Math.max(0, Number(form.score) || 0)),
       tags: form.tags.trim(),
+      machineInterest: form.machineInterest.trim() || null,
       notes: form.notes.trim() || null,
       assignedToId: form.owner || null,
       userId: currentUserId,
@@ -388,6 +393,15 @@ function LeadFormDialog({
               value={form.website}
               onChange={(e) => update("website", e.target.value)}
               placeholder="acme.in"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="lead-machine">Machine of interest</Label>
+            <Input
+              id="lead-machine"
+              value={form.machineInterest}
+              onChange={(e) => update("machineInterest", e.target.value)}
+              placeholder="e.g. Auger Filler for Masala powder packing"
             />
           </div>
           <div className="space-y-1.5">
@@ -1036,6 +1050,12 @@ export function LeadsView() {
                             <p className="truncate text-xs text-muted-foreground">
                               {[c.company, c.position].filter(Boolean).join(" · ") || "No company"}
                             </p>
+                            {c.machineInterest && (
+                              <p className="truncate text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                                <Package className="mr-0.5 inline h-3 w-3" />
+                                {c.machineInterest}
+                              </p>
+                            )}
                           </div>
                         </div>
                       </TableCell>
@@ -1128,6 +1148,12 @@ export function LeadsView() {
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <StatusBadge status={c.status} />
                   <SourceBadge source={c.source} />
+                  {c.machineInterest && (
+                    <span className="inline-flex max-w-full items-center gap-1 rounded bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
+                      <Package className="h-3 w-3 shrink-0" />
+                      <span className="truncate">{c.machineInterest}</span>
+                    </span>
+                  )}
                   {c.phone && (
                     <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                       <Phone className="h-3 w-3" />

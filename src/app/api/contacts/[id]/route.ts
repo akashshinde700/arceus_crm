@@ -7,7 +7,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     where: { id },
     include: {
       assignedTo: true,
-      deals: { include: { assignedTo: true }, orderBy: { updatedAt: "desc" } },
+      deals: { include: { assignedTo: true, machine: true }, orderBy: { updatedAt: "desc" } },
       followUps: { include: { assignedTo: true }, orderBy: { dueDate: "asc" } },
       activities: { include: { user: true }, orderBy: { createdAt: "desc" }, take: 50 },
       emailLogs: { orderBy: { createdAt: "desc" }, take: 20 },
@@ -26,7 +26,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (!prev) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
     const data: Record<string, unknown> = {};
-    for (const key of ["name", "email", "phone", "company", "position", "source", "status", "tags", "city", "address", "website", "notes", "assignedToId"]) {
+    for (const key of ["name", "email", "phone", "company", "position", "source", "status", "tags", "city", "address", "website", "notes", "machineInterest", "assignedToId"]) {
       if (key in body) data[key] = body[key] === "" ? null : body[key];
     }
     if ("rating" in body) data.rating = Number(body.rating);

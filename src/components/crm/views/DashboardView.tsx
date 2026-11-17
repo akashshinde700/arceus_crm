@@ -193,7 +193,7 @@ export function DashboardView() {
   }, [team.data, currentUserId]);
 
   const firstName = currentUser?.name?.split(" ")[0] ?? "";
-  const companyName = settings.data?.companyName?.trim() || "PulseCRM";
+  const companyName = settings.data?.companyName?.trim() || "Arceus India";
 
   const openDealCount = useMemo(() => {
     if (!stats.data) return 0;

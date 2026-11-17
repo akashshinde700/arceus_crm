@@ -207,8 +207,8 @@ export function CrmApp() {
         </div>
         {!collapsed && (
           <div className="min-w-0">
-            <p className="truncate text-sm font-bold tracking-tight">PulseCRM</p>
-            <p className="text-[10px] text-muted-foreground">Team Sales CRM</p>
+            <p className="truncate text-sm font-bold tracking-tight">Arceus CRM</p>
+            <p className="text-[10px] text-muted-foreground">Arceus India - Sales</p>
           </div>
         )}
       </div>
@@ -390,8 +390,8 @@ export function CrmApp() {
           <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-muted-foreground">
             <p className="flex items-center gap-1.5">
               <HeartPulse className="h-3.5 w-3.5 text-emerald-500" />
-              <span className="font-semibold text-foreground">PulseCRM</span>
-              <span className="hidden sm:inline">- Team sales CRM with pipeline, follow-ups, email & WhatsApp outreach</span>
+              <span className="font-semibold text-foreground">Arceus CRM</span>
+              <span className="hidden sm:inline">- Enquiry to installation pipeline, follow-ups, email & WhatsApp outreach</span>
             </p>
             <p>
               {pending.length} open follow-ups - {timeAgoSafe()} 

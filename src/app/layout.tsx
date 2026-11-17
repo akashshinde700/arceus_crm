@@ -14,10 +14,10 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "PulseCRM - Team Sales CRM",
+  title: "Arceus CRM - Sales & Enquiry Management",
   description:
-    "Team CRM with leads, deal pipeline, follow-ups, reminders, email & WhatsApp outreach. Installable PWA that works offline.",
-  applicationName: "PulseCRM",
+    "CRM for Arceus India - packaging machine enquiries, quotations, manufacturing pipeline, follow-ups, email & WhatsApp outreach. Installable PWA.",
+  applicationName: "Arceus CRM",
   keywords: ["CRM", "sales", "pipeline", "leads", "WhatsApp", "email", "PWA", "team"],
   manifest: "/manifest.json",
   icons: {
@@ -30,7 +30,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "PulseCRM",
+    title: "Arceus CRM",
   },
   formatDetection: {
     telephone: false,

@@ -13,7 +13,7 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import { MoreVertical, Pencil, Plus, RefreshCw, Trash2, Trophy, XCircle } from "lucide-react";
+import { MoreVertical, Package, Pencil, Plus, RefreshCw, Trash2, Trophy, XCircle } from "lucide-react";
 
 import {
   AlertDialog,
@@ -52,7 +52,7 @@ import { MemberAvatar, PageHeader, STAGE_META } from "@/components/crm/shared";
 import { useToast } from "@/hooks/use-toast";
 import { apiFetch, formatDate, formatMoney, useApi } from "@/lib/crm-client";
 import { useCrmStore } from "@/lib/store";
-import { DEAL_STAGES, type Contact, type Deal, type TeamMember } from "@/lib/types";
+import { DEAL_STAGES, type Contact, type Deal, type Machine, type TeamMember } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const NONE = "NONE";
@@ -63,6 +63,9 @@ interface DealFormState {
   stage: string;
   probability: string;
   contactId: string;
+  machineId: string;
+  quantity: string;
+  quoteNumber: string;
   assignedToId: string;
   expectedCloseDate: string;
   notes: string;
@@ -71,9 +74,12 @@ interface DealFormState {
 const EMPTY_FORM: DealFormState = {
   title: "",
   value: "",
-  stage: "NEW",
-  probability: "20",
+  stage: "NEW_ENQUIRY",
+  probability: "15",
   contactId: NONE,
+  machineId: NONE,
+  quantity: "1",
+  quoteNumber: "",
   assignedToId: NONE,
   expectedCloseDate: "",
   notes: "",
@@ -132,6 +138,18 @@ function DealCardBody({ deal, onOpenContact }: { deal: Deal; onOpenContact?: (co
         )
       ) : (
         <span className="text-xs italic text-muted-foreground">No contact linked</span>
+      )}
+      {(deal.machine || (deal.quantity ?? 1) > 1 || deal.quoteNumber) && (
+        <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted-foreground">
+          {deal.machine && (
+            <span className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5">
+              <Package className="h-3 w-3" />
+              <span className="max-w-[180px] truncate">{deal.machine.name}</span>
+            </span>
+          )}
+          {(deal.quantity ?? 1) > 1 && <span>Qty {deal.quantity}</span>}
+          {deal.quoteNumber && <span className="font-mono">#{deal.quoteNumber}</span>}
+        </p>
       )}
       <div className="flex items-center gap-2 pt-1">
         <MemberAvatar name={deal.assignedTo?.name} color={deal.assignedTo?.color} size="xs" />
@@ -307,12 +325,14 @@ export function PipelineView() {
 
   const teamApi = useApi<TeamMember[]>("/api/team", [dataVersion]);
   const contactsApi = useApi<Contact[]>("/api/contacts", [dataVersion]);
+  const machinesApi = useApi<Machine[]>("/api/machines", [dataVersion]);
   const dealsUrl = owner === "ALL" ? "/api/deals" : `/api/deals?assignedTo=${encodeURIComponent(owner)}`;
   const dealsApi = useApi<Deal[]>(dealsUrl, [dataVersion]);
   const { data: dealsData, loading: dealsLoading, error: dealsError, refetch: refetchDeals, setData: setDeals } = dealsApi;
   const deals = dealsData ?? [];
   const team = teamApi.data ?? [];
   const contacts = contactsApi.data ?? [];
+  const machines = machinesApi.data ?? [];
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
@@ -415,6 +435,9 @@ export function PipelineView() {
       stage: deal.stage,
       probability: String(deal.probability),
       contactId: deal.contactId ?? NONE,
+      machineId: deal.machineId ?? NONE,
+      quantity: String(deal.quantity ?? 1),
+      quoteNumber: deal.quoteNumber ?? "",
       assignedToId: deal.assignedToId ?? NONE,
       expectedCloseDate: deal.expectedCloseDate ? toDateInput(deal.expectedCloseDate) : "",
       notes: deal.notes ?? "",
@@ -434,6 +457,9 @@ export function PipelineView() {
       stage: form.stage,
       probability: Math.max(0, Math.min(100, Number(form.probability) || 0)),
       contactId: form.contactId === NONE ? null : form.contactId,
+      machineId: form.machineId === NONE ? null : form.machineId,
+      quantity: Math.max(1, Number(form.quantity) || 1),
+      quoteNumber: form.quoteNumber.trim() || null,
       assignedToId: form.assignedToId === NONE ? null : form.assignedToId,
       expectedCloseDate: form.expectedCloseDate || null,
       notes: form.notes || null,
@@ -673,6 +699,55 @@ export function PipelineView() {
                     ))}
                   </SelectContent>
                 </Select>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid gap-2 sm:col-span-2">
+                <Label htmlFor="deal-machine">Machine</Label>
+                <Select value={form.machineId} onValueChange={(v) => setForm((f) => ({ ...f, machineId: v }))}>
+                  <SelectTrigger id="deal-machine" className="w-full">
+                    <SelectValue placeholder="No machine linked" />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-72 scrollbar-slim">
+                    <SelectItem value={NONE}>No machine linked</SelectItem>
+                    {machines.map((m) => (
+                      <SelectItem key={m.id} value={m.id}>
+                        {m.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {form.machineId !== NONE && (() => {
+                  const sel = machines.find((m) => m.id === form.machineId);
+                  return sel?.basePrice ? (
+                    <p className="text-xs text-muted-foreground">
+                      Indicative price: {formatMoney(sel.basePrice)} x {Math.max(1, Number(form.quantity) || 1)} ={" "}
+                      <button type="button" className="font-medium text-primary underline underline-offset-2" onClick={() => setForm((f) => ({ ...f, value: String(sel.basePrice! * (Math.max(1, Number(f.quantity) || 1))) }))}>
+                        use as value
+                      </button>
+                    </p>
+                  ) : null;
+                })()}
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="deal-qty">Quantity</Label>
+                <Input
+                  id="deal-qty"
+                  type="number"
+                  min={1}
+                  value={form.quantity}
+                  onChange={(e) => setForm((f) => ({ ...f, quantity: e.target.value }))}
+                  placeholder="1"
+                />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="deal-quote">Quote no.</Label>
+                <Input
+                  id="deal-quote"
+                  value={form.quoteNumber}
+                  onChange={(e) => setForm((f) => ({ ...f, quoteNumber: e.target.value }))}
+                  placeholder="AI-Q-0012"
+                />
               </div>
             </div>
             <div className="grid gap-2">

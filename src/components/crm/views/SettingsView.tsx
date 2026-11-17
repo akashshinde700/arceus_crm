@@ -254,7 +254,7 @@ export function SettingsView() {
       if (granted) {
         toast({
           title: "Browser notifications enabled",
-          description: "Follow-up reminders will pop up even when PulseCRM is in a background tab.",
+          description: "Follow-up reminders will pop up even when Arceus CRM is in a background tab.",
         });
       } else {
         toast({
@@ -341,7 +341,7 @@ export function SettingsView() {
                   id="company-name"
                   value={companyName}
                   onChange={(e) => setCompanyName(e.target.value)}
-                  placeholder="PulseCRM Pvt Ltd"
+                  placeholder="Arceus India"
                 />
               </Field>
               <Field label="Currency" htmlFor="currency" hint="Used for deal values across dashboards and pipelines.">
@@ -370,13 +370,13 @@ export function SettingsView() {
           {/* Email sending */}
           <SettingsCard icon={Mail} title="Email sending" description="Signature and optional SMTP delivery">
             <div className="grid gap-4">
-              <Field label="Email signature" htmlFor="email-signature" hint="Appended to every email sent from PulseCRM.">
+              <Field label="Email signature" htmlFor="email-signature" hint="Appended to every email sent from Arceus CRM.">
                 <Textarea
                   id="email-signature"
                   rows={4}
                   value={emailSignature}
                   onChange={(e) => setEmailSignature(e.target.value)}
-                  placeholder={"Best regards,\nPriya Sharma\nPulseCRM | +91 98765 43210"}
+                  placeholder={"Best regards,\nSales Team\nArceus India | +91 20 1234 5678"}
                   className="scrollbar-slim"
                 />
               </Field>
@@ -516,7 +516,7 @@ export function SettingsView() {
           <SettingsCard icon={BellRing} title="Reminders & PWA" description="Stay on top of follow-ups, even offline">
             <div className="grid gap-4">
               <p className="text-sm leading-relaxed text-muted-foreground">
-                Browser reminders notify you about follow-ups that are due today or overdue, even when PulseCRM is
+                Browser reminders notify you about follow-ups that are due today or overdue, even when Arceus CRM is
                 running in a background tab.
               </p>
               <div>
@@ -525,7 +525,7 @@ export function SettingsView() {
                 </Button>
               </div>
               <p className="text-xs leading-relaxed text-muted-foreground">
-                Install PulseCRM from your browser menu (Install app) to use it like a native app, offline included.
+                Install Arceus CRM from your browser menu (Install app) to use it like a native app, offline included.
               </p>
             </div>
           </SettingsCard>

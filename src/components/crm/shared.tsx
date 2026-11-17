@@ -15,6 +15,9 @@ import {
   Star,
   Import,
   Inbox,
+  Factory,
+  Store,
+  Tent,
 } from "lucide-react";
 
 /* ---------------- Avatars ---------------- */
@@ -76,10 +79,13 @@ export function StatusBadge({ status, className }: { status: string; className?:
 }
 
 export const STAGE_META: Record<string, { label: string; dot: string; soft: string }> = {
-  NEW: { label: "New", dot: "bg-violet-500", soft: "bg-violet-50 dark:bg-violet-500/10" },
-  QUALIFIED: { label: "Qualified", dot: "bg-teal-500", soft: "bg-teal-50 dark:bg-teal-500/10" },
-  PROPOSAL: { label: "Proposal", dot: "bg-amber-500", soft: "bg-amber-50 dark:bg-amber-500/10" },
+  NEW_ENQUIRY: { label: "New Enquiry", dot: "bg-violet-500", soft: "bg-violet-50 dark:bg-violet-500/10" },
+  REQUIREMENT: { label: "Requirement", dot: "bg-cyan-500", soft: "bg-cyan-50 dark:bg-cyan-500/10" },
+  QUOTATION: { label: "Quotation", dot: "bg-amber-500", soft: "bg-amber-50 dark:bg-amber-500/10" },
   NEGOTIATION: { label: "Negotiation", dot: "bg-orange-500", soft: "bg-orange-50 dark:bg-orange-500/10" },
+  PO_ADVANCE: { label: "PO + Advance", dot: "bg-fuchsia-500", soft: "bg-fuchsia-50 dark:bg-fuchsia-500/10" },
+  MANUFACTURING: { label: "Manufacturing", dot: "bg-lime-600", soft: "bg-lime-50 dark:bg-lime-500/10" },
+  DISPATCH_INSTALL: { label: "Dispatch & Install", dot: "bg-purple-500", soft: "bg-purple-50 dark:bg-purple-500/10" },
   WON: { label: "Won", dot: "bg-emerald-500", soft: "bg-emerald-50 dark:bg-emerald-500/10" },
   LOST: { label: "Lost", dot: "bg-rose-500", soft: "bg-rose-50 dark:bg-rose-500/10" },
 };
@@ -87,6 +93,8 @@ export const STAGE_META: Record<string, { label: string; dot: string; soft: stri
 const SOURCE_META: Record<string, { label: string; icon: React.ComponentType<{ className?: string }> }> = {
   MANUAL: { label: "Manual", icon: Users },
   GOOGLE_MAPS: { label: "Google Maps", icon: MapPin },
+  INDIA_MART: { label: "IndiaMART", icon: Store },
+  TRADE_FAIR: { label: "Trade Fair", icon: Tent },
   REFERRAL: { label: "Referral", icon: Users },
   WEBSITE: { label: "Website", icon: Globe },
   WHATSAPP: { label: "WhatsApp", icon: MessageCircle },
@@ -110,6 +118,7 @@ export const FOLLOWUP_TYPE_META: Record<string, { label: string; icon: React.Com
   EMAIL: { label: "Email", icon: Mail, cls: "text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10" },
   WHATSAPP: { label: "WhatsApp", icon: MessageCircle, cls: "text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10" },
   MEETING: { label: "Meeting", icon: CalendarDays, cls: "text-violet-600 dark:text-violet-400 bg-violet-50 dark:bg-violet-500/10" },
+  SITE_VISIT: { label: "Site Visit", icon: Factory, cls: "text-orange-600 dark:text-orange-400 bg-orange-50 dark:bg-orange-500/10" },
   TASK: { label: "Task", icon: ListTodo, cls: "text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-500/10" },
 };
 

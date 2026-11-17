@@ -1,7 +1,7 @@
 import nodemailer from "nodemailer";
 
 /**
- * Real SMTP email sending for PulseCRM.
+ * Real SMTP email sending for Arceus CRM.
  * Capability parity with xhit/go-simple-mail: STARTTLS / implicit TLS (SSL),
  * SMTP auth (LOGIN/PLAIN), CC/BCC, HTML + plain-text alternative body,
  * priority headers, connection/greeting timeouts.
@@ -70,7 +70,7 @@ export function textToHtml(text: string): string {
 export async function sendViaSmtp(s: SmtpSettings, opts: SendMailOptions): Promise<SendMailResult> {
   try {
     const transport = createTransport(s);
-    const fromName = (opts.fromName || s.companyName || "PulseCRM").replace(/["<>]/g, "").trim();
+    const fromName = (opts.fromName || s.companyName || "Arceus CRM").replace(/["<>]/g, "").trim();
     const info = await transport.sendMail({
       from: `"${fromName}" <${s.smtpUser.trim()}>`,
       to: opts.to.trim(),

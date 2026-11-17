@@ -14,6 +14,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if ("stage" in body) data.stage = body.stage;
     if ("probability" in body) data.probability = Math.max(0, Math.min(100, Number(body.probability)));
     if ("contactId" in body) data.contactId = body.contactId || null;
+    if ("machineId" in body) data.machineId = body.machineId || null;
+    if ("quantity" in body) data.quantity = Math.max(1, Number(body.quantity) || 1);
+    if ("quoteNumber" in body) data.quoteNumber = body.quoteNumber?.trim() || null;
     if ("assignedToId" in body) data.assignedToId = body.assignedToId || null;
     if ("notes" in body) data.notes = body.notes || null;
     if ("expectedCloseDate" in body) data.expectedCloseDate = body.expectedCloseDate ? new Date(body.expectedCloseDate) : null;
@@ -26,7 +29,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
     if ("stage" in body && !closedStages.includes(body.stage)) data.closedAt = null;
 
-    const deal = await db.deal.update({ where: { id }, data, include: { contact: true, assignedTo: true } });
+    const deal = await db.deal.update({ where: { id }, data, include: { contact: true, assignedTo: true, machine: true } });
 
     if (body.stage && body.stage !== prev.stage) {
       await db.activity.create({

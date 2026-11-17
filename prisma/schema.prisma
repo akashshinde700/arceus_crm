@@ -34,7 +34,7 @@ model Contact {
   phone        String?
   company      String?
   position     String?
-  source       String        @default("MANUAL") // MANUAL | GOOGLE_MAPS | REFERRAL | WEBSITE | WHATSAPP | CAMPAIGN | IMPORT
+  source       String        @default("MANUAL") // MANUAL | GOOGLE_MAPS | INDIA_MART | TRADE_FAIR | REFERRAL | WEBSITE | WHATSAPP | CAMPAIGN | IMPORT
   status       String        @default("NEW") // NEW | CONTACTED | QUALIFIED | CUSTOMER | LOST
   tags         String        @default("") // comma separated
   city         String?
@@ -42,6 +42,7 @@ model Contact {
   website      String?
   rating       Int           @default(3) // lead quality 1-5
   score        Int           @default(50) // lead score 0-100
+  machineInterest String?    // which machine/product the enquiry is about (e.g. "Auger Filler for Masala")
   notes        String?
   assignedToId String?
   assignedTo   TeamMember?   @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
@@ -60,10 +61,14 @@ model Deal {
   title             String
   value             Float      @default(0)
   currency          String     @default("INR")
-  stage             String     @default("NEW") // NEW | QUALIFIED | PROPOSAL | NEGOTIATION | WON | LOST
+  stage             String     @default("NEW_ENQUIRY") // NEW_ENQUIRY | REQUIREMENT | QUOTATION | NEGOTIATION | PO_ADVANCE | MANUFACTURING | DISPATCH_INSTALL | WON | LOST
   probability       Int        @default(20) // 0-100
   contactId         String?
   contact           Contact?   @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  machineId         String?
+  machine           Machine?   @relation(fields: [machineId], references: [id], onDelete: SetNull)
+  quantity          Int        @default(1)
+  quoteNumber       String?
   assignedToId      String?
   assignedTo        TeamMember? @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
   expectedCloseDate DateTime?
@@ -144,6 +149,18 @@ model WhatsAppLog {
   sentById  String?
   sentBy    TeamMember? @relation("WhatsappSentBy", fields: [sentById], references: [id], onDelete: SetNull)
   createdAt DateTime    @default(now())
+}
+
+// Machinery catalog (Arceus India product lineup)
+model Machine {
+  id          String   @id @default(cuid())
+  name        String
+  category    String   @default("PACKING") // PACKING | FILLING | HANDLING | PROCESS | ACCESSORY
+  description String?
+  basePrice   Float?   // indicative starting price (INR)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  deals       Deal[]
 }
 
 // Single-row app settings

@@ -1,4 +1,4 @@
-// Shared type definitions for PulseCRM
+// Shared type definitions for Arceus CRM
 export interface TeamMember {
   id: string;
   name: string;
@@ -17,7 +17,7 @@ export interface Contact {
   phone?: string | null;
   company?: string | null;
   position?: string | null;
-  source: string; // MANUAL | GOOGLE_MAPS | REFERRAL | WEBSITE | WHATSAPP | CAMPAIGN | IMPORT
+  source: string; // MANUAL | GOOGLE_MAPS | INDIA_MART | TRADE_FAIR | REFERRAL | WEBSITE | WHATSAPP | CAMPAIGN | IMPORT
   status: string; // NEW | CONTACTED | QUALIFIED | CUSTOMER | LOST
   tags: string;
   city?: string | null;
@@ -25,6 +25,7 @@ export interface Contact {
   website?: string | null;
   rating: number;
   score: number;
+  machineInterest?: string | null; // machine/product the enquiry is about
   notes?: string | null;
   assignedToId?: string | null;
   assignedTo?: TeamMember | null;
@@ -37,10 +38,14 @@ export interface Deal {
   title: string;
   value: number;
   currency: string;
-  stage: string; // NEW | QUALIFIED | PROPOSAL | NEGOTIATION | WON | LOST
+  stage: string; // NEW_ENQUIRY | REQUIREMENT | QUOTATION | NEGOTIATION | PO_ADVANCE | MANUFACTURING | DISPATCH_INSTALL | WON | LOST
   probability: number;
   contactId?: string | null;
   contact?: Contact | null;
+  machineId?: string | null;
+  machine?: Machine | null;
+  quantity: number;
+  quoteNumber?: string | null;
   assignedToId?: string | null;
   assignedTo?: TeamMember | null;
   expectedCloseDate?: string | null;
@@ -50,11 +55,21 @@ export interface Deal {
   updatedAt: string;
 }
 
+export interface Machine {
+  id: string;
+  name: string;
+  category: string; // PACKING | FILLING | HANDLING | PROCESS | ACCESSORY
+  description?: string | null;
+  basePrice?: number | null;
+  active: boolean;
+  createdAt: string;
+}
+
 export interface FollowUp {
   id: string;
   title: string;
   description?: string | null;
-  type: string; // CALL | EMAIL | WHATSAPP | MEETING | TASK
+  type: string; // CALL | EMAIL | WHATSAPP | MEETING | SITE_VISIT | TASK
   dueDate: string;
   status: string; // PENDING | COMPLETED | CANCELLED
   priority: string; // LOW | MEDIUM | HIGH
@@ -147,10 +162,11 @@ export interface DashboardStats {
 }
 
 // Pipeline stage meta
-export const DEAL_STAGES = ["NEW", "QUALIFIED", "PROPOSAL", "NEGOTIATION", "WON", "LOST"] as const;
+export const DEAL_STAGES = ["NEW_ENQUIRY", "REQUIREMENT", "QUOTATION", "NEGOTIATION", "PO_ADVANCE", "MANUFACTURING", "DISPATCH_INSTALL", "WON", "LOST"] as const;
+export const MACHINE_CATEGORIES = ["PACKING", "FILLING", "HANDLING", "PROCESS", "ACCESSORY"] as const;
 export const CONTACT_STATUSES = ["NEW", "CONTACTED", "QUALIFIED", "CUSTOMER", "LOST"] as const;
-export const LEAD_SOURCES = ["MANUAL", "GOOGLE_MAPS", "REFERRAL", "WEBSITE", "WHATSAPP", "CAMPAIGN", "IMPORT"] as const;
-export const FOLLOWUP_TYPES = ["CALL", "EMAIL", "WHATSAPP", "MEETING", "TASK"] as const;
+export const LEAD_SOURCES = ["MANUAL", "GOOGLE_MAPS", "INDIA_MART", "TRADE_FAIR", "REFERRAL", "WEBSITE", "WHATSAPP", "CAMPAIGN", "IMPORT"] as const;
+export const FOLLOWUP_TYPES = ["CALL", "EMAIL", "WHATSAPP", "MEETING", "SITE_VISIT", "TASK"] as const;
 export const PRIORITIES = ["LOW", "MEDIUM", "HIGH"] as const;
 export const TEAM_ROLES = ["ADMIN", "MANAGER", "REP"] as const;
 
