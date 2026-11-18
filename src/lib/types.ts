@@ -319,6 +319,47 @@ export interface GeneratedLead {
   reason: string;
 }
 
+// Lead scraped by the Team Lead Scraper (business type + area/pincode based)
+export interface ScrapedLead {
+  name: string;
+  company?: string;
+  contactPerson?: string;
+  email?: string;
+  phone?: string;
+  whatsapp?: string;
+  address?: string;
+  area?: string;
+  city?: string;
+  pincode?: string;
+  businessType?: string;
+  website?: string;
+  sourceUrl?: string;
+  score: number;
+  reason: string;
+}
+
+export interface ScrapeJob {
+  id: string;
+  businessTypes: string;
+  city?: string | null;
+  area?: string | null;
+  pincode?: string | null;
+  filters?: string | null;
+  status: string; // RUNNING | DONE | FAILED
+  totalFound: number;
+  importedCount: number;
+  provider?: string | null;
+  usedSearch: boolean;
+  queries?: string | null; // JSON string[]
+  results?: string | null; // JSON ScrapedLead[] snapshot
+  note?: string | null;
+  error?: string | null;
+  scrapedById?: string | null;
+  scrapedBy?: TeamMember | null;
+  createdAt: string;
+  completedAt?: string | null;
+}
+
 export interface DashboardStats {
   contacts: { total: number; byStatus: Record<string, number> };
   deals: {
@@ -341,7 +382,7 @@ export interface DashboardStats {
 export const DEAL_STAGES = ["NEW_ENQUIRY", "REQUIREMENT", "QUOTATION", "NEGOTIATION", "PO_ADVANCE", "MANUFACTURING", "DISPATCH_INSTALL", "WON", "LOST"] as const;
 export const MACHINE_CATEGORIES = ["PACKING", "FILLING", "HANDLING", "PROCESS", "ACCESSORY"] as const;
 export const CONTACT_STATUSES = ["NEW", "CONTACTED", "QUALIFIED", "CUSTOMER", "LOST"] as const;
-export const LEAD_SOURCES = ["MANUAL", "GOOGLE_MAPS", "INDIA_MART", "TRADE_FAIR", "REFERRAL", "WEBSITE", "WHATSAPP", "CAMPAIGN", "IMPORT"] as const;
+export const LEAD_SOURCES = ["MANUAL", "GOOGLE_MAPS", "INDIA_MART", "TRADE_FAIR", "REFERRAL", "WEBSITE", "WHATSAPP", "CAMPAIGN", "IMPORT", "SCRAPER"] as const;
 export const FOLLOWUP_TYPES = ["CALL", "EMAIL", "WHATSAPP", "MEETING", "SITE_VISIT", "TASK"] as const;
 export const PRIORITIES = ["LOW", "MEDIUM", "HIGH"] as const;
 export const TEAM_ROLES = ["ADMIN", "MANAGER", "REP"] as const;

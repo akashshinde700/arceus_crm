@@ -75,6 +75,9 @@ interface MemberStats {
   openValue: number;
   pendingFollowUps: number;
   overdueFollowUps: number;
+  scrapes: number;
+  scrapedLeads: number;
+  importedFromScrapes: number;
 }
 
 type TeamMemberWithStats = TeamMember & { stats: MemberStats };
@@ -698,6 +701,15 @@ export function TeamView() {
                   label="Overdue"
                   value={String(m.stats.overdueFollowUps)}
                   tone={m.stats.overdueFollowUps > 0 ? "text-rose-600 dark:text-rose-400" : undefined}
+                />
+                <MiniStat
+                  label="Lead scrapes"
+                  value={String(m.stats.scrapes)}
+                  tone={m.stats.scrapes > 0 ? "text-teal-600 dark:text-teal-400" : undefined}
+                />
+                <MiniStat
+                  label="Scraped + imported"
+                  value={`${m.stats.importedFromScrapes}/${m.stats.scrapedLeads}`}
                 />
               </div>
 

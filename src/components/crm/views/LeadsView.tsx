@@ -21,7 +21,7 @@ import {
   RefreshCw,
   Loader2,
   Share2,
-  Sparkles,
+  Radar,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -86,7 +86,7 @@ import {
 } from "@/components/crm/shared";
 import { CONTACT_STATUSES, LEAD_SOURCES, type Contact, type Settings, type TeamMember } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { AILeadsDialog } from "./AILeadsDialog";
+import { LeadScraperDialog } from "./LeadScraperDialog";
 import { ImportDialog } from "./ImportDialog";
 
 /* ---------- shared bits ---------- */
@@ -1223,9 +1223,9 @@ export function LeadsView() {
             <Button
               onClick={() => setAilOpen(true)}
               className="bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-700"
-              aria-label="Generate leads with AI"
+              aria-label="Scrape leads by business type, area or pin code"
             >
-              <Sparkles className="h-4 w-4" /> AI Leads
+              <Radar className="h-4 w-4" /> Scrape Leads
             </Button>
             <Button variant="outline" onClick={() => setSplitOpen(true)} aria-label="Split leads among team">
               <Share2 className="h-4 w-4" /> Split leads
@@ -1651,8 +1651,8 @@ export function LeadsView() {
       {/* Import dialog */}
       <ImportDialog open={importOpen} onOpenChange={setImportOpen} onImported={handleImported} />
 
-      {/* AI Lead Finder dialog */}
-      <AILeadsDialog open={ailOpen} onOpenChange={setAilOpen} onImported={handleAiImported} />
+      {/* Team Lead Scraper dialog (business type + area/pincode scraping) */}
+      <LeadScraperDialog open={ailOpen} onOpenChange={setAilOpen} onImported={handleAiImported} />
 
       {/* Split leads dialog */}
       <SplitLeadsDialog

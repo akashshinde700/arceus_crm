@@ -7,6 +7,7 @@ export async function GET() {
       contacts: { select: { id: true } },
       deals: { select: { id: true, stage: true, value: true } },
       followUps: { select: { id: true, status: true, dueDate: true } },
+      scrapeJobs: { select: { id: true, totalFound: true, importedCount: true } },
     },
     orderBy: { createdAt: "asc" },
   });
@@ -27,6 +28,9 @@ export async function GET() {
       openValue: m.deals.filter((d) => !["WON", "LOST"].includes(d.stage)).reduce((s, d) => s + d.value, 0),
       pendingFollowUps: m.followUps.filter((f) => f.status === "PENDING").length,
       overdueFollowUps: m.followUps.filter((f) => f.status === "PENDING" && new Date(f.dueDate) < new Date()).length,
+      scrapes: m.scrapeJobs.length,
+      scrapedLeads: m.scrapeJobs.reduce((s, j) => s + j.totalFound, 0),
+      importedFromScrapes: m.scrapeJobs.reduce((s, j) => s + j.importedCount, 0),
     },
   }));
   return NextResponse.json(withStats);

@@ -25,6 +25,7 @@ model TeamMember {
   emailLogs     EmailLog[]    @relation("EmailSentBy")
   whatsappLogs  WhatsAppLog[] @relation("WhatsappSentBy")
   conversations Conversation[] @relation("ConversationAssignee")
+  scrapeJobs    ScrapeJob[]   @relation("ScrapeJobs")
 }
 
 // Leads / Contacts
@@ -309,6 +310,33 @@ model AutoReplyRule {
   createdAt DateTime @default(now())
 }
 
+// Team lead scraping jobs - any team member can run their own scrapes
+// (business-type wise + area/pincode wise) and results are attributed to them.
+model ScrapeJob {
+  id            String      @id @default(cuid())
+  businessTypes String      @default("") // comma separated target business types
+  city          String?
+  area          String?
+  pincode       String?
+  filters       String? // JSON {hasPhone, hasEmail, minScore, count, hint}
+  status        String      @default("RUNNING") // RUNNING | DONE | FAILED
+  totalFound    Int         @default(0)
+  importedCount Int         @default(0)
+  provider      String? // AI provider used
+  usedSearch    Boolean     @default(false) // live web search was used
+  queries       String? // JSON string[] of the search queries that ran
+  results       String? // JSON snapshot of scraped leads (importable again later)
+  note          String?
+  error         String?
+  scrapedById   String?
+  scrapedBy     TeamMember? @relation("ScrapeJobs", fields: [scrapedById], references: [id], onDelete: SetNull)
+  createdAt     DateTime    @default(now())
+  completedAt   DateTime?
+
+  @@index([scrapedById, createdAt])
+}
+
+// Machinery catalog (Arceus India product lineup)
 model Machine {
   id          String   @id @default(cuid())
   name        String

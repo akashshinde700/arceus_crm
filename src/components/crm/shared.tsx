@@ -18,6 +18,7 @@ import {
   Factory,
   Store,
   Tent,
+  Radar,
 } from "lucide-react";
 
 /* ---------------- Avatars ---------------- */
@@ -100,6 +101,7 @@ const SOURCE_META: Record<string, { label: string; icon: React.ComponentType<{ c
   WHATSAPP: { label: "WhatsApp", icon: MessageCircle },
   CAMPAIGN: { label: "Campaign", icon: Mail },
   IMPORT: { label: "Imported", icon: Import },
+  SCRAPER: { label: "Web Scraper", icon: Radar },
 };
 
 export function SourceBadge({ source, className }: { source: string; className?: string }) {

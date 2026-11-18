@@ -1,0 +1,860 @@
+     1→"use client";
+     2→
+     3→import { useEffect, useState } from "react";
+     4→import {
+     5→  AlarmClock,
+     6→  CheckCircle2,
+     7→  Contact,
+     8→  Loader2,
+     9→  Mail,
+    10→  MessageCircle,
+    11→  MoreVertical,
+    12→  Pencil,
+    13→  Share2,
+    14→  Trash2,
+    15→  UserCheck,
+    16→  UserPlus,
+    17→  Users,
+    18→  Wallet,
+    19→} from "lucide-react";
+    20→import {
+    21→  AlertDialog,
+    22→  AlertDialogAction,
+    23→  AlertDialogCancel,
+    24→  AlertDialogContent,
+    25→  AlertDialogDescription,
+    26→  AlertDialogFooter,
+    27→  AlertDialogHeader,
+    28→  AlertDialogTitle,
+    29→} from "@/components/ui/alert-dialog";
+    30→import { Badge } from "@/components/ui/badge";
+    31→import { Button } from "@/components/ui/button";
+    32→import { Card } from "@/components/ui/card";
+    33→import { Checkbox } from "@/components/ui/checkbox";
+    34→import {
+    35→  Dialog,
+    36→  DialogContent,
+    37→  DialogDescription,
+    38→  DialogFooter,
+    39→  DialogHeader,
+    40→  DialogTitle,
+    41→} from "@/components/ui/dialog";
+    42→import {
+    43→  DropdownMenu,
+    44→  DropdownMenuContent,
+    45→  DropdownMenuItem,
+    46→  DropdownMenuSeparator,
+    47→  DropdownMenuTrigger,
+    48→} from "@/components/ui/dropdown-menu";
+    49→import { Input } from "@/components/ui/input";
+    50→import { Label } from "@/components/ui/label";
+    51→import { Progress } from "@/components/ui/progress";
+    52→import {
+    53→  Select,
+    54→  SelectContent,
+    55→  SelectItem,
+    56→  SelectTrigger,
+    57→  SelectValue,
+    58→} from "@/components/ui/select";
+    59→import { Skeleton } from "@/components/ui/skeleton";
+    60→import { Switch } from "@/components/ui/switch";
+    61→import { EmptyState, MemberAvatar, PageHeader } from "@/components/crm/shared";
+    62→import { useToast } from "@/hooks/use-toast";
+    63→import { apiFetch, formatMoney, useApi } from "@/lib/crm-client";
+    64→import { useCrmStore } from "@/lib/store";
+    65→import { TEAM_ROLES, type TeamMember } from "@/lib/types";
+    66→import { cn } from "@/lib/utils";
+    67→
+    68→/* ---------------- Types ---------------- */
+    69→
+    70→interface MemberStats {
+    71→  leads: number;
+    72→  deals: number;
+    73→  openDeals: number;
+    74→  wonValue: number;
+    75→  openValue: number;
+    76→  pendingFollowUps: number;
+    77→  overdueFollowUps: number;
+    78→}
+    79→
+    80→type TeamMemberWithStats = TeamMember & { stats: MemberStats };
+    81→
+    82→interface MemberForm {
+    83→  name: string;
+    84→  email: string;
+    85→  phone: string;
+    86→  role: string;
+    87→  color: string;
+    88→}
+    89→
+    90→interface SplitAllocation {
+    91→  memberId: string;
+    92→  name: string;
+    93→  count: number;
+    94→}
+    95→
+    96→interface SplitResult {
+    97→  ok: boolean;
+    98→  assigned: number;
+    99→  allocation: SplitAllocation[];
+   100→}
+   101→
+   102→type SplitScope = "NEW" | "UNASSIGNED" | "ALL_OPEN";
+   103→
+   104→interface ScopeCounts {
+   105→  NEW: number;
+   106→  UNASSIGNED: number;
+   107→  ALL_OPEN: number;
+   108→}
+   109→
+   110→/* ---------------- Constants ---------------- */
+   111→
+   112→const PRESET_COLORS: { name: string; hex: string }[] = [
+   113→  { name: "Emerald", hex: "#10b981" },
+   114→  { name: "Amber", hex: "#f59e0b" },
+   115→  { name: "Violet", hex: "#8b5cf6" },
+   116→  { name: "Pink", hex: "#ec4899" },
+   117→  { name: "Teal", hex: "#14b8a6" },
+   118→  { name: "Orange", hex: "#f97316" },
+   119→  { name: "Lime", hex: "#84cc16" },
+   120→  { name: "Cyan", hex: "#06b6d4" },
+   121→];
+   122→
+   123→const ROLE_CLS: Record<string, string> = {
+   124→  ADMIN: "border-violet-500/40 bg-violet-50 text-violet-700 dark:bg-violet-500/10 dark:text-violet-300",
+   125→  MANAGER: "border-amber-500/40 bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
+   126→  REP: "border-teal-500/40 bg-teal-50 text-teal-700 dark:bg-teal-500/10 dark:text-teal-300",
+   127→};
+   128→
+   129→const EMPTY_FORM: MemberForm = { name: "", email: "", phone: "", role: "REP", color: PRESET_COLORS[0].hex };
+   130→
+   131→const SPLIT_SCOPES: { value: SplitScope; label: string }[] = [
+   132→  { value: "NEW", label: "Fresh leads (NEW)" },
+   133→  { value: "UNASSIGNED", label: "Unassigned new leads" },
+   134→  { value: "ALL_OPEN", label: "All open leads" },
+   135→];
+   136→
+   137→/* ---------------- Small building blocks ---------------- */
+   138→
+   139→function MiniStat({ label, value, tone }: { label: string; value: string; tone?: string }) {
+   140→  return (
+   141→    <div className="rounded-lg bg-muted/50 px-2.5 py-2">
+   142→      <p className="text-[11px] leading-none text-muted-foreground">{label}</p>
+   143→      <p className={cn("mt-1.5 text-sm font-semibold tabular-nums", tone)}>{value}</p>
+   144→    </div>
+   145→  );
+   146→}
+   147→
+   148→function SummaryCard({
+   149→  icon: Icon,
+   150→  label,
+   151→  value,
+   152→  tone,
+   153→}: {
+   154→  icon: React.ComponentType<{ className?: string }>;
+   155→  label: string;
+   156→  value: string;
+   157→  tone?: string;
+   158→}) {
+   159→  return (
+   160→    <Card className="p-4">
+   161→      <div className="flex items-center gap-3">
+   162→        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted">
+   163→          <Icon className="h-4 w-4 text-muted-foreground" />
+   164→        </span>
+   165→        <div className="min-w-0">
+   166→          <p className="truncate text-xs text-muted-foreground">{label}</p>
+   167→          <p className={cn("mt-0.5 truncate text-lg font-semibold tabular-nums", tone)}>{value}</p>
+   168→        </div>
+   169→      </div>
+   170→    </Card>
+   171→  );
+   172→}
+   173→
+   174→/** Strip a phone string to digits; 10-digit numbers starting 6-9 get an India (91) prefix for wa.me links. */
+   175→function whatsappDigits(phone: string | null | undefined): string {
+   176→  if (!phone) return "";
+   177→  const digits = phone.replace(/\D/g, "");
+   178→  return digits.length === 10 && /^[6-9]/.test(digits) ? `91${digits}` : digits;
+   179→}
+   180→
+   181→/* ---------------- Split leads dialog ---------------- */
+   182→
+   183→function SplitDialog({
+   184→  open,
+   185→  onOpenChange,
+   186→  members,
+   187→  currentUserId,
+   188→  onDone,
+   189→  result,
+   190→  onResult,
+   191→}: {
+   192→  open: boolean;
+   193→  onOpenChange: (open: boolean) => void;
+   194→  members: TeamMemberWithStats[];
+   195→  currentUserId: string | null;
+   196→  onDone: () => void;
+   197→  result: SplitResult | null; // held by parent - survives dialog remounts
+   198→  onResult: (r: SplitResult | null) => void;
+   199→}) {
+   200→  const { toast } = useToast();
+   201→  const [scope, setScope] = useState<SplitScope>("NEW");
+   202→  const [counts, setCounts] = useState<ScopeCounts | null>(null);
+   203→  const [countsError, setCountsError] = useState<string | null>(null);
+   204→  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+   205→  const [submitting, setSubmitting] = useState(false);
+   206→  const [splitError, setSplitError] = useState<string | null>(null);
+   207→  // Result lives in the PARENT so a remount of this dialog (parent refetch on
+   208→  // dataVersion bump) can never wipe the success view mid-display.
+   209→
+   210→  const activeMembers = members.filter((m) => m.active);
+   211→
+   212→  // Reset form state and fetch fresh scope counts every time the dialog opens.
+   213→  useEffect(() => {
+   214→    if (!open) return;
+   215→    setScope("NEW");
+   216→    onResult(null);
+   217→    setSplitError(null);
+   218→    setCounts(null);
+   219→    setCountsError(null);
+   220→    setSelectedIds(members.filter((m) => m.active).map((m) => m.id));
+   221→    let cancelled = false;
+   222→    apiFetch<{ scopes: ScopeCounts }>("/api/contacts/distribute")
+   223→      .then((d) => {
+   224→        if (!cancelled) setCounts(d.scopes);
+   225→      })
+   226→      .catch((e) => {
+   227→        if (!cancelled) setCountsError(e instanceof Error ? e.message : "Could not load lead counts.");
+   228→      });
+   229→    return () => {
+   230→      cancelled = true;
+   231→    };
+   232→  }, [open]); // reset + refetch counts only on open; members may refetch mid-dialog without resetting the result view
+   233→
+   234→  const allSelected = activeMembers.length > 0 && activeMembers.every((m) => selectedIds.includes(m.id));
+   235→  const scopeCount = counts ? counts[scope] : null;
+   236→  const perMember = scopeCount !== null && selectedIds.length > 0 ? Math.floor(scopeCount / selectedIds.length) : 0;
+   237→  const canSplit = selectedIds.length > 0 && scopeCount !== null && scopeCount > 0 && !submitting;
+   238→
+   239→  const toggleAll = (checked: boolean | "indeterminate") => {
+   240→    setSelectedIds(checked === true ? activeMembers.map((m) => m.id) : []);
+   241→  };
+   242→
+   243→  const toggleMember = (id: string) => {
+   244→    setSelectedIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+   245→  };
+   246→
+   247→  const runSplit = async () => {
+   248→    setSubmitting(true);
+   249→    setSplitError(null);
+   250→    try {
+   251→      const res = await apiFetch<SplitResult>("/api/contacts/distribute", {
+   252→        method: "POST",
+   253→        body: JSON.stringify({ memberIds: selectedIds, scope, userId: currentUserId }),
+   254→      });
+   255→      onResult(res);
+   256→      toast({ title: `Split ${res.assigned} leads across ${res.allocation.length} members` });
+   257→      onDone();
+   258→    } catch (e) {
+   259→      setSplitError(e instanceof Error ? e.message : "Split failed. Please try again.");
+   260→    } finally {
+   261→      setSubmitting(false);
+   262→    }
+   263→  };
+   264→
+   265→  return (
+   266→    <Dialog open={open} onOpenChange={onOpenChange}>
+   267→      <DialogContent className="max-h-[85vh] overflow-y-auto scrollbar-slim sm:max-w-md">
+   268→        <DialogHeader>
+   269→          <DialogTitle>Split leads</DialogTitle>
+   270→          <DialogDescription>Pick a batch of leads and distribute them evenly across members.</DialogDescription>
+   271→        </DialogHeader>
+   272→
+   273→        {result ? (
+   274→          <div className="grid gap-4">
+   275→            <p className="flex items-center gap-2 text-sm font-medium text-emerald-600 dark:text-emerald-400">
+   276→              <CheckCircle2 className="h-5 w-5 shrink-0" />
+   277→              {result.assigned} {result.assigned === 1 ? "lead" : "leads"} assigned across {result.allocation.length}{" "}
+   278→              {result.allocation.length === 1 ? "member" : "members"}
+   279→            </p>
+   280→            <div className="grid gap-1.5">
+   281→              {result.allocation.map((a) => (
+   282→                <div
+   283→                  key={a.memberId}
+   284→                  className="flex items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2"
+   285→                >
+   286→                  <span className="flex min-w-0 items-center gap-2">
+   287→                    <MemberAvatar name={a.name} color={members.find((m) => m.id === a.memberId)?.color} size="sm" />
+   288→                    <span className="truncate text-sm">{a.name}</span>
+   289→                  </span>
+   290→                  <span className="text-sm font-semibold tabular-nums">{a.count} leads</span>
+   291→                </div>
+   292→              ))}
+   293→            </div>
+   294→          </div>
+   295→        ) : (
+   296→          <div className="grid gap-4">
+   297→            {splitError && (
+   298→              <p
+   299→                role="alert"
+   300→                className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-600 dark:bg-rose-500/10 dark:text-rose-400"
+   301→              >
+   302→                {splitError}
+   303→              </p>
+   304→            )}
+   305→            <div className="grid gap-2">
+   306→              <Label htmlFor="split-scope">Leads to split</Label>
+   307→              <Select value={scope} onValueChange={(v) => setScope(v as SplitScope)}>
+   308→                <SelectTrigger id="split-scope" className="w-full">
+   309→                  <SelectValue />
+   310→                </SelectTrigger>
+   311→                <SelectContent>
+   312→                  {SPLIT_SCOPES.map((s) => (
+   313→                    <SelectItem key={s.value} value={s.value}>
+   314→                      {counts ? `${s.label} - ${counts[s.value]} leads` : s.label}
+   315→                    </SelectItem>
+   316→                  ))}
+   317→                </SelectContent>
+   318→              </Select>
+   319→              {countsError ? (
+   320→                <p role="alert" className="text-xs text-destructive">
+   321→                  {countsError}
+   322→                </p>
+   323→              ) : !counts ? (
+   324→                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+   325→                  <Loader2 className="h-3 w-3 animate-spin" /> Counting leads…
+   326→                </p>
+   327→              ) : null}
+   328→            </div>
+   329→            <div className="grid gap-1.5">
+   330→              <Label>Members</Label>
+   331→              <div className="divide-y rounded-lg border">
+   332→                <label
+   333→                  htmlFor="split-select-all"
+   334→                  className="flex min-h-11 cursor-pointer items-center gap-3 bg-muted/40 px-3"
+   335→                >
+   336→                  <Checkbox
+   337→                    id="split-select-all"
+   338→                    checked={allSelected ? true : selectedIds.length > 0 ? "indeterminate" : false}
+   339→                    onCheckedChange={toggleAll}
+   340→                    aria-label="Select all active members"
+   341→                  />
+   342→                  <span className="text-xs font-medium">Select all active</span>
+   343→                  <span className="ml-auto text-xs tabular-nums text-muted-foreground">
+   344→                    {selectedIds.length}/{activeMembers.length}
+   345→                  </span>
+   346→                </label>
+   347→                {activeMembers.map((m) => (
+   348→                  <label
+   349→                    key={m.id}
+   350→                    htmlFor={`split-member-${m.id}`}
+   351→                    className="flex min-h-11 cursor-pointer items-center gap-3 px-3 hover:bg-muted/50"
+   352→                  >
+   353→                    <Checkbox
+   354→                      id={`split-member-${m.id}`}
+   355→                      checked={selectedIds.includes(m.id)}
+   356→                      onCheckedChange={() => toggleMember(m.id)}
+   357→                      aria-label={`Include ${m.name} in the split`}
+   358→                    />
+   359→                    <MemberAvatar name={m.name} color={m.color} size="sm" />
+   360→                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{m.name}</span>
+   361→                    <Badge
+   362→                      variant="outline"
+   363→                      className={cn("border text-[10px] uppercase tracking-wide", ROLE_CLS[m.role] ?? ROLE_CLS.REP)}
+   364→                    >
+   365→                      {m.role}
+   366→                    </Badge>
+   367→                  </label>
+   368→                ))}
+   369→                {activeMembers.length === 0 && (
+   370→                  <p className="px-3 py-3 text-xs text-muted-foreground">No active members to split across.</p>
+   371→                )}
+   372→              </div>
+   373→            </div>
+   374→            {counts && selectedIds.length > 0 && (
+   375→              <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+   376→                <span className="font-medium text-foreground">{counts[scope]}</span> leads will be split evenly across{" "}
+   377→                <span className="font-medium text-foreground">{selectedIds.length}</span>{" "}
+   378→                {selectedIds.length === 1 ? "member" : "members"} - ~{perMember} per member
+   379→              </p>
+   380→            )}
+   381→          </div>
+   382→        )}
+   383→
+   384→        <DialogFooter>
+   385→          {result ? (
+   386→            <Button variant="outline" onClick={() => onOpenChange(false)}>
+   387→              Close
+   388→            </Button>
+   389→          ) : (
+   390→            <>
+   391→              <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
+   392→                Cancel
+   393→              </Button>
+   394→              <Button onClick={runSplit} disabled={!canSplit}>
+   395→                {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+   396→                {counts ? `Split ${counts[scope]} leads` : "Split leads"}
+   397→              </Button>
+   398→            </>
+   399→          )}
+   400→        </DialogFooter>
+   401→      </DialogContent>
+   402→    </Dialog>
+   403→  );
+   404→}
+   405→
+   406→/* ---------------- Main view ---------------- */
+   407→
+   408→export function TeamView() {
+   409→  const { toast } = useToast();
+   410→  const dataVersion = useCrmStore((s) => s.dataVersion);
+   411→  const bumpDataVersion = useCrmStore((s) => s.bumpDataVersion);
+   412→  const currentUserId = useCrmStore((s) => s.currentUserId);
+   413→  const setCurrentUserId = useCrmStore((s) => s.setCurrentUserId);
+   414→
+   415→  const { data: members, loading, error, refetch } = useApi<TeamMemberWithStats[]>("/api/team", [dataVersion]);
+   416→
+   417→  const [dialogOpen, setDialogOpen] = useState(false);
+   418→  const [editing, setEditing] = useState<TeamMemberWithStats | null>(null);
+   419→  const [form, setForm] = useState<MemberForm>(EMPTY_FORM);
+   420→  const [formError, setFormError] = useState<string | null>(null);
+   421→  const [saving, setSaving] = useState(false);
+   422→  const [busyId, setBusyId] = useState<string | null>(null);
+   423→  const [deleteTarget, setDeleteTarget] = useState<TeamMemberWithStats | null>(null);
+   424→  const [deleting, setDeleting] = useState(false);
+   425→  const [splitOpen, setSplitOpen] = useState(false);
+   426→
+   427→  const list = members ?? [];
+   428→  const maxLoad = Math.max(1, ...list.map((m) => m.stats.pendingFollowUps));
+   429→  const totals = {
+   430→    leads: list.reduce((s, m) => s + m.stats.leads, 0),
+   431→    openValue: list.reduce((s, m) => s + m.stats.openValue, 0),
+   432→    overdue: list.reduce((s, m) => s + m.stats.overdueFollowUps, 0),
+   433→  };
+   434→
+   435→  const openAdd = () => {
+   436→    setEditing(null);
+   437→    setForm(EMPTY_FORM);
+   438→    setFormError(null);
+   439→    setDialogOpen(true);
+   440→  };
+   441→
+   442→  const openEdit = (m: TeamMemberWithStats) => {
+   443→    setEditing(m);
+   444→    setForm({ name: m.name, email: m.email, phone: m.phone ?? "", role: m.role, color: m.color || PRESET_COLORS[0].hex });
+   445→    setFormError(null);
+   446→    setDialogOpen(true);
+   447→  };
+   448→
+   449→  const setAsMe = (m: TeamMemberWithStats) => {
+   450→    setCurrentUserId(m.id);
+   451→    toast({ title: `You are now ${m.name}`, description: "Dashboards and actions act on behalf of this member." });
+   452→  };
+   453→
+   454→  const saveMember = async () => {
+   455→    if (!form.name.trim() || !form.email.trim()) {
+   456→      setFormError("Name and email are required.");
+   457→      return;
+   458→    }
+   459→    setSaving(true);
+   460→    setFormError(null);
+   461→    try {
+   462→      const body = JSON.stringify({
+   463→        name: form.name.trim(),
+   464→        email: form.email.trim(),
+   465→        role: form.role,
+   466→        phone: form.phone.trim() || null,
+   467→        color: form.color,
+   468→      });
+   469→      if (editing) {
+   470→        await apiFetch<TeamMember>(`/api/team/${editing.id}`, { method: "PATCH", body });
+   471→      } else {
+   472→        await apiFetch<TeamMember>("/api/team", { method: "POST", body });
+   473→      }
+   474→      toast({ title: editing ? "Member updated" : "Member added", description: form.name.trim() });
+   475→      setDialogOpen(false);
+   476→      refetch();
+   477→      bumpDataVersion();
+   478→    } catch (e) {
+   479→      setFormError(e instanceof Error ? e.message : "Something went wrong. Please try again.");
+   480→    } finally {
+   481→      setSaving(false);
+   482→    }
+   483→  };
+   484→
+   485→  const finishSplit = () => {
+   486→    refetch();
+   487→    bumpDataVersion();
+   488→  };
+   489→  const [splitResult, setSplitResult] = useState<SplitResult | null>(null);
+   490→
+   491→  const toggleActive = async (m: TeamMemberWithStats, active: boolean) => {
+   492→    setBusyId(m.id);
+   493→    try {
+   494→      await apiFetch<TeamMember>(`/api/team/${m.id}`, { method: "PATCH", body: JSON.stringify({ active }) });
+   495→      toast({
+   496→        title: active ? "Member activated" : "Member deactivated",
+   497→        description: `${m.name} will ${active ? "start" : "stop"} receiving new assignments.`,
+   498→      });
+   499→      refetch();
+   500→      bumpDataVersion();
+   501→    } catch (e) {
+   502→      toast({ title: "Update failed", description: e instanceof Error ? e.message : "Please try again." });
+   503→    } finally {
+   504→      setBusyId(null);
+   505→    }
+   506→  };
+   507→
+   508→  const confirmDelete = async () => {
+   509→    if (!deleteTarget) return;
+   510→    setDeleting(true);
+   511→    try {
+   512→      await apiFetch<{ ok: boolean }>(`/api/team/${deleteTarget.id}`, { method: "DELETE" });
+   513→      toast({ title: "Member removed", description: `${deleteTarget.name} was removed from the team.` });
+   514→      refetch();
+   515→      bumpDataVersion();
+   516→    } catch (e) {
+   517→      toast({ title: "Delete failed", description: e instanceof Error ? e.message : "Please try again." });
+   518→    } finally {
+   519→      setDeleting(false);
+   520→      setDeleteTarget(null);
+   521→    }
+   522→  };
+   523→
+   524→  // Only show the loading skeleton on first fetch - keep the UI (and any open
+   525→  // dialog state) alive during background refetches triggered by dataVersion.
+   526→  if (loading && list.length === 0) {
+   527→    return (
+   528→      <div className="space-y-4 sm:space-y-6">
+   529→        <PageHeader
+   530→          title="Team"
+   531→          description="Everyone bringing clients, closing deals and sending follow-ups"
+   532→          actions={<Skeleton className="h-9 w-32" />}
+   533→        />
+   534→        <div className="grid grid-cols-2 gap-4 sm:gap-6 lg:grid-cols-4">
+   535→          {[0, 1, 2, 3].map((i) => (
+   536→            <Skeleton key={i} className="h-20 rounded-xl" />
+   537→          ))}
+   538→        </div>
+   539→        <div className="grid gap-4 sm:grid-cols-2 sm:gap-6 xl:grid-cols-3">
+   540→          {[0, 1, 2].map((i) => (
+   541→            <Skeleton key={i} className="h-72 rounded-xl" />
+   542→          ))}
+   543→        </div>
+   544→      </div>
+   545→    );
+   546→  }
+   547→
+   548→  if (error && list.length === 0) {
+   549→    return (
+   550→      <div className="space-y-4 sm:space-y-6">
+   551→        <PageHeader title="Team" description="Everyone bringing clients, closing deals and sending follow-ups" />
+   552→        <Card className="p-4 sm:p-6">
+   553→          <p className="text-sm font-medium text-destructive">{error}</p>
+   554→          <Button variant="outline" size="sm" className="mt-3" onClick={() => refetch()}>
+   555→            Try again
+   556→          </Button>
+   557→        </Card>
+   558→      </div>
+   559→    );
+   560→  }
+   561→
+   562→  return (
+   563→    <div className="space-y-4 sm:space-y-6">
+   564→      <PageHeader
+   565→        title="Team"
+   566→        description="Everyone bringing clients, closing deals and sending follow-ups"
+   567→        actions={
+   568→          <>
+   569→            <Button variant="outline" onClick={() => setSplitOpen(true)}>
+   570→              <Share2 className="h-4 w-4" /> Split leads
+   571→            </Button>
+   572→            <Button onClick={openAdd}>
+   573→              <UserPlus className="h-4 w-4" /> Add member
+   574→            </Button>
+   575→          </>
+   576→        }
+   577→      />
+   578→
+   579→      {/* Summary strip */}
+   580→      <div className="grid grid-cols-2 gap-4 sm:gap-6 lg:grid-cols-4">
+   581→        <SummaryCard icon={Users} label="Total members" value={String(list.length)} />
+   582→        <SummaryCard icon={Contact} label="Total leads" value={String(totals.leads)} />
+   583→        <SummaryCard icon={Wallet} label="Open pipeline value" value={formatMoney(totals.openValue, "INR")} />
+   584→        <SummaryCard
+   585→          icon={AlarmClock}
+   586→          label="Overdue follow-ups"
+   587→          value={String(totals.overdue)}
+   588→          tone={totals.overdue > 0 ? "text-rose-600 dark:text-rose-400" : undefined}
+   589→        />
+   590→      </div>
+   591→
+   592→      {/* Members grid */}
+   593→      {list.length === 0 ? (
+   594→        <EmptyState
+   595→          icon={Users}
+   596→          title="No team members yet"
+   597→          description="Add your first teammate to start assigning leads, deals and follow-ups."
+   598→          action={
+   599→            <Button onClick={openAdd}>
+   600→              <UserPlus className="h-4 w-4" /> Add member
+   601→            </Button>
+   602→          }
+   603→        />
+   604→      ) : (
+   605→        <div className="grid gap-4 sm:grid-cols-2 sm:gap-6 xl:grid-cols-3">
+   606→          {list.map((m) => (
+   607→            <Card
+   608→              key={m.id}
+   609→              className={cn("relative p-5 transition-shadow hover:shadow-md", m.id === currentUserId && "ring-1 ring-primary")}
+   610→            >
+   611→              <div className="flex items-start gap-3">
+   612→                <MemberAvatar name={m.name} color={m.color} size="lg" className={cn(!m.active && "opacity-50 grayscale")} />
+   613→                <div className="min-w-0 flex-1">
+   614→                  <div className="flex flex-wrap items-center gap-1.5">
+   615→                    <p className="max-w-full truncate text-sm font-semibold">{m.name}</p>
+   616→                    <Badge
+   617→                      variant="outline"
+   618→                      className={cn("border text-[10px] uppercase tracking-wide", ROLE_CLS[m.role] ?? ROLE_CLS.REP)}
+   619→                    >
+   620→                      {m.role}
+   621→                    </Badge>
+   622→                    {m.id === currentUserId && <Badge className="border-transparent bg-primary/10 text-primary">You</Badge>}
+   623→                  </div>
+   624→                  <p className="mt-0.5 truncate text-xs text-muted-foreground">{m.email}</p>
+   625→                  {m.phone ? <p className="mt-0.5 text-xs text-muted-foreground">{m.phone}</p> : null}
+   626→                  {m.email || m.phone ? (
+   627→                    <div className="mt-2 flex items-center gap-1">
+   628→                      {m.email ? (
+   629→                        <Button
+   630→                          variant="ghost"
+   631→                          size="icon"
+   632→                          className="h-8 w-8"
+   633→                          aria-label={`Email ${m.name}`}
+   634→                          onClick={() => window.open(`mailto:${m.email}`)}
+   635→                        >
+   636→                          <Mail className="h-4 w-4" />
+   637→                        </Button>
+   638→                      ) : null}
+   639→                      {m.phone ? (
+   640→                        <Button
+   641→                          variant="ghost"
+   642→                          size="icon"
+   643→                          className="h-8 w-8 text-emerald-600 hover:bg-emerald-500/10 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300"
+   644→                          aria-label={`WhatsApp ${m.name}`}
+   645→                          onClick={() =>
+   646→                            window.open(`https://wa.me/${whatsappDigits(m.phone)}`, "_blank", "noopener")
+   647→                          }
+   648→                        >
+   649→                          <MessageCircle className="h-4 w-4" />
+   650→                        </Button>
+   651→                      ) : null}
+   652→                    </div>
+   653→                  ) : null}
+   654→                </div>
+   655→                <div className="flex shrink-0 items-center gap-1">
+   656→                  <Switch
+   657→                    checked={m.active}
+   658→                    disabled={busyId === m.id}
+   659→                    onCheckedChange={(v) => toggleActive(m, v)}
+   660→                    aria-label={`Toggle active status for ${m.name}`}
+   661→                  />
+   662→                  <DropdownMenu>
+   663→                    <DropdownMenuTrigger asChild>
+   664→                      <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Member actions">
+   665→                        <MoreVertical className="h-4 w-4" />
+   666→                      </Button>
+   667→                    </DropdownMenuTrigger>
+   668→                    <DropdownMenuContent align="end" className="w-44">
+   669→                      <DropdownMenuItem onSelect={() => setAsMe(m)}>
+   670→                        <UserCheck className="h-4 w-4" /> Set as me
+   671→                      </DropdownMenuItem>
+   672→                      <DropdownMenuItem onSelect={() => openEdit(m)}>
+   673→                        <Pencil className="h-4 w-4" /> Edit
+   674→                      </DropdownMenuItem>
+   675→                      <DropdownMenuSeparator />
+   676→                      <DropdownMenuItem
+   677→                        className="text-destructive focus:text-destructive"
+   678→                        onSelect={() => setDeleteTarget(m)}
+   679→                      >
+   680→                        <Trash2 className="h-4 w-4" /> Delete
+   681→                      </DropdownMenuItem>
+   682→                    </DropdownMenuContent>
+   683→                  </DropdownMenu>
+   684→                </div>
+   685→              </div>
+   686→
+   687→              <div className="mt-4 grid grid-cols-2 gap-2">
+   688→                <MiniStat label="Leads" value={String(m.stats.leads)} />
+   689→                <MiniStat label="Open deals" value={String(m.stats.openDeals)} />
+   690→                <MiniStat label="Open value" value={formatMoney(m.stats.openValue, "INR")} />
+   691→                <MiniStat
+   692→                  label="Won value"
+   693→                  value={formatMoney(m.stats.wonValue, "INR")}
+   694→                  tone="text-emerald-600 dark:text-emerald-400"
+   695→                />
+   696→                <MiniStat label="Pending follow-ups" value={String(m.stats.pendingFollowUps)} />
+   697→                <MiniStat
+   698→                  label="Overdue"
+   699→                  value={String(m.stats.overdueFollowUps)}
+   700→                  tone={m.stats.overdueFollowUps > 0 ? "text-rose-600 dark:text-rose-400" : undefined}
+   701→                />
+   702→              </div>
+   703→
+   704→              <div className="mt-4 border-t pt-3">
+   705→                <div className="flex items-center justify-between text-xs">
+   706→                  <span className="text-muted-foreground">Follow-up load</span>
+   707→                  <span className="font-medium tabular-nums">{m.stats.pendingFollowUps} pending</span>
+   708→                </div>
+   709→                <Progress
+   710→                  value={Math.min(100, (m.stats.pendingFollowUps / maxLoad) * 100)}
+   711→                  className="mt-2 h-1.5"
+   712→                  aria-label={`Follow-up load for ${m.name}`}
+   713→                />
+   714→              </div>
+   715→            </Card>
+   716→          ))}
+   717→        </div>
+   718→      )}
+   719→
+   720→      {/* Add / Edit dialog */}
+   721→      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+   722→        <DialogContent className="max-h-[85vh] overflow-y-auto scrollbar-slim sm:max-w-md">
+   723→          <DialogHeader>
+   724→            <DialogTitle>{editing ? "Edit team member" : "Add team member"}</DialogTitle>
+   725→            <DialogDescription>Members can own leads, deals and follow-ups.</DialogDescription>
+   726→          </DialogHeader>
+   727→          <div className="grid gap-4">
+   728→            {formError && (
+   729→              <p
+   730→                role="alert"
+   731→                className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-600 dark:bg-rose-500/10 dark:text-rose-400"
+   732→              >
+   733→                {formError}
+   734→              </p>
+   735→            )}
+   736→            <div className="grid gap-2">
+   737→              <Label htmlFor="member-name">Name *</Label>
+   738→              <Input
+   739→                id="member-name"
+   740→                value={form.name}
+   741→                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+   742→                placeholder="Priya Sharma"
+   743→                autoFocus
+   744→              />
+   745→            </div>
+   746→            <div className="grid gap-2">
+   747→              <Label htmlFor="member-email">Email *</Label>
+   748→              <Input
+   749→                id="member-email"
+   750→                type="email"
+   751→                value={form.email}
+   752→                onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
+   753→                placeholder="priya@pulsecrm.app"
+   754→              />
+   755→            </div>
+   756→            <div className="grid gap-2">
+   757→              <Label htmlFor="member-phone">WhatsApp number (with country code)</Label>
+   758→              <Input
+   759→                id="member-phone"
+   760→                type="tel"
+   761→                value={form.phone}
+   762→                onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
+   763→                placeholder="+91 98765 43210"
+   764→              />
+   765→            </div>
+   766→            <div className="grid gap-2">
+   767→              <Label htmlFor="member-role">Role</Label>
+   768→              <Select value={form.role} onValueChange={(v) => setForm((f) => ({ ...f, role: v }))}>
+   769→                <SelectTrigger id="member-role" className="w-full">
+   770→                  <SelectValue />
+   771→                </SelectTrigger>
+   772→                <SelectContent>
+   773→                  {TEAM_ROLES.map((r) => (
+   774→                    <SelectItem key={r} value={r}>
+   775→                      {r}
+   776→                    </SelectItem>
+   777→                  ))}
+   778→                </SelectContent>
+   779→              </Select>
+   780→            </div>
+   781→            <div className="grid gap-2">
+   782→              <Label>Avatar color</Label>
+   783→              <div className="flex items-center gap-3">
+   784→                <div className="flex flex-wrap gap-2">
+   785→                  {PRESET_COLORS.map((c) => (
+   786→                    <button
+   787→                      key={c.hex}
+   788→                      type="button"
+   789→                      aria-label={`Color ${c.name}`}
+   790→                      aria-pressed={form.color === c.hex}
+   791→                      onClick={() => setForm((f) => ({ ...f, color: c.hex }))}
+   792→                      className={cn(
+   793→                        "h-7 w-7 rounded-full transition-transform hover:scale-110",
+   794→                        form.color === c.hex
+   795→                          ? "ring-2 ring-ring ring-offset-2 ring-offset-background"
+   796→                          : "ring-1 ring-black/10"
+   797→                      )}
+   798→                      style={{ backgroundColor: c.hex }}
+   799→                    />
+   800→                  ))}
+   801→                </div>
+   802→                <MemberAvatar name={form.name || "New member"} color={form.color} size="md" />
+   803→              </div>
+   804→            </div>
+   805→          </div>
+   806→          <DialogFooter>
+   807→            <Button variant="outline" onClick={() => setDialogOpen(false)} disabled={saving}>
+   808→              Cancel
+   809→            </Button>
+   810→            <Button onClick={saveMember} disabled={saving}>
+   811→              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+   812→              {editing ? "Save changes" : "Add member"}
+   813→            </Button>
+   814→          </DialogFooter>
+   815→        </DialogContent>
+   816→      </Dialog>
+   817→
+   818→      {/* Split leads dialog */}
+   819→      <SplitDialog
+   820→        open={splitOpen}
+   821→        onOpenChange={(o) => {
+   822→          setSplitOpen(o);
+   823→          if (!o) setSplitResult(null);
+   824→        }}
+   825→        members={list}
+   826→        currentUserId={currentUserId}
+   827→        onDone={finishSplit}
+   828→        result={splitResult}
+   829→        onResult={setSplitResult}
+   830→      />
+   831→
+   832→      {/* Delete confirmation */}
+   833→      <AlertDialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
+   834→        <AlertDialogContent>
+   835→          <AlertDialogHeader>
+   836→            <AlertDialogTitle>Remove {deleteTarget?.name ?? "this member"}?</AlertDialogTitle>
+   837→            <AlertDialogDescription>
+   838→              Their leads and deals will remain, just unassigned. This cannot be undone.
+   839→            </AlertDialogDescription>
+   840→          </AlertDialogHeader>
+   841→          <AlertDialogFooter>
+   842→            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+   843→            <AlertDialogAction
+   844→              className="bg-destructive text-white hover:bg-destructive/90"
+   845→              disabled={deleting}
+   846→              onClick={(e) => {
+   847→                e.preventDefault();
+   848→                confirmDelete();
+   849→              }}
+   850→            >
+   851→              {deleting && <Loader2 className="h-4 w-4 animate-spin" />}
+   852→              Remove member
+   853→            </AlertDialogAction>
+   854→          </AlertDialogFooter>
+   855→        </AlertDialogContent>
+   856→      </AlertDialog>
+   857→    </div>
+   858→  );
+   859→}
+   860→
