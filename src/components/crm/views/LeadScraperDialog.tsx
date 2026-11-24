@@ -13,6 +13,7 @@ import {
   Package,
   Phone,
   Radar,
+  RefreshCw,
   Sparkles,
   UserPlus,
   X,
@@ -92,6 +93,19 @@ interface ImportResponse {
   autoOutreach?: number;
   note?: string;
   error?: string;
+}
+
+function toCsv(rows: string[][]): string {
+  return rows
+    .map((row) =>
+      row
+        .map((cell) => {
+          const v = (cell ?? "").replace(/\r?\n/g, " ");
+          return /[",;]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+        })
+        .join(",")
+    )
+    .join("\n");
 }
 
 function ScoreBadge({ score }: { score: number }) {
@@ -389,7 +403,12 @@ export function LeadScraperDialog({
       });
       if (res.error) throw new Error(res.error);
       if (!res.leads || res.leads.length === 0) {
-        throw new Error("No leads found - try a wider area, different business type, ya filters thoda relax karo.");
+        // friendly message when everything was dropped by the user's own filters
+        throw new Error(
+          res.droppedCount
+            ? `${res.droppedCount} results mile but aapke filters/duplicates ne sab drop kar diye. Filters relax karo (Phone/Email ho hatao), score kam karo ya count badhao.`
+            : res.error || "No leads found - try a wider area, different business type, ya filters thoda relax karo."
+        );
       }
       setLeads(res.leads);
       setQueries(res.queries ?? []);
@@ -469,6 +488,14 @@ export function LeadScraperDialog({
   function openJobResults(job: ScrapeJob) {
     try {
       const parsed = job.results ? (JSON.parse(job.results) as ScrapedLead[]) : [];
+      if (parsed.length === 0) {
+        toast({
+          variant: "destructive",
+          title: "Is job mein 0 results save the",
+          description: "Filters ke wajah se sab drop ho gaya tha. Re-run laga ke dobara try karo.",
+        });
+        return;
+      }
       setViewingJob(job);
       setJobId(job.id);
       setLeads(parsed);
@@ -479,6 +506,76 @@ export function LeadScraperDialog({
     } catch {
       toast({ variant: "destructive", title: "Could not load saved results" });
     }
+  }
+
+  /** One-click re-run of a past scrape: fills the form from the job record and searches again. */
+  function rerunJob(job: ScrapeJob) {
+    setBusinessTypes(job.businessTypes ? job.businessTypes.split(", ").filter(Boolean) : []);
+    setCity(job.city ?? "");
+    setArea(job.area ?? "");
+    setPincode(job.pincode ?? "");
+    try {
+      const f = job.filters ? (JSON.parse(job.filters) as { hasPhone?: boolean; hasEmail?: boolean; minScore?: number; count?: number }) : {};
+      setHasPhone(Boolean(f.hasPhone));
+      setHasEmail(Boolean(f.hasEmail));
+      setMinScore(String(f.minScore || 0));
+      setCount(String(f.count || 15));
+    } catch {
+      // keep current filter state
+    }
+    setViewingJob(null);
+    setTab("scrape");
+    // give React a tick to apply the form state, then auto-run the search
+    window.setTimeout(() => void handleScrape(), 120);
+  }
+
+  function downloadCsv() {
+    if (leads.length === 0) return;
+    const header = [
+      "Name",
+      "Company",
+      "Contact person",
+      "Phone",
+      "WhatsApp",
+      "Email",
+      "City",
+      "Area",
+      "Pincode",
+      "Business type",
+      "Website",
+      "Score",
+      "Why relevant",
+      "Source URL",
+    ];
+    const rows = leads.map((l) => [
+      l.name ?? "",
+      l.company ?? "",
+      l.contactPerson ?? "",
+      l.phone ?? "",
+      l.whatsapp ?? "",
+      l.email ?? "",
+      l.city ?? "",
+      l.area ?? "",
+      l.pincode ?? "",
+      l.businessType ?? "",
+      l.website ?? "",
+      String(l.score ?? ""),
+      l.reason ?? "",
+      l.sourceUrl ?? "",
+    ]);
+    const csv = toCsv([header, ...rows]);
+    const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    const stamp = new Date().toISOString().slice(0, 10);
+    const loc = [area, city, pincode].filter(Boolean).join("-") || "scrape";
+    a.download = `leads-${loc}-${stamp}.csv`.replace(/\s+/g, "_");
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    toast({ title: `CSV download ho gayi`, description: `${leads.length} leads exported.` });
   }
 
   return (
@@ -726,6 +823,17 @@ export function LeadScraperDialog({
                       variant="ghost"
                       size="sm"
                       className="h-7 px-2 text-xs"
+                      onClick={downloadCsv}
+                      aria-label="Download results as CSV"
+                    >
+                      <Download className="mr-1 h-3 w-3" />
+                      CSV
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2 text-xs"
                       onClick={() => setSelected(new Set(leads.map((_, i) => i)))}
                       aria-label="Select all scraped leads"
                       disabled={selected.size === leads.length}
@@ -852,19 +960,32 @@ export function LeadScraperDialog({
                         <UserPlus className="h-3 w-3" />
                         {job.importedCount} imported
                       </span>
-                      {job.status === "DONE" && job.results && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="ml-auto h-7 px-2 text-xs"
-                          onClick={() => {
-                            openJobResults(job);
-                            setTab("scrape");
-                          }}
-                        >
-                          Results dekho
-                        </Button>
+                      {job.status === "DONE" && job.results && job.results !== "[]" && job.totalFound > 0 && (
+                        <>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="ml-auto h-7 px-2 text-xs"
+                            onClick={() => {
+                              openJobResults(job);
+                              setTab("scrape");
+                            }}
+                          >
+                            Results dekho
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 px-2 text-xs"
+                            onClick={() => rerunJob(job)}
+                            aria-label={`Re-run this search`}
+                          >
+                            <RefreshCw className="mr-1 h-3 w-3" />
+                            Re-run
+                          </Button>
+                        </>
                       )}
                     </div>
                     {job.error && <p className="mt-1 text-xs text-red-500">{job.error}</p>}

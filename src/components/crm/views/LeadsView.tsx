@@ -84,7 +84,7 @@ import {
   Stars,
   StatusBadge,
 } from "@/components/crm/shared";
-import { CONTACT_STATUSES, LEAD_SOURCES, type Contact, type Settings, type TeamMember } from "@/lib/types";
+import { CONTACT_STATUSES, LEAD_SOURCES, SOURCE_LABELS, type Contact, type Settings, type TeamMember } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { LeadScraperDialog } from "./LeadScraperDialog";
 import { ImportDialog } from "./ImportDialog";
@@ -347,7 +347,7 @@ function LeadFormDialog({
               <SelectContent>
                 {LEAD_SOURCES.map((src) => (
                   <SelectItem key={src} value={src}>
-                    {src.replace(/_/g, " ")}
+                    {SOURCE_LABELS[src] ?? src.replace(/_/g, " ")}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -1282,7 +1282,7 @@ export function LeadsView() {
             <SelectItem value="ALL">All sources</SelectItem>
             {LEAD_SOURCES.map((src) => (
               <SelectItem key={src} value={src}>
-                {src.replace(/_/g, " ")}
+                {SOURCE_LABELS[src] ?? src.replace(/_/g, " ")}
               </SelectItem>
             ))}
           </SelectContent>

@@ -383,6 +383,20 @@ export const DEAL_STAGES = ["NEW_ENQUIRY", "REQUIREMENT", "QUOTATION", "NEGOTIAT
 export const MACHINE_CATEGORIES = ["PACKING", "FILLING", "HANDLING", "PROCESS", "ACCESSORY"] as const;
 export const CONTACT_STATUSES = ["NEW", "CONTACTED", "QUALIFIED", "CUSTOMER", "LOST"] as const;
 export const LEAD_SOURCES = ["MANUAL", "GOOGLE_MAPS", "INDIA_MART", "TRADE_FAIR", "REFERRAL", "WEBSITE", "WHATSAPP", "CAMPAIGN", "IMPORT", "SCRAPER"] as const;
+
+/** Friendly labels for lead sources (single source of truth for dropdowns). */
+export const SOURCE_LABELS: Record<string, string> = {
+  MANUAL: "Manual",
+  GOOGLE_MAPS: "Google Maps",
+  INDIA_MART: "IndiaMART",
+  TRADE_FAIR: "Trade Fair",
+  REFERRAL: "Referral",
+  WEBSITE: "Website",
+  WHATSAPP: "WhatsApp",
+  CAMPAIGN: "Campaign",
+  IMPORT: "Imported",
+  SCRAPER: "Web Scraper",
+};
 export const FOLLOWUP_TYPES = ["CALL", "EMAIL", "WHATSAPP", "MEETING", "SITE_VISIT", "TASK"] as const;
 export const PRIORITIES = ["LOW", "MEDIUM", "HIGH"] as const;
 export const TEAM_ROLES = ["ADMIN", "MANAGER", "REP"] as const;

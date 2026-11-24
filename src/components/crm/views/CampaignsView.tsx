@@ -53,7 +53,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { apiFetch, timeAgo, useApi } from "@/lib/crm-client";
 import { useCrmStore } from "@/lib/store";
-import { CONTACT_STATUSES, LEAD_SOURCES } from "@/lib/types";
+import { CONTACT_STATUSES, LEAD_SOURCES, SOURCE_LABELS } from "@/lib/types";
 import type { Campaign, Contact, Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -86,18 +86,6 @@ const STATUS_LABELS: Record<string, string> = {
   CONTACTED: "Contacted",
   QUALIFIED: "Qualified",
   CUSTOMER: "Customer",
-};
-
-const SOURCE_LABELS: Record<string, string> = {
-  MANUAL: "Manual",
-  GOOGLE_MAPS: "Google Maps",
-  INDIA_MART: "IndiaMART",
-  TRADE_FAIR: "Trade Fair",
-  REFERRAL: "Referral",
-  WEBSITE: "Website",
-  WHATSAPP: "WhatsApp",
-  CAMPAIGN: "Campaign",
-  IMPORT: "Imported",
 };
 
 const CAMPAIGN_STATUS_META: Record<string, string> = {
