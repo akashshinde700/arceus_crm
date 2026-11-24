@@ -37,6 +37,8 @@ export async function POST(req: NextRequest) {
       const tags = [
         "scraper",
         l.businessType ? `bt:${l.businessType.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40)}` : "",
+        l.leadType ? `type:${l.leadType.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 30)}` : "",
+        l.businessSize ? `size:${l.businessSize.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 30)}` : "",
       ]
         .filter(Boolean)
         .join(",");
@@ -49,13 +51,19 @@ export async function POST(req: NextRequest) {
           company: l.company || null,
           position: l.contactPerson || null,
           city: l.city || null,
-          address: [l.address, l.area, l.pincode ? `PIN ${l.pincode}` : ""].filter(Boolean).join(", ") || null,
+          address:
+            [l.address, l.area, l.district, l.state, l.country, l.pincode ? `PIN ${l.pincode}` : ""]
+              .filter(Boolean)
+              .join(", ") || null,
           website: l.website || null,
           machineInterest: null,
           notes: [
             l.reason || "Scraped lead",
             l.area ? `Area: ${l.area}` : "",
+            l.district ? `District: ${l.district}` : "",
+            l.state ? `State: ${l.state}` : "",
             l.pincode ? `Pincode: ${l.pincode}` : "",
+            l.leadType ? `Lead type: ${l.leadType}` : "",
             l.sourceUrl ? `source: ${l.sourceUrl}` : "",
             scrapedById ? "scraped by team" : "",
           ]

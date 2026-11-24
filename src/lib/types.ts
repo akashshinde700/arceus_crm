@@ -319,7 +319,7 @@ export interface GeneratedLead {
   reason: string;
 }
 
-// Lead scraped by the Team Lead Scraper (business type + area/pincode based)
+// Lead scraped by the Team Lead Scraper (business type + location hierarchy based)
 export interface ScrapedLead {
   name: string;
   company?: string;
@@ -330,8 +330,13 @@ export interface ScrapedLead {
   address?: string;
   area?: string;
   city?: string;
+  district?: string;
+  state?: string;
+  country?: string;
   pincode?: string;
   businessType?: string;
+  leadType?: string;
+  businessSize?: string;
   website?: string;
   sourceUrl?: string;
   score: number;
@@ -341,6 +346,9 @@ export interface ScrapedLead {
 export interface ScrapeJob {
   id: string;
   businessTypes: string;
+  country: string;
+  state?: string | null;
+  district?: string | null;
   city?: string | null;
   area?: string | null;
   pincode?: string | null;

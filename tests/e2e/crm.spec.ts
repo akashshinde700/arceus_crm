@@ -108,7 +108,7 @@ test.describe("Leads", () => {
 /* ---------------- team lead scraper ---------------- */
 
 test.describe("Team Lead Scraper", () => {
-  test("dialog opens with business chips, location inputs, filters and team selects", async ({ page }) => {
+  test("dialog opens with business chips, location hierarchy, filters and team selects", async ({ page }) => {
     await page.goto("/");
     await nav(page, "Leads", true);
     await page.getByLabel("Scrape leads by business type, area or pin code").click();
@@ -118,6 +118,19 @@ test.describe("Team Lead Scraper", () => {
     await expect(dlg.getByText("2. Kahan se scrape karna hai?")).toBeVisible();
     await expect(dlg.getByText("3. Filters")).toBeVisible();
     await expect(dlg.getByText("4. Team")).toBeVisible();
+
+    // full location hierarchy: country select + state (with datalist) + district
+    await expect(dlg.getByLabel("Country")).toBeVisible();
+    await expect(dlg.getByLabel("State")).toBeVisible();
+    await expect(dlg.getByLabel("District")).toBeVisible();
+    await expect(dlg.getByLabel("City")).toBeVisible();
+    await expect(dlg.getByLabel("Area / Locality")).toBeVisible();
+    await expect(dlg.getByLabel("Pin code")).toBeVisible();
+
+    // advanced filters
+    await expect(dlg.getByLabel("Lead type")).toBeVisible();
+    await expect(dlg.getByLabel("Business size")).toBeVisible();
+    await expect(dlg.getByLabel("Only leads with website")).toBeVisible();
 
     // business type chips toggle on/off
     const chip = dlg.getByRole("button", { name: "Food & snacks manufacturers" });

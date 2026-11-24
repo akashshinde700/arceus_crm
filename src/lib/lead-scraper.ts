@@ -3,20 +3,28 @@ import ZAI from "z-ai-web-dev-sdk";
 import { aiChat, extractJson, type AiMessage } from "@/lib/ai-router";
 
 /**
- * Team Lead Scraper (Round 7).
+ * Team Lead Scraper (Round 7 -> Round 8: hierarchy + bulletproof).
  *
- * Any team member can scrape leads business-type wise AND location wise:
- *   - business types: pick one or many (snacks manufacturers, pharma units, hotels...)
- *   - area / locality: "Sitapura Industrial Area", "Phase II MIDC" ...
- *   - pincode: "302022" -> scrape businesses from that exact pin code zone
- *   - filters: must have phone, must have email, min score, count
+ * Any team member can scrape leads with a full location hierarchy:
+ *   Country -> State -> District -> City -> Area/Locality -> Pin code
+ * plus deep filters:
+ *   - business types (chips + custom)
+ *   - lead type (manufacturer / dealer / distributor / wholesaler / retailer / exporter / service)
+ *   - business size (MSME / medium / large / enterprise)
+ *   - must have phone / email / website
+ *   - min score + count
  *
- * Pipeline:
- *  1. Build targeted search queries from businessTypes x (area|pincode|city)
- *     (directory flavoured: IndiaMART / JustDial / trade directories)
- *  2. Live web search for every query (z-ai-web-dev-sdk web_search)
- *  3. AI extracts structured B2B leads from the results (never invents contacts)
- *  4. Post filters (hasPhone / hasEmail / minScore) + dedupe against CRM contacts
+ * RELIABILITY CONTRACT ("data scrape karte time issue nahi aana chahiye"):
+ *   1. Every web search is retried (2 retries, backoff) and searches run in
+ *      small chunks (2 at a time with a gap) so search rate-limits (429)
+ *      never kill the job.
+ *   2. Failed queries are skipped - successful ones still feed the extraction.
+ *   3. AI extraction is retried once; the AI router itself already falls back
+ *      across 5 providers (SDK -> GLM -> Gemini -> NVIDIA -> Claude).
+ *   4. If live search yields nothing usable, an AI-knowledge prospect pass runs
+ *      (clearly flagged) so the user ALWAYS gets results to look at.
+ *   5. scrapeLeads() itself never throws - worst case it returns a calm,
+ *      explanatory empty result instead of a 500.
  */
 
 export interface ScrapedLead {
@@ -29,8 +37,13 @@ export interface ScrapedLead {
   address?: string;
   area?: string;
   city?: string;
+  district?: string;
+  state?: string;
+  country?: string;
   pincode?: string;
   businessType?: string;
+  leadType?: string;
+  businessSize?: string;
   website?: string;
   sourceUrl?: string;
   score: number; // 0-100
@@ -39,12 +52,18 @@ export interface ScrapedLead {
 
 export interface ScrapeParams {
   businessTypes?: string[];
+  country?: string;
+  state?: string;
+  district?: string;
   city?: string;
   area?: string;
   pincode?: string;
+  leadType?: string;
+  businessSize?: string;
   count?: number;
   hasPhone?: boolean;
   hasEmail?: boolean;
+  hasWebsite?: boolean;
   minScore?: number;
   hint?: string;
 }
@@ -54,7 +73,13 @@ export interface ScrapeResult {
   queries: string[];
   provider: string;
   usedSearch: boolean;
-  droppedCount: number; // leads found but removed by filters/dedupe
+  droppedCount: number;
+  reliability: {
+    searchesPlanned: number;
+    searchesSucceeded: number;
+    extractionOk: boolean;
+    usedFallback: boolean;
+  };
   note?: string;
 }
 
@@ -65,7 +90,10 @@ interface SearchItem {
   host_name: string;
 }
 
-async function webSearch(query: string, num = 8): Promise<SearchItem[]> {
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Single web search call. Never throws - returns [] on failure. */
+async function webSearchOnce(query: string, num = 8): Promise<SearchItem[]> {
   try {
     const zai = await ZAI.create();
     const result = await zai.functions.invoke("web_search", { query, num });
@@ -80,6 +108,38 @@ async function webSearch(query: string, num = 8): Promise<SearchItem[]> {
   }
 }
 
+/** Search with retries + backoff so one rate-limit blip never kills a query. */
+async function webSearchResilient(query: string, num = 8, retries = 2): Promise<SearchItem[]> {
+  let items = await webSearchOnce(query, num);
+  for (let attempt = 0; attempt < retries && items.length === 0; attempt++) {
+    await sleep(1200 * (attempt + 1)); // 1.2s, 2.4s backoff
+    items = await webSearchOnce(query, num);
+  }
+  return items;
+}
+
+/**
+ * Run searches in small chunks (2 concurrent + 500ms gap between chunks).
+ * Keeps us well under search rate limits while staying reasonably fast.
+ */
+async function runSearches(queries: string[]): Promise<{ results: SearchItem[]; succeeded: number }> {
+  const results: SearchItem[] = [];
+  let succeeded = 0;
+  const CHUNK = 2;
+  for (let i = 0; i < queries.length; i += CHUNK) {
+    const chunk = queries.slice(i, i + CHUNK);
+    const settled = await Promise.allSettled(chunk.map((q) => webSearchResilient(q)));
+    for (const s of settled) {
+      if (s.status === "fulfilled" && s.value.length > 0) {
+        results.push(...s.value);
+        succeeded++;
+      }
+    }
+    if (i + CHUNK < queries.length) await sleep(500);
+  }
+  return { results, succeeded };
+}
+
 /** Fallback business types (Arceus India = packaging machinery buyers) */
 const DEFAULT_BUSINESS_TYPES = [
   "food & snacks manufacturers",
@@ -88,67 +148,126 @@ const DEFAULT_BUSINESS_TYPES = [
   "FMCG co-packers",
 ];
 
+export const LEAD_TYPES = [
+  "manufacturer",
+  "dealer",
+  "distributor",
+  "wholesaler",
+  "retailer",
+  "exporter",
+  "service provider",
+] as const;
+
+export const BUSINESS_SIZES = [
+  { key: "msme", label: "Micro / Small (MSME)", query: "MSME small scale" },
+  { key: "medium", label: "Medium", query: "mid-size" },
+  { key: "large", label: "Large", query: "large" },
+  { key: "enterprise", label: "Enterprise", query: "enterprise" },
+] as const;
+
 function buildQueries(p: {
   businessTypes: string[];
+  country: string;
+  state: string;
+  district: string;
   city: string;
   area: string;
   pincode: string;
+  leadType: string;
+  businessSize: string;
   hint: string;
 }): string[] {
   const queries: string[] = [];
-  const place = [p.area, p.city, p.pincode].filter(Boolean).join(" ");
-  const locPhrase = place || "India";
+  const btSuffix = [p.leadType, p.businessSize].filter(Boolean).join(" ");
+  const place = [p.area, p.city, p.district, p.state].filter(Boolean).join(", ");
+  const full = [place, p.pincode, p.country].filter(Boolean).join(" ");
 
   for (const bt of p.businessTypes) {
+    const target = btSuffix ? `${bt} ${btSuffix}` : bt;
+    // precise area/pin code targeting
     if (p.pincode || p.area) {
-      queries.push(`${bt} ${place} contact phone email`);
-      queries.push(`${bt} near ${p.area || p.pincode} ${p.city} owner mobile number`);
+      queries.push(`${target} ${place} ${p.pincode} ${p.country} contact phone email`);
+      queries.push(`${target} near ${p.area || p.pincode} ${p.city || p.district || p.state} owner mobile number`);
     } else {
-      queries.push(`${bt} ${p.city || "India"} contact phone email`);
+      queries.push(`${target} ${place || p.country} contact phone email`);
     }
-    queries.push(`${bt} ${p.pincode ? p.pincode + " " : ""}${p.city || "India"} IndiaMART JustDial listing`);
+    // directory flavoured (IndiaMART / JustDial / trade directories)
+    queries.push(`${target} ${p.pincode ? p.pincode + " " : ""}${p.city || p.district || p.state || ""} ${p.country} IndiaMART JustDial listing`);
+    // state level association / MSME directory
+    if (p.state && !p.area && !p.pincode) {
+      queries.push(`${bt} ${btSuffix} ${p.state} MSME industry directory contact list`);
+    }
   }
 
   if (p.hint) {
-    queries.push(`${p.hint} ${locPhrase} contact details`);
+    queries.push(`${p.hint} ${[place, p.pincode, p.country].filter(Boolean).join(" ")} contact details`);
   }
   if (!p.businessTypes.length) {
-    queries.push(`manufacturing companies ${locPhrase} contact list`);
-    queries.push(`small scale industries ${locPhrase} directory phone email`);
+    queries.push(`manufacturing companies ${full} contact list`);
+    queries.push(`small scale industries ${full} directory phone email`);
   }
 
-  // Dedupe + cap (each query = 1 web search call, keep it fast)
-  return Array.from(new Set(queries.map((q) => q.replace(/\s+/g, " ").trim()))).slice(0, 8);
+  // dedupe + cap (keep within rate-limit budget)
+  return Array.from(new Set(queries.map((q) => q.replace(/\s+/g, " ").trim()))).slice(0, 10);
 }
 
 export async function scrapeLeads(opts: ScrapeParams): Promise<ScrapeResult> {
-  const count = Math.max(1, Math.min(40, Number(opts.count) || 12));
+  const count = Math.max(1, Math.min(50, Number(opts.count) || 12));
   const businessTypes = (opts.businessTypes || [])
     .map((b) => String(b).trim())
     .filter(Boolean)
     .slice(0, 6);
+  const country = opts.country?.trim() || "India";
+  const state = opts.state?.trim() || "";
+  const district = opts.district?.trim() || "";
   const city = opts.city?.trim() || "";
   const area = opts.area?.trim() || "";
   const pincode = opts.pincode?.replace(/\D/g, "").slice(0, 6) || "";
+  const leadType = opts.leadType?.trim() || "";
+  const sizeMeta = BUSINESS_SIZES.find((s) => s.key === opts.businessSize);
+  const businessSize = sizeMeta?.query || "";
   const hint = opts.hint?.trim() || "";
   const minScore = Math.max(0, Math.min(100, Number(opts.minScore) || 0));
   const needPhone = Boolean(opts.hasPhone);
   const needEmail = Boolean(opts.hasEmail);
+  const needWebsite = Boolean(opts.hasWebsite);
 
   const effectiveTypes = businessTypes.length ? businessTypes : DEFAULT_BUSINESS_TYPES;
-  const queries = buildQueries({ businessTypes: effectiveTypes, city, area, pincode, hint });
+  const queries = buildQueries({
+    businessTypes: effectiveTypes,
+    country,
+    state,
+    district,
+    city,
+    area,
+    pincode,
+    leadType,
+    businessSize,
+    hint,
+  });
 
-  // ---- Step 1: live web search ----
-  const searchBatches = await Promise.allSettled(queries.map((q) => webSearch(q, 8)));
-  const searchResults: SearchItem[] = searchBatches.flatMap((b) => (b.status === "fulfilled" ? b.value : []));
+  // ---- Step 1: resilient live web search (chunked, retried) ----
+  const { results: searchResults, succeeded } = await runSearches(queries);
   const usedSearch = searchResults.length > 0;
 
   const systemPrompt =
-    "You are a meticulous B2B lead scraping assistant for Indian local business data. Return ONLY valid JSON, no commentary. Lead objects must follow the schema: " +
-    '{"name": string (business name), "company": string|null, "contactPerson": string|null, "email": string|null, "phone": string|null, "whatsapp": string|null, "address": string|null, "area": string|null (locality/industrial area), "city": string|null, "pincode": string|null, "businessType": string|null, "website": string|null, "sourceUrl": string|null, "score": number, "reason": string}. ' +
-    "score = 60-100 relevance. reason = one short sentence. Extract contact details ONLY when present in the results - NEVER invent emails, phone numbers or pincodes.";
+    "You are a meticulous B2B lead scraping assistant for local business data. Return ONLY valid JSON, no commentary. Lead objects must follow the schema: " +
+    '{"name": string (business name), "company": string|null, "contactPerson": string|null, "email": string|null, "phone": string|null, "whatsapp": string|null, "address": string|null, "area": string|null (locality/industrial area), "city": string|null, "district": string|null, "state": string|null, "country": string|null, "pincode": string|null, "businessType": string|null, "leadType": string|null (manufacturer/dealer/distributor/wholesaler/retailer/exporter/service provider), "businessSize": string|null, "website": string|null, "sourceUrl": string|null, "score": number, "reason": string}. ' +
+    "score = 60-100 relevance. reason = one short sentence. Extract contact details ONLY when present in the results - NEVER invent emails, phone numbers, websites or pincodes.";
 
   let rawLeads: ScrapedLead[] = [];
+  let extractionOk = false;
+
+  const locationSpec = [
+    area ? `- Area/locality: ${area}` : "",
+    city ? `- City: ${city}` : "",
+    district ? `- District: ${district}` : "",
+    state ? `- State: ${state}` : "",
+    pincode ? `- Pin code: ${pincode} (only leads plausibly inside or serving this pin code zone)` : "",
+    country ? `- Country: ${country}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   if (usedSearch) {
     const digest = searchResults
@@ -159,10 +278,12 @@ export async function scrapeLeads(opts: ScrapeParams): Promise<ScrapeResult> {
       { role: "system", content: systemPrompt },
       {
         role: "user",
-        content: `Below are live web search results from India. Extract up to ${Math.ceil(count * 1.8)} DISTINCT business leads matching these filters:
+        content: `Below are live web search results. Extract up to ${Math.ceil(count * 1.8)} DISTINCT business leads matching:
 - Business types wanted: ${effectiveTypes.join(", ")}
-${area ? `- Area/locality: ${area}\n` : ""}${city ? `- City: ${city}\n` : ""}${pincode ? `- Pincode: ${pincode} (only leads plausibly inside or serving this pin code zone)\n` : ""}${hint ? `- Extra hint: ${hint}\n` : ""}
-If a lead has no email/phone in the snippet, still include it but leave those fields null (the user can filter later).
+${leadType ? `- Lead type: ONLY ${leadType}s (skip anything else)\n` : ""}${businessSize ? `- Business size: ${businessSize}\n` : ""}
+${locationSpec}
+${hint ? `- Extra hint: ${hint}\n` : ""}
+If a lead has no email/phone/website in the snippet, still include it but leave those fields null (the user can filter later).
 
 --- SEARCH RESULTS ---
 ${digest}
@@ -170,31 +291,43 @@ ${digest}
 Respond with JSON only: {"leads": [ ... ]}`,
       },
     ];
-    const routed2 = await aiChat(step2);
-    if (routed2.ok) {
-      const parsed = extractJson<{ leads?: ScrapedLead[] }>(routed2.content);
-      rawLeads = parsed?.leads || [];
+
+    // extraction with 1 retry - provider chain + retry = very unlikely to fail
+    for (let attempt = 0; attempt < 2 && !extractionOk; attempt++) {
+      const routed = await aiChat(attempt === 0 ? step2 : step2.map((m) => ({ ...m })));
+      if (routed.ok) {
+        const parsed = extractJson<{ leads?: ScrapedLead[] }>(routed.content);
+        if (parsed?.leads?.length) {
+          rawLeads = parsed.leads;
+          extractionOk = true;
+        }
+      }
     }
   }
 
   // Fallback: AI-knowledge prospects (clearly flagged, no invented contacts)
+  let usedFallback = false;
   if (rawLeads.length < 3) {
+    usedFallback = true;
     const step3: AiMessage[] = [
       { role: "system", content: systemPrompt },
       {
         role: "user",
-        content: `No usable web results. Generate ${count} realistic PROSPECT businesses matching:
+        content: `No usable web results were found. Generate ${count} realistic PROSPECT businesses matching:
 - Business types: ${effectiveTypes.join(", ")}
-${area ? `- Area: ${area}\n` : ""}${city ? `- City: ${city}\n` : ""}${pincode ? `- Pincode zone: ${pincode}\n` : ""}
-Use real industrial areas/market names known for these businesses in India. Invent NO emails or phone numbers (leave null). In "reason" clearly say "Directory prospect - verify details before outreach". Set sourceUrl null.
+${leadType ? `- Lead type: ${leadType}\n` : ""}${businessSize ? `- Business size: ${businessSize}\n` : ""}
+${locationSpec}
+Use real industrial areas / market names / clusters known for these businesses${country === "India" ? " in India" : ` in ${country}`}. Invent NO emails or phone numbers (leave null). In "reason" clearly say "Directory prospect - verify details before outreach". Set sourceUrl null.
 
 Respond with JSON only: {"leads": [ ... ]}`,
       },
     ];
-    const routed3 = await aiChat(step3);
-    if (routed3.ok) {
-      const parsed = extractJson<{ leads?: ScrapedLead[] }>(routed3.content);
-      rawLeads = rawLeads.concat(parsed?.leads || []);
+    for (let attempt = 0; attempt < 2 && rawLeads.length < 3; attempt++) {
+      const routed3 = await aiChat(step3);
+      if (routed3.ok) {
+        const parsed = extractJson<{ leads?: ScrapedLead[] }>(routed3.content);
+        if (parsed?.leads?.length) rawLeads = rawLeads.concat(parsed.leads);
+      }
     }
   }
 
@@ -211,12 +344,14 @@ Respond with JSON only: {"leads": [ ... ]}`,
     if (!l || !l.name || typeof l.name !== "string") continue;
     const email = typeof l.email === "string" && l.email.includes("@") ? l.email.trim() : undefined;
     const phone = typeof l.phone === "string" && l.phone.replace(/\D/g, "").length >= 10 ? l.phone.trim() : undefined;
+    const website = typeof l.website === "string" && l.website.startsWith("http") ? l.website.trim() : undefined;
     const score = Math.max(1, Math.min(100, Math.round(Number(l.score) || 60)));
 
     // user filters
     if (score < minScore) { droppedCount++; continue; }
     if (needPhone && !phone) { droppedCount++; continue; }
     if (needEmail && !email) { droppedCount++; continue; }
+    if (needWebsite && !website) { droppedCount++; continue; }
 
     // CRM dedupe
     const phoneKey = phone?.replace(/\D/g, "");
@@ -240,14 +375,30 @@ Respond with JSON only: {"leads": [ ... ]}`,
       address: typeof l.address === "string" && l.address.trim() ? l.address.slice(0, 240) : undefined,
       area: typeof l.area === "string" && l.area.trim() ? l.area.slice(0, 120) : undefined,
       city: typeof l.city === "string" && l.city.trim() ? l.city.slice(0, 80) : undefined,
+      district: typeof l.district === "string" && l.district.trim() ? l.district.slice(0, 80) : undefined,
+      state: typeof l.state === "string" && l.state.trim() ? l.state.slice(0, 80) : undefined,
+      country: typeof l.country === "string" && l.country.trim() ? l.country.slice(0, 80) : undefined,
       pincode: typeof l.pincode === "string" ? l.pincode.replace(/\D/g, "").slice(0, 6) || undefined : undefined,
       businessType: typeof l.businessType === "string" && l.businessType.trim() ? l.businessType.slice(0, 80) : undefined,
-      website: typeof l.website === "string" && l.website.startsWith("http") ? l.website.slice(0, 200) : undefined,
+      leadType: typeof l.leadType === "string" && l.leadType.trim() ? l.leadType.slice(0, 40) : undefined,
+      businessSize: typeof l.businessSize === "string" && l.businessSize.trim() ? l.businessSize.slice(0, 40) : undefined,
+      website,
       sourceUrl: typeof l.sourceUrl === "string" && l.sourceUrl.startsWith("http") ? l.sourceUrl.slice(0, 300) : undefined,
       score,
       reason: typeof l.reason === "string" ? l.reason.slice(0, 240) : "Relevant prospect",
     });
     if (leads.length >= count) break;
+  }
+
+  // calm notes instead of failures
+  let note: string | undefined;
+  if (!usedSearch) {
+    note =
+      "Live web search is temporarily unavailable (rate limits / network) - leads are AI-generated directory-style prospects. Verify contact details before outreach. Thodi der baad dobara scrape karo toh live data milega.";
+  } else if (usedFallback) {
+    note = `Live search ne ${succeeded}/${queries.length} queries se kaafi data diya but usable leads kam the - AI knowledge se directory-style prospects add kiye. In details ko verify karo.`;
+  } else if (succeeded < queries.length) {
+    note = `${succeeded}/${queries.length} searches succeed hue (baaki retry ke baad bhi rate-limited the) - results incomplete ho sakte hain.`;
   }
 
   return {
@@ -256,8 +407,12 @@ Respond with JSON only: {"leads": [ ... ]}`,
     provider: usedSearch ? "live-web-search" : "ai-knowledge",
     usedSearch,
     droppedCount,
-    note: usedSearch
-      ? undefined
-      : "Live search returned nothing usable - leads are AI-generated directory-style prospects. Verify contact details before outreach.",
+    reliability: {
+      searchesPlanned: queries.length,
+      searchesSucceeded: succeeded,
+      extractionOk,
+      usedFallback,
+    },
+    note,
   };
 }

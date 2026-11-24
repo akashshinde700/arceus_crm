@@ -62,12 +62,61 @@ const BT_PRESETS = [
   "Water & bottling plants",
 ];
 
-const COUNT_OPTIONS = ["10", "15", "20", "30", "40"] as const;
+const COUNT_OPTIONS = ["10", "15", "20", "30", "40", "50"] as const;
 const SCORE_OPTIONS = [
   { value: "0", label: "Any score" },
   { value: "60", label: "60+ (warm)" },
   { value: "75", label: "75+ (hot)" },
   { value: "85", label: "85+ (best only)" },
+] as const;
+
+const COUNTRIES = [
+  "India",
+  "UAE",
+  "Saudi Arabia",
+  "USA",
+  "UK",
+  "Singapore",
+  "Australia",
+  "Canada",
+  "Germany",
+  "Qatar",
+  "Oman",
+  "Kuwait",
+  "Nepal",
+  "Bangladesh",
+  "Sri Lanka",
+  "Kenya",
+  "Nigeria",
+  "South Africa",
+  "Indonesia",
+  "Malaysia",
+] as const;
+
+const INDIAN_STATES = [
+  "Andhra Pradesh", "Assam", "Bihar", "Chhattisgarh", "Delhi", "Goa", "Gujarat", "Haryana",
+  "Himachal Pradesh", "Jammu & Kashmir", "Jharkhand", "Karnataka", "Kerala", "Madhya Pradesh",
+  "Maharashtra", "Odisha", "Punjab", "Rajasthan", "Tamil Nadu", "Telangana", "Uttar Pradesh",
+  "Uttarakhand", "West Bengal",
+] as const;
+
+const LEAD_TYPE_OPTIONS = [
+  { value: "ANY", label: "Any type" },
+  { value: "manufacturer", label: "Manufacturer" },
+  { value: "dealer", label: "Dealer" },
+  { value: "distributor", label: "Distributor" },
+  { value: "wholesaler", label: "Wholesaler" },
+  { value: "retailer", label: "Retailer" },
+  { value: "exporter", label: "Exporter" },
+  { value: "service provider", label: "Service provider" },
+] as const;
+
+const SIZE_OPTIONS = [
+  { value: "ANY", label: "Any size" },
+  { value: "msme", label: "Micro / Small (MSME)" },
+  { value: "medium", label: "Medium" },
+  { value: "large", label: "Large" },
+  { value: "enterprise", label: "Enterprise" },
 ] as const;
 
 const STATUS_STEPS = [
@@ -84,6 +133,12 @@ interface ScrapeResponse {
   provider?: string;
   usedSearch?: boolean;
   droppedCount?: number;
+  reliability?: {
+    searchesPlanned: number;
+    searchesSucceeded: number;
+    extractionOk: boolean;
+    usedFallback: boolean;
+  };
   note?: string;
   error?: string;
 }
@@ -206,11 +261,27 @@ function LeadRow({
               {[lead.company, lead.contactPerson ? `Contact: ${lead.contactPerson}` : ""].filter(Boolean).join(" - ")}
             </p>
           )}
-          {(lead.area || lead.city || lead.pincode) && (
+          {(lead.area || lead.city || lead.district || lead.state || lead.pincode || (lead.country && lead.country !== "India")) && (
             <p className="inline-flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
               <MapPin className="h-3 w-3 shrink-0" />
-              {[lead.area, lead.city, lead.pincode ? `PIN ${lead.pincode}` : ""].filter(Boolean).join(", ")}
+              {[lead.area, lead.city, lead.district, lead.state, lead.pincode ? `PIN ${lead.pincode}` : "", lead.country && lead.country !== "India" ? lead.country : ""]
+                .filter(Boolean)
+                .join(", ")}
             </p>
+          )}
+          {(lead.leadType || lead.businessSize) && (
+            <div className="flex flex-wrap gap-1.5">
+              {lead.leadType && (
+                <span className="rounded bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-700 dark:bg-violet-500/10 dark:text-violet-300">
+                  {lead.leadType}
+                </span>
+              )}
+              {lead.businessSize && (
+                <span className="rounded bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:bg-sky-500/10 dark:text-sky-300">
+                  {lead.businessSize}
+                </span>
+              )}
+            </div>
           )}
           {(lead.email || lead.phone || lead.website) && (
             <div className="flex flex-wrap gap-x-3 gap-y-0.5">
@@ -276,13 +347,19 @@ export function LeadScraperDialog({
   // form state
   const [businessTypes, setBusinessTypes] = useState<string[]>([]);
   const [customBt, setCustomBt] = useState("");
+  const [country, setCountry] = useState<string>("India");
+  const [stateName, setStateName] = useState("");
+  const [district, setDistrict] = useState("");
   const [city, setCity] = useState("");
   const [area, setArea] = useState("");
   const [pincode, setPincode] = useState("");
+  const [leadType, setLeadType] = useState<string>("ANY");
+  const [businessSize, setBusinessSize] = useState<string>("ANY");
   const [count, setCount] = useState<string>("15");
   const [minScore, setMinScore] = useState<string>("0");
   const [hasPhone, setHasPhone] = useState(false);
   const [hasEmail, setHasEmail] = useState(false);
+  const [hasWebsite, setHasWebsite] = useState(false);
   const [scrapedById, setScrapedById] = useState<string>("NONE");
   const [assignId, setAssignId] = useState<string>("NONE");
 
@@ -376,11 +453,12 @@ export function LeadScraperDialog({
   }
 
   async function handleScrape() {
-    if (businessTypes.length === 0 && !city.trim() && !area.trim() && !pincode.trim()) {
+    const hasLocation = Boolean(country.trim() && country !== "India") || stateName.trim() || district.trim() || city.trim() || area.trim() || pincode.trim();
+    if (businessTypes.length === 0 && !hasLocation) {
       toast({
         variant: "destructive",
         title: "Kuch toh chuno",
-        description: "Business type chip select karo, ya area / pin code / city daalo.",
+        description: "Business type chip select karo, ya country/state/district/city/area/pin code mein se kuch daalo.",
       });
       return;
     }
@@ -391,13 +469,19 @@ export function LeadScraperDialog({
         method: "POST",
         body: JSON.stringify({
           businessTypes,
+          country: country.trim() || undefined,
+          state: stateName.trim() || undefined,
+          district: district.trim() || undefined,
           city: city.trim() || undefined,
           area: area.trim() || undefined,
           pincode: pincode.trim() || undefined,
+          leadType: leadType !== "ANY" ? leadType : undefined,
+          businessSize: businessSize !== "ANY" ? businessSize : undefined,
           count: Number(count),
           minScore: Number(minScore) || 0,
           hasPhone,
           hasEmail,
+          hasWebsite,
           scrapedById: scrapedById !== "NONE" ? scrapedById : undefined,
         }),
       });
@@ -406,7 +490,7 @@ export function LeadScraperDialog({
         // friendly message when everything was dropped by the user's own filters
         throw new Error(
           res.droppedCount
-            ? `${res.droppedCount} results mile but aapke filters/duplicates ne sab drop kar diye. Filters relax karo (Phone/Email ho hatao), score kam karo ya count badhao.`
+            ? `${res.droppedCount} results mile but aapke filters/duplicates ne sab drop kar diye. Filters relax karo (Phone/Email/Website ho hatao), score kam karo ya count badhao.`
             : res.error || "No leads found - try a wider area, different business type, ya filters thoda relax karo."
         );
       }
@@ -416,11 +500,14 @@ export function LeadScraperDialog({
       setNote(res.note ?? "");
       setJobId(res.jobId ?? null);
       setSelected(new Set(res.leads.map((_, i) => i)));
+      const rel = res.reliability;
       toast({
         title: `${res.leads.length} leads scraped`,
-        description: res.droppedCount
-          ? `${res.droppedCount} duplicates/low-score results auto-skipped.`
-          : undefined,
+        description: rel
+          ? `${rel.searchesSucceeded}/${rel.searchesPlanned} searches live chale${rel.usedFallback ? " + AI fallback se results complete kiye" : ""}${res.droppedCount ? ` - ${res.droppedCount} duplicates/low-score auto-skipped` : ""}.`
+          : res.droppedCount
+            ? `${res.droppedCount} duplicates/low-score results auto-skipped.`
+            : undefined,
       });
     } catch (err) {
       toast({
@@ -476,13 +563,19 @@ export function LeadScraperDialog({
   function resetForm() {
     setBusinessTypes([]);
     setCustomBt("");
+    setCountry("India");
+    setStateName("");
+    setDistrict("");
     setCity("");
     setArea("");
     setPincode("");
+    setLeadType("ANY");
+    setBusinessSize("ANY");
     setCount("15");
     setMinScore("0");
     setHasPhone(false);
     setHasEmail(false);
+    setHasWebsite(false);
   }
 
   function openJobResults(job: ScrapeJob) {
@@ -511,22 +604,38 @@ export function LeadScraperDialog({
   /** One-click re-run of a past scrape: fills the form from the job record and searches again. */
   function rerunJob(job: ScrapeJob) {
     setBusinessTypes(job.businessTypes ? job.businessTypes.split(", ").filter(Boolean) : []);
+    setCountry(job.country || "India");
+    setStateName(job.state ?? "");
+    setDistrict(job.district ?? "");
     setCity(job.city ?? "");
     setArea(job.area ?? "");
     setPincode(job.pincode ?? "");
     try {
-      const f = job.filters ? (JSON.parse(job.filters) as { hasPhone?: boolean; hasEmail?: boolean; minScore?: number; count?: number }) : {};
+      const f = job.filters
+        ? (JSON.parse(job.filters) as {
+            hasPhone?: boolean;
+            hasEmail?: boolean;
+            hasWebsite?: boolean;
+            minScore?: number;
+            count?: number;
+            leadType?: string;
+            businessSize?: string;
+          })
+        : {};
       setHasPhone(Boolean(f.hasPhone));
       setHasEmail(Boolean(f.hasEmail));
+      setHasWebsite(Boolean(f.hasWebsite));
       setMinScore(String(f.minScore || 0));
       setCount(String(f.count || 15));
+      setLeadType(f.leadType || "ANY");
+      setBusinessSize(f.businessSize || "ANY");
     } catch {
       // keep current filter state
     }
     setViewingJob(null);
     setTab("scrape");
     // give React a tick to apply the form state, then auto-run the search
-    window.setTimeout(() => void handleScrape(), 120);
+    window.setTimeout(() => void handleScrape(), 150);
   }
 
   function downloadCsv() {
@@ -538,11 +647,16 @@ export function LeadScraperDialog({
       "Phone",
       "WhatsApp",
       "Email",
+      "Website",
       "City",
+      "District",
+      "State",
+      "Country",
       "Area",
       "Pincode",
       "Business type",
-      "Website",
+      "Lead type",
+      "Business size",
       "Score",
       "Why relevant",
       "Source URL",
@@ -554,11 +668,16 @@ export function LeadScraperDialog({
       l.phone ?? "",
       l.whatsapp ?? "",
       l.email ?? "",
+      l.website ?? "",
       l.city ?? "",
+      l.district ?? "",
+      l.state ?? "",
+      l.country ?? "",
       l.area ?? "",
       l.pincode ?? "",
       l.businessType ?? "",
-      l.website ?? "",
+      l.leadType ?? "",
+      l.businessSize ?? "",
       String(l.score ?? ""),
       l.reason ?? "",
       l.sourceUrl ?? "",
@@ -569,7 +688,7 @@ export function LeadScraperDialog({
     const a = document.createElement("a");
     a.href = url;
     const stamp = new Date().toISOString().slice(0, 10);
-    const loc = [area, city, pincode].filter(Boolean).join("-") || "scrape";
+    const loc = [stateName, district, city, area, pincode].filter(Boolean).join("-") || "scrape";
     a.download = `leads-${loc}-${stamp}.csv`.replace(/\s+/g, "_");
     document.body.appendChild(a);
     a.click();
@@ -639,10 +758,69 @@ export function LeadScraperDialog({
               </div>
             </div>
 
-            {/* Location */}
+            {/* Location hierarchy: Country -> State -> District -> City -> Area -> Pin */}
             <div className="space-y-2">
               <Label className="text-sm font-semibold">2. Kahan se scrape karna hai?</Label>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="ls-country" className="text-xs text-muted-foreground">
+                    Country
+                  </Label>
+                  <Select value={country} onValueChange={setCountry}>
+                    <SelectTrigger id="ls-country" className="h-9 w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {COUNTRIES.map((c) => (
+                        <SelectItem key={c} value={c}>
+                          {c}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="ls-state" className="text-xs text-muted-foreground">
+                    State
+                  </Label>
+                  <Input
+                    id="ls-state"
+                    value={stateName}
+                    onChange={(e) => setStateName(e.target.value)}
+                    list="indian-states"
+                    placeholder="e.g. Rajasthan"
+                    className="h-9"
+                  />
+                  <datalist id="indian-states">
+                    {INDIAN_STATES.map((s) => (
+                      <option key={s} value={s} />
+                    ))}
+                  </datalist>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="ls-district" className="text-xs text-muted-foreground">
+                    District
+                  </Label>
+                  <Input
+                    id="ls-district"
+                    value={district}
+                    onChange={(e) => setDistrict(e.target.value)}
+                    placeholder="e.g. Jaipur District"
+                    className="h-9"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="ls-city" className="text-xs text-muted-foreground">
+                    City
+                  </Label>
+                  <Input
+                    id="ls-city"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    placeholder="e.g. Jaipur"
+                    className="h-9"
+                  />
+                </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="ls-area" className="text-xs text-muted-foreground">
                     Area / Locality
@@ -668,19 +846,10 @@ export function LeadScraperDialog({
                     className="h-9"
                   />
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="ls-city" className="text-xs text-muted-foreground">
-                    City
-                  </Label>
-                  <Input
-                    id="ls-city"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    placeholder="e.g. Jaipur"
-                    className="h-9"
-                  />
-                </div>
               </div>
+              <p className="text-xs text-muted-foreground">
+                Jitna specific location doge utna precise results - sab fields optional hain, jo chahiye bas wahi bharo.
+              </p>
             </div>
 
             {/* Filters */}
@@ -721,6 +890,42 @@ export function LeadScraperDialog({
                     </SelectContent>
                   </Select>
                 </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="ls-leadtype" className="text-xs text-muted-foreground">
+                    Lead type
+                  </Label>
+                  <Select value={leadType} onValueChange={setLeadType}>
+                    <SelectTrigger id="ls-leadtype" className="h-9 w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {LEAD_TYPE_OPTIONS.map((t) => (
+                        <SelectItem key={t.value} value={t.value}>
+                          {t.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="ls-size" className="text-xs text-muted-foreground">
+                    Business size
+                  </Label>
+                  <Select value={businessSize} onValueChange={setBusinessSize}>
+                    <SelectTrigger id="ls-size" className="h-9 w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {SIZE_OPTIONS.map((s) => (
+                        <SelectItem key={s.value} value={s.value}>
+                          {s.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                 <label className="flex cursor-pointer items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm has-[[data-state=checked]]:border-emerald-300 has-[[data-state=checked]]:bg-emerald-50 dark:has-[[data-state=checked]]:bg-emerald-500/10">
                   <Checkbox checked={hasPhone} onCheckedChange={(v) => setHasPhone(Boolean(v))} aria-label="Only leads with phone" />
                   <Phone className="h-3.5 w-3.5 text-muted-foreground" />
@@ -731,9 +936,14 @@ export function LeadScraperDialog({
                   <Mail className="h-3.5 w-3.5 text-muted-foreground" />
                   Email ho
                 </label>
+                <label className="flex cursor-pointer items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm has-[[data-state=checked]]:border-emerald-300 has-[[data-state=checked]]:bg-emerald-50 dark:has-[[data-state=checked]]:bg-emerald-500/10">
+                  <Checkbox checked={hasWebsite} onCheckedChange={(v) => setHasWebsite(Boolean(v))} aria-label="Only leads with website" />
+                  <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" />
+                  Website ho
+                </label>
               </div>
               <p className="text-xs text-muted-foreground">
-                Duplicates aur already-in-CRM leads automatically skip ho jaate hain.
+                Duplicates aur already-in-CRM leads automatically skip ho jaate hain. Contact filters (phone/email/website) ke saath hi wo leads aati hain jinke paas wo details mile hain.
               </p>
             </div>
 
@@ -943,10 +1153,12 @@ export function LeadScraperDialog({
                             {bt}
                           </span>
                         ))}
-                      {(job.area || job.city || job.pincode) && (
+                      {(job.area || job.city || job.district || job.state || job.pincode || (job.country && job.country !== "India")) && (
                         <span className="inline-flex items-center gap-1 rounded bg-muted px-2 py-0.5 text-muted-foreground">
                           <MapPin className="h-3 w-3" />
-                          {[job.area, job.city, job.pincode ? `PIN ${job.pincode}` : ""].filter(Boolean).join(", ")}
+                          {[job.area, job.city, job.district, job.state, job.pincode ? `PIN ${job.pincode}` : "", job.country && job.country !== "India" ? job.country : ""]
+                            .filter(Boolean)
+                            .join(", ")}
                         </span>
                       )}
                     </div>

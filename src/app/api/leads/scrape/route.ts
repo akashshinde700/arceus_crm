@@ -10,16 +10,26 @@ import { scrapeLeads } from "@/lib/lead-scraper";
  * POST              -> run a new scrape:
  *   {
  *     businessTypes?: string[],   // e.g. ["snacks manufacturers", "hotels"]
- *     city?: string,
+ *     country?: string,           // default "India"
+ *     state?: string,             // e.g. "Rajasthan"
+ *     district?: string,          // e.g. "Jaipur District"
+ *     city?: string,              // e.g. "Jaipur"
  *     area?: string,              // locality / industrial area
  *     pincode?: string,           // 6 digit pin code -> scrape that zone
- *     count?: number,             // max leads to return (default 12, max 40)
+ *     leadType?: string,          // manufacturer | dealer | distributor | wholesaler | retailer | exporter | service provider
+ *     businessSize?: string,      // msme | medium | large | enterprise
+ *     count?: number,             // max leads to return (default 12, max 50)
  *     hasPhone?: boolean,         // filter: only leads with a phone number
  *     hasEmail?: boolean,         // filter: only leads with an email
+ *     hasWebsite?: boolean,       // filter: only leads with a website
  *     minScore?: number,          // filter: min lead score 0-100
  *     hint?: string,              // free text extra hint
  *     scrapedById?: string        // team member who ran this scrape
  *   }
+ *
+ * Reliability: scrapeLeads() itself never throws - every search is retried,
+ * searches are chunked to dodge rate limits, and an AI-knowledge fallback
+ * guarantees results even when live search is unavailable.
  */
 export async function GET(req: NextRequest) {
   const id = req.nextUrl.searchParams.get("id");
@@ -47,10 +57,17 @@ export async function POST(req: NextRequest) {
         ? body.businessTypes.split(",").map((s: string) => s.trim()).filter(Boolean)
         : [];
 
-    const hasLocation = Boolean(body.city?.trim() || body.area?.trim() || body.pincode?.trim());
+    const hasLocation = Boolean(
+      body.country?.trim() ||
+        body.state?.trim() ||
+        body.district?.trim() ||
+        body.city?.trim() ||
+        body.area?.trim() ||
+        body.pincode?.trim()
+    );
     if (businessTypes.length === 0 && !hasLocation && !body.hint?.trim()) {
       return NextResponse.json(
-        { error: "Pick at least one business type, or enter an area / pin code / city to scrape." },
+        { error: "Pick at least one business type, ya country/state/district/city/area/pin code mein se kuch bhi daalo." },
         { status: 400 }
       );
     }
@@ -59,14 +76,20 @@ export async function POST(req: NextRequest) {
     job = await db.scrapeJob.create({
       data: {
         businessTypes: businessTypes.join(", "),
+        country: body.country?.trim() || "India",
+        state: body.state?.trim() || null,
+        district: body.district?.trim() || null,
         city: body.city?.trim() || null,
         area: body.area?.trim() || null,
         pincode: body.pincode?.trim() || null,
         filters: JSON.stringify({
           hasPhone: Boolean(body.hasPhone),
           hasEmail: Boolean(body.hasEmail),
+          hasWebsite: Boolean(body.hasWebsite),
           minScore: Number(body.minScore) || 0,
           count: Number(body.count) || 12,
+          leadType: body.leadType?.trim() || "",
+          businessSize: body.businessSize?.trim() || "",
           hint: body.hint?.trim() || "",
         }),
         status: "RUNNING",
@@ -76,12 +99,18 @@ export async function POST(req: NextRequest) {
 
     const result = await scrapeLeads({
       businessTypes,
+      country: body.country,
+      state: body.state,
+      district: body.district,
       city: body.city,
       area: body.area,
       pincode: body.pincode,
+      leadType: body.leadType,
+      businessSize: body.businessSize,
       count: body.count,
       hasPhone: body.hasPhone,
       hasEmail: body.hasEmail,
+      hasWebsite: body.hasWebsite,
       minScore: body.minScore,
       hint: body.hint,
     });
