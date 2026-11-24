@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   MoreHorizontal,
   Pencil,
+  Phone,
   Plus,
   RefreshCw,
   ShieldAlert,
@@ -147,12 +148,12 @@ function MiniCount({
   alert?: boolean;
 }) {
   return (
-    <Card className={cn("gap-1 p-4", alert && count > 0 && "border-rose-300 dark:border-rose-500/40")}>
+    <Card className={cn("gap-1 p-3 sm:p-4", alert && count > 0 && "border-rose-300 dark:border-rose-500/40")}>
       <div className="flex items-center gap-2">
         <span className={cn("h-2 w-2 shrink-0 rounded-full", dot)} aria-hidden />
-        <span className="truncate text-xs font-medium text-muted-foreground">{label}</span>
+        <span className="truncate text-[11px] font-medium text-muted-foreground sm:text-xs">{label}</span>
       </div>
-      <p className={cn("text-2xl font-semibold tabular-nums", count > 0 ? tone : "text-foreground")}>{count}</p>
+      <p className={cn("text-xl font-semibold tabular-nums sm:text-2xl", count > 0 ? tone : "text-foreground")}>{count}</p>
     </Card>
   );
 }
@@ -188,7 +189,7 @@ function FollowUpRow({
       <Button
         variant="ghost"
         size="icon"
-        className="h-8 w-8 shrink-0 rounded-full p-0"
+        className="h-10 w-10 shrink-0 rounded-full p-0"
         aria-label={completed ? `Mark ${fu.title} as pending` : `Mark ${fu.title} as completed`}
         onClick={() => onToggle(fu)}
       >
@@ -250,9 +251,19 @@ function FollowUpRow({
           <MemberAvatar name={fu.assignedTo?.name} color={fu.assignedTo?.color} size="xs" />
         </div>
       </div>
+      {!completed && fu.type === "CALL" && contact?.phone && (
+        <a
+          href={`tel:${contact.phone.replace(/[^\d+]/g, "")}`}
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-emerald-600 transition-colors hover:bg-emerald-50 active:bg-emerald-100 dark:text-emerald-400 dark:hover:bg-emerald-500/10"
+          aria-label={`Call ${contact.name} now`}
+          title={`Call ${contact.name}`}
+        >
+          <Phone className="h-4.5 w-4.5" />
+        </a>
+      )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0" aria-label="Follow-up actions">
+          <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" aria-label="Follow-up actions">
             <MoreHorizontal className="h-4 w-4" />
           </Button>
         </DropdownMenuTrigger>
@@ -574,7 +585,7 @@ export function FollowUpsView() {
         }
       />
 
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-3 gap-2 sm:gap-4">
         <MiniCount label="Overdue" count={counts.overdue} dot="bg-rose-500" tone="text-rose-600 dark:text-rose-400" alert />
         <MiniCount label="Due today" count={counts.today} dot="bg-amber-500" tone="text-amber-600 dark:text-amber-400" />
         <MiniCount label="Upcoming" count={counts.upcoming} dot="bg-emerald-500" tone="text-emerald-600 dark:text-emerald-400" />
@@ -675,8 +686,8 @@ export function FollowUpsView() {
               {editing ? "Update the reminder details below." : "Schedule a callback, email, WhatsApp or task reminder."}
             </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-4">
-            <div className="grid gap-2">
+          <div className="grid grid-cols-1 gap-4">
+            <div className="grid grid-cols-1 gap-2">
               <Label htmlFor="fu-title">Title *</Label>
               <Input
                 id="fu-title"
@@ -685,7 +696,7 @@ export function FollowUpsView() {
                 placeholder="e.g. Follow up on proposal"
               />
             </div>
-            <div className="grid gap-2">
+            <div className="grid grid-cols-1 gap-2">
               <Label htmlFor="fu-description">Description</Label>
               <Textarea
                 id="fu-description"
@@ -696,7 +707,7 @@ export function FollowUpsView() {
               />
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="grid gap-2">
+              <div className="grid grid-cols-1 gap-2">
                 <Label htmlFor="fu-type">Type</Label>
                 <Select value={form.type} onValueChange={(v) => setForm((f) => ({ ...f, type: v }))}>
                   <SelectTrigger id="fu-type" className="w-full">
@@ -711,7 +722,7 @@ export function FollowUpsView() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="grid gap-2">
+              <div className="grid grid-cols-1 gap-2">
                 <Label htmlFor="fu-priority">Priority</Label>
                 <Select value={form.priority} onValueChange={(v) => setForm((f) => ({ ...f, priority: v }))}>
                   <SelectTrigger id="fu-priority" className="w-full">
@@ -727,7 +738,7 @@ export function FollowUpsView() {
                 </Select>
               </div>
             </div>
-            <div className="grid gap-2">
+            <div className="grid grid-cols-1 gap-2">
               <Label htmlFor="fu-due">Due date &amp; time *</Label>
               <Input
                 id="fu-due"
@@ -736,7 +747,7 @@ export function FollowUpsView() {
                 onChange={(e) => setForm((f) => ({ ...f, due: e.target.value }))}
               />
             </div>
-            <div className="grid gap-2">
+            <div className="grid grid-cols-1 gap-2">
               <Label htmlFor="fu-contact">Contact</Label>
               <Select
                 value={form.contactId}
@@ -757,7 +768,7 @@ export function FollowUpsView() {
               </Select>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="grid gap-2">
+              <div className="grid grid-cols-1 gap-2">
                 <Label htmlFor="fu-deal">Deal (optional)</Label>
                 <Select value={form.dealId} onValueChange={(v) => setForm((f) => ({ ...f, dealId: v }))}>
                   <SelectTrigger id="fu-deal" className="w-full">
@@ -773,7 +784,7 @@ export function FollowUpsView() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="grid gap-2">
+              <div className="grid grid-cols-1 gap-2">
                 <Label htmlFor="fu-assignee">Assign to</Label>
                 <Select value={form.assignedToId} onValueChange={(v) => setForm((f) => ({ ...f, assignedToId: v }))}>
                   <SelectTrigger id="fu-assignee" className="w-full">

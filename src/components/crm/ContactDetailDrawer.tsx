@@ -240,9 +240,9 @@ export function ContactDetailDrawer() {
                         <button
                           aria-label={done ? "Reopen follow-up" : "Complete follow-up"}
                           onClick={() => toggleFollowUp(f)}
-                          className="shrink-0"
+                          className="-m-1.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-muted"
                         >
-                          {done ? <CheckCircle2 className="h-4 w-4 text-emerald-500" /> : <Circle className="h-4 w-4 text-muted-foreground hover:text-emerald-500" />}
+                          {done ? <CheckCircle2 className="h-5 w-5 text-emerald-500" /> : <Circle className="h-5 w-5 text-muted-foreground hover:text-emerald-500" />}
                         </button>
                         <FollowUpTypeIcon type={f.type} className="h-6 w-6" />
                         <div className="min-w-0 flex-1">

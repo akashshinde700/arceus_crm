@@ -2,14 +2,29 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-/** Small fetch helper with JSON + error handling */
+/** Small fetch helper with JSON + error handling.
+ * Adds a 20s timeout so buttons never hang forever on flaky mobile networks,
+ * and a friendly message when the device is offline. */
 export async function apiFetch<T>(url: string, options?: RequestInit): Promise<T> {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    throw new Error("You are offline. Check your internet connection and try again.");
+  }
+  const timeoutSignal = typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(20000) : undefined;
   const res = await fetch(url, {
     ...options,
     headers: {
       "Content-Type": "application/json",
       ...(options?.headers || {}),
     },
+    ...(timeoutSignal && !options?.signal ? { signal: timeoutSignal } : {}),
+  }).catch((e: unknown) => {
+    if (e instanceof DOMException && e.name === "TimeoutError") {
+      throw new Error("Request timed out. Please try again.");
+    }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      throw new Error("You are offline. Check your internet connection and try again.");
+    }
+    throw new Error(e instanceof Error ? e.message : "Network request failed");
   });
   const json = await res.json().catch(() => null);
   if (!res.ok) {

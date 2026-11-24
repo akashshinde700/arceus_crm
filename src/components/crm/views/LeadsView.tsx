@@ -1376,7 +1376,7 @@ export function LeadsView() {
             </div>
           </Panel>
           {/* Mobile skeleton */}
-          <div className="grid gap-3 md:hidden">
+          <div className="grid grid-cols-1 gap-3 md:hidden">
             {Array.from({ length: 3 }).map((_, i) => (
               <Skeleton key={i} className="h-28 w-full rounded-xl" />
             ))}
@@ -1474,16 +1474,24 @@ export function LeadsView() {
                       <TableCell className="hidden lg:table-cell">
                         <div className="space-y-1">
                           {c.email && (
-                            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <a
+                              href={`mailto:${c.email}`}
+                              className="flex items-center gap-1.5 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                              aria-label={`Email ${c.name}`}
+                            >
                               <Mail className="h-3 w-3 shrink-0" />
                               <span className="max-w-[180px] truncate">{c.email}</span>
-                            </span>
+                            </a>
                           )}
                           {c.phone && (
-                            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <a
+                              href={`tel:${c.phone.replace(/[^+\d]/g, "")}`}
+                              className="flex items-center gap-1.5 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                              aria-label={`Call ${c.name}`}
+                            >
                               <Phone className="h-3 w-3 shrink-0" />
                               {c.phone}
-                            </span>
+                            </a>
                           )}
                           {!c.email && !c.phone && <span className="text-xs text-muted-foreground">-</span>}
                         </div>
@@ -1541,7 +1549,7 @@ export function LeadsView() {
           </div>
 
           {/* Mobile card list */}
-          <div className="grid gap-3 md:hidden">
+          <div className="grid grid-cols-1 gap-3 md:hidden">
             {filtered.map((c) => (
               <div
                 key={c.id}
@@ -1604,16 +1612,26 @@ export function LeadsView() {
                     </span>
                   )}
                   {c.phone && (
-                    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                    <a
+                      href={`tel:${c.phone.replace(/[^+\d]/g, "")}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex min-h-[28px] items-center gap-1 rounded px-1 -mx-1 text-xs font-medium text-emerald-600 hover:bg-emerald-50 active:bg-emerald-100 dark:text-emerald-400 dark:hover:bg-emerald-500/10"
+                      aria-label={`Call ${c.name}`}
+                    >
                       <Phone className="h-3 w-3" />
                       {c.phone}
-                    </span>
+                    </a>
                   )}
                   {c.email && (
-                    <span className="inline-flex max-w-full items-center gap-1 text-xs text-muted-foreground">
+                    <a
+                      href={`mailto:${c.email}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex min-h-[28px] max-w-full items-center gap-1 rounded px-1 -mx-1 text-xs text-muted-foreground hover:bg-muted active:bg-muted/70"
+                      aria-label={`Email ${c.name}`}
+                    >
                       <Mail className="h-3 w-3 shrink-0" />
                       <span className="truncate">{c.email}</span>
-                    </span>
+                    </a>
                   )}
                 </div>
                 <div className="mt-3 flex items-center justify-between gap-2">
@@ -1633,7 +1651,7 @@ export function LeadsView() {
           <div className="hidden rounded-xl border bg-card p-2 shadow-sm md:block">
             <div className="flex flex-wrap items-center gap-2">{bulkItems}</div>
           </div>
-          <div className="fixed inset-x-0 bottom-0 z-40 border-t bg-card/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(0,0,0,0.12)] backdrop-blur md:hidden">
+          <div className="fixed inset-x-0 bottom-0 z-50 border-t bg-card/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(0,0,0,0.12)] backdrop-blur md:hidden">
             <div className="flex flex-wrap items-center gap-2">{bulkItems}</div>
           </div>
         </>

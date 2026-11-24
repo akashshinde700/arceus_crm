@@ -1,0 +1,1714 @@
+     1→"use client";
+     2→
+     3→import { useEffect, useMemo, useState } from "react";
+     4→import {
+     5→  Search,
+     6→  Plus,
+     7→  Upload,
+     8→  MoreHorizontal,
+     9→  Mail,
+    10→  MessageCircle,
+    11→  Package,
+    12→  Phone,
+    13→  Pencil,
+    14→  Trash2,
+    15→  Star,
+    16→  Users,
+    17→  FilterX,
+    18→  UserPlus,
+    19→  ThumbsDown,
+    20→  BellOff,
+    21→  RefreshCw,
+    22→  Loader2,
+    23→  Share2,
+    24→  Radar,
+    25→} from "lucide-react";
+    26→import { Badge } from "@/components/ui/badge";
+    27→import { Button } from "@/components/ui/button";
+    28→import { Checkbox } from "@/components/ui/checkbox";
+    29→import { Input } from "@/components/ui/input";
+    30→import { Label } from "@/components/ui/label";
+    31→import { Textarea } from "@/components/ui/textarea";
+    32→import { Skeleton } from "@/components/ui/skeleton";
+    33→import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+    34→import {
+    35→  Dialog,
+    36→  DialogContent,
+    37→  DialogDescription,
+    38→  DialogFooter,
+    39→  DialogHeader,
+    40→  DialogTitle,
+    41→} from "@/components/ui/dialog";
+    42→import {
+    43→  AlertDialog,
+    44→  AlertDialogAction,
+    45→  AlertDialogCancel,
+    46→  AlertDialogContent,
+    47→  AlertDialogDescription,
+    48→  AlertDialogFooter,
+    49→  AlertDialogHeader,
+    50→  AlertDialogTitle,
+    51→} from "@/components/ui/alert-dialog";
+    52→import {
+    53→  DropdownMenu,
+    54→  DropdownMenuContent,
+    55→  DropdownMenuItem,
+    56→  DropdownMenuSeparator,
+    57→  DropdownMenuTrigger,
+    58→} from "@/components/ui/dropdown-menu";
+    59→import {
+    60→  Select,
+    61→  SelectContent,
+    62→  SelectItem,
+    63→  SelectTrigger,
+    64→  SelectValue,
+    65→} from "@/components/ui/select";
+    66→import {
+    67→  Table,
+    68→  TableBody,
+    69→  TableCell,
+    70→  TableHead,
+    71→  TableHeader,
+    72→  TableRow,
+    73→} from "@/components/ui/table";
+    74→import { apiFetch, timeAgo, useApi } from "@/lib/crm-client";
+    75→import { useCrmStore } from "@/lib/store";
+    76→import { useToast } from "@/hooks/use-toast";
+    77→import {
+    78→  ContactAvatar,
+    79→  EmptyState,
+    80→  MemberAvatar,
+    81→  PageHeader,
+    82→  ScoreBar,
+    83→  SourceBadge,
+    84→  Stars,
+    85→  StatusBadge,
+    86→} from "@/components/crm/shared";
+    87→import { CONTACT_STATUSES, LEAD_SOURCES, SOURCE_LABELS, type Contact, type Settings, type TeamMember } from "@/lib/types";
+    88→import { cn } from "@/lib/utils";
+    89→import { LeadScraperDialog } from "./LeadScraperDialog";
+    90→import { ImportDialog } from "./ImportDialog";
+    91→
+    92→/* ---------- shared bits ---------- */
+    93→
+    94→const BULK_STATUSES = ["NEW", "CONTACTED", "QUALIFIED", "CUSTOMER"] as const;
+    95→
+    96→function Panel({ className, children, ...props }: React.ComponentProps<"div">) {
+    97→  return (
+    98→    <div
+    99→      className={cn("rounded-xl border bg-card text-card-foreground shadow-sm p-4 sm:p-6", className)}
+   100→      {...props}
+   101→    >
+   102→      {children}
+   103→    </div>
+   104→  );
+   105→}
+   106→
+   107→interface LeadFormState {
+   108→  name: string;
+   109→  email: string;
+   110→  phone: string;
+   111→  company: string;
+   112→  position: string;
+   113→  city: string;
+   114→  website: string;
+   115→  status: string;
+   116→  source: string;
+   117→  rating: number;
+   118→  score: number;
+   119→  owner: string;
+   120→  tags: string;
+   121→  machineInterest: string;
+   122→  notes: string;
+   123→}
+   124→
+   125→const EMPTY_FORM: LeadFormState = {
+   126→  name: "",
+   127→  email: "",
+   128→  phone: "",
+   129→  company: "",
+   130→  position: "",
+   131→  city: "",
+   132→  website: "",
+   133→  status: "NEW",
+   134→  source: "MANUAL",
+   135→  rating: 3,
+   136→  score: 50,
+   137→  owner: "",
+   138→  tags: "",
+   139→  machineInterest: "",
+   140→  notes: "",
+   141→};
+   142→
+   143→function LeadFormDialog({
+   144→  open,
+   145→  onOpenChange,
+   146→  contact,
+   147→  team,
+   148→  onSaved,
+   149→}: {
+   150→  open: boolean;
+   151→  onOpenChange: (open: boolean) => void;
+   152→  contact: Contact | null;
+   153→  team: TeamMember[];
+   154→  onSaved: () => void;
+   155→}) {
+   156→  const { toast } = useToast();
+   157→  const currentUserId = useCrmStore((s) => s.currentUserId);
+   158→  const [form, setForm] = useState<LeadFormState>(EMPTY_FORM);
+   159→  const [saving, setSaving] = useState(false);
+   160→  const [formError, setFormError] = useState<string | null>(null);
+   161→
+   162→  useEffect(() => {
+   163→    if (!open) return;
+   164→    setFormError(null);
+   165→    if (contact) {
+   166→      setForm({
+   167→        name: contact.name,
+   168→        email: contact.email ?? "",
+   169→        phone: contact.phone ?? "",
+   170→        company: contact.company ?? "",
+   171→        position: contact.position ?? "",
+   172→        city: contact.city ?? "",
+   173→        website: contact.website ?? "",
+   174→        status: contact.status || "NEW",
+   175→        source: contact.source || "MANUAL",
+   176→        rating: contact.rating ?? 3,
+   177→        score: contact.score ?? 50,
+   178→        owner: contact.assignedToId ?? "",
+   179→        tags: contact.tags ?? "",
+   180→        machineInterest: contact.machineInterest ?? "",
+   181→        notes: contact.notes ?? "",
+   182→      });
+   183→    } else {
+   184→      setForm(EMPTY_FORM);
+   185→    }
+   186→  }, [contact, open]);
+   187→
+   188→  function update<K extends keyof LeadFormState>(key: K, value: LeadFormState[K]) {
+   189→    setForm((f) => ({ ...f, [key]: value }));
+   190→  }
+   191→
+   192→  async function handleSubmit(e: React.FormEvent) {
+   193→    e.preventDefault();
+   194→    if (!form.name.trim()) {
+   195→      setFormError("Name is required.");
+   196→      return;
+   197→    }
+   198→    setSaving(true);
+   199→    setFormError(null);
+   200→    const payload = {
+   201→      name: form.name.trim(),
+   202→      email: form.email.trim() || null,
+   203→      phone: form.phone.trim() || null,
+   204→      company: form.company.trim() || null,
+   205→      position: form.position.trim() || null,
+   206→      city: form.city.trim() || null,
+   207→      website: form.website.trim() || null,
+   208→      status: form.status,
+   209→      source: form.source,
+   210→      rating: Math.min(5, Math.max(1, Number(form.rating) || 3)),
+   211→      score: Math.min(100, Math.max(0, Number(form.score) || 0)),
+   212→      tags: form.tags.trim(),
+   213→      machineInterest: form.machineInterest.trim() || null,
+   214→      notes: form.notes.trim() || null,
+   215→      assignedToId: form.owner || null,
+   216→      userId: currentUserId,
+   217→    };
+   218→    try {
+   219→      if (contact) {
+   220→        await apiFetch(`/api/contacts/${contact.id}`, { method: "PATCH", body: JSON.stringify(payload) });
+   221→        toast({ title: "Lead updated", description: `${payload.name} was saved.` });
+   222→      } else {
+   223→        await apiFetch("/api/contacts", { method: "POST", body: JSON.stringify(payload) });
+   224→        toast({ title: "Lead added", description: `${payload.name} is now in your pipeline.` });
+   225→      }
+   226→      onSaved();
+   227→      onOpenChange(false);
+   228→    } catch (err) {
+   229→      setFormError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+   230→    } finally {
+   231→      setSaving(false);
+   232→    }
+   233→  }
+   234→
+   235→  const inputCls = "w-full";
+   236→
+   237→  return (
+   238→    <Dialog open={open} onOpenChange={onOpenChange}>
+   239→      <DialogContent className="max-h-[90vh] gap-0 overflow-y-auto scrollbar-slim sm:max-w-2xl">
+   240→        <DialogHeader className="pb-2">
+   241→          <DialogTitle>{contact ? "Edit lead" : "Add lead"}</DialogTitle>
+   242→          <DialogDescription>
+   243→            {contact
+   244→              ? `Update details for ${contact.name}.`
+   245→              : "Capture a new lead and assign it to a teammate."}
+   246→          </DialogDescription>
+   247→        </DialogHeader>
+   248→        <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-4 py-2 sm:grid-cols-2">
+   249→          <div className="space-y-1.5 sm:col-span-2">
+   250→            <Label htmlFor="lead-name">
+   251→              Name <span className="text-rose-500">*</span>
+   252→            </Label>
+   253→            <Input
+   254→              id="lead-name"
+   255→              value={form.name}
+   256→              onChange={(e) => update("name", e.target.value)}
+   257→              placeholder="Priya Sharma"
+   258→              required
+   259→            />
+   260→          </div>
+   261→          <div className="space-y-1.5">
+   262→            <Label htmlFor="lead-email">Email</Label>
+   263→            <Input
+   264→              id="lead-email"
+   265→              type="email"
+   266→              value={form.email}
+   267→              onChange={(e) => update("email", e.target.value)}
+   268→              placeholder="priya@acme.in"
+   269→            />
+   270→          </div>
+   271→          <div className="space-y-1.5">
+   272→            <Label htmlFor="lead-phone">Phone</Label>
+   273→            <Input
+   274→              id="lead-phone"
+   275→              type="tel"
+   276→              value={form.phone}
+   277→              onChange={(e) => update("phone", e.target.value)}
+   278→              placeholder="+91 98765 43210"
+   279→            />
+   280→          </div>
+   281→          <div className="space-y-1.5">
+   282→            <Label htmlFor="lead-company">Company</Label>
+   283→            <Input
+   284→              id="lead-company"
+   285→              value={form.company}
+   286→              onChange={(e) => update("company", e.target.value)}
+   287→              placeholder="Acme Retail"
+   288→            />
+   289→          </div>
+   290→          <div className="space-y-1.5">
+   291→            <Label htmlFor="lead-position">Position</Label>
+   292→            <Input
+   293→              id="lead-position"
+   294→              value={form.position}
+   295→              onChange={(e) => update("position", e.target.value)}
+   296→              placeholder="Owner"
+   297→            />
+   298→          </div>
+   299→          <div className="space-y-1.5">
+   300→            <Label htmlFor="lead-city">City</Label>
+   301→            <Input
+   302→              id="lead-city"
+   303→              value={form.city}
+   304→              onChange={(e) => update("city", e.target.value)}
+   305→              placeholder="Mumbai"
+   306→            />
+   307→          </div>
+   308→          <div className="space-y-1.5">
+   309→            <Label htmlFor="lead-website">Website</Label>
+   310→            <Input
+   311→              id="lead-website"
+   312→              value={form.website}
+   313→              onChange={(e) => update("website", e.target.value)}
+   314→              placeholder="acme.in"
+   315→            />
+   316→          </div>
+   317→          <div className="space-y-1.5">
+   318→            <Label htmlFor="lead-machine">Machine of interest</Label>
+   319→            <Input
+   320→              id="lead-machine"
+   321→              value={form.machineInterest}
+   322→              onChange={(e) => update("machineInterest", e.target.value)}
+   323→              placeholder="e.g. Auger Filler for Masala powder packing"
+   324→            />
+   325→          </div>
+   326→          <div className="space-y-1.5">
+   327→            <Label>Status</Label>
+   328→            <Select value={form.status} onValueChange={(v) => update("status", v)}>
+   329→              <SelectTrigger className={inputCls} aria-label="Lead status">
+   330→                <SelectValue placeholder="Select status" />
+   331→              </SelectTrigger>
+   332→              <SelectContent>
+   333→                {CONTACT_STATUSES.map((st) => (
+   334→                  <SelectItem key={st} value={st}>
+   335→                    {st.charAt(0) + st.slice(1).toLowerCase()}
+   336→                  </SelectItem>
+   337→                ))}
+   338→              </SelectContent>
+   339→            </Select>
+   340→          </div>
+   341→          <div className="space-y-1.5">
+   342→            <Label>Source</Label>
+   343→            <Select value={form.source} onValueChange={(v) => update("source", v)}>
+   344→              <SelectTrigger className={inputCls} aria-label="Lead source">
+   345→                <SelectValue placeholder="Select source" />
+   346→              </SelectTrigger>
+   347→              <SelectContent>
+   348→                {LEAD_SOURCES.map((src) => (
+   349→                  <SelectItem key={src} value={src}>
+   350→                    {SOURCE_LABELS[src] ?? src.replace(/_/g, " ")}
+   351→                  </SelectItem>
+   352→                ))}
+   353→              </SelectContent>
+   354→            </Select>
+   355→          </div>
+   356→          <div className="space-y-1.5">
+   357→            <Label id="lead-rating-label">Rating</Label>
+   358→            <div className="flex h-9 items-center gap-1" role="group" aria-labelledby="lead-rating-label">
+   359→              {[1, 2, 3, 4, 5].map((n) => (
+   360→                <button
+   361→                  key={n}
+   362→                  type="button"
+   363→                  aria-label={`Rate ${n} star${n === 1 ? "" : "s"}`}
+   364→                  className="rounded p-0.5 transition-transform hover:scale-110"
+   365→                  onClick={() => update("rating", n)}
+   366→                >
+   367→                  <Star
+   368→                    className={cn(
+   369→                      "h-5 w-5",
+   370→                      n <= form.rating ? "fill-amber-400 text-amber-400" : "text-muted-foreground/40"
+   371→                    )}
+   372→                  />
+   373→                </button>
+   374→              ))}
+   375→              <span className="ml-1 text-xs text-muted-foreground">{form.rating}/5</span>
+   376→            </div>
+   377→          </div>
+   378→          <div className="space-y-1.5">
+   379→            <Label htmlFor="lead-score">Score (0-100)</Label>
+   380→            <Input
+   381→              id="lead-score"
+   382→              type="number"
+   383→              min={0}
+   384→              max={100}
+   385→              value={form.score}
+   386→              onChange={(e) => update("score", Number(e.target.value))}
+   387→            />
+   388→          </div>
+   389→          <div className="space-y-1.5">
+   390→            <Label>Owner</Label>
+   391→            <Select
+   392→              value={form.owner || "UNASSIGNED"}
+   393→              onValueChange={(v) => update("owner", v === "UNASSIGNED" ? "" : v)}
+   394→            >
+   395→              <SelectTrigger className={inputCls} aria-label="Lead owner">
+   396→                <SelectValue placeholder="Select owner" />
+   397→              </SelectTrigger>
+   398→              <SelectContent>
+   399→                <SelectItem value="UNASSIGNED">Unassigned</SelectItem>
+   400→                {team.map((m) => (
+   401→                  <SelectItem key={m.id} value={m.id}>
+   402→                    {m.name}
+   403→                  </SelectItem>
+   404→                ))}
+   405→              </SelectContent>
+   406→            </Select>
+   407→          </div>
+   408→          <div className="space-y-1.5">
+   409→            <Label htmlFor="lead-tags">Tags</Label>
+   410→            <Input
+   411→              id="lead-tags"
+   412→              value={form.tags}
+   413→              onChange={(e) => update("tags", e.target.value)}
+   414→              placeholder="hot, followup-q3"
+   415→            />
+   416→            <p className="text-xs text-muted-foreground">Comma separated tags.</p>
+   417→          </div>
+   418→          <div className="space-y-1.5 sm:col-span-2">
+   419→            <Label htmlFor="lead-notes">Notes</Label>
+   420→            <Textarea
+   421→              id="lead-notes"
+   422→              rows={3}
+   423→              value={form.notes}
+   424→              onChange={(e) => update("notes", e.target.value)}
+   425→              placeholder="Context, next steps, pricing discussed..."
+   426→            />
+   427→          </div>
+   428→          {formError && (
+   429→            <p role="alert" className="text-sm text-rose-600 sm:col-span-2 dark:text-rose-400">
+   430→              {formError}
+   431→            </p>
+   432→          )}
+   433→          <DialogFooter className="sm:col-span-2">
+   434→            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
+   435→              Cancel
+   436→            </Button>
+   437→            <Button type="submit" disabled={saving}>
+   438→              {saving ? "Saving..." : contact ? "Save changes" : "Add lead"}
+   439→            </Button>
+   440→          </DialogFooter>
+   441→        </form>
+   442→      </DialogContent>
+   443→    </Dialog>
+   444→  );
+   445→}
+   446→
+   447→/* ---------- Not-Interested helpers ---------- */
+   448→
+   449→function notInterestedState(
+   450→  contact: Contact,
+   451→  cooldownDays: number
+   452→): { cooling: boolean; daysLeft: number } | null {
+   453→  if (!contact.notInterestedAt) return null;
+   454→  const days = Math.max(
+   455→    0,
+   456→    Math.floor((Date.now() - new Date(contact.notInterestedAt).getTime()) / 86_400_000)
+   457→  );
+   458→  const daysLeft = Math.ceil(cooldownDays - days);
+   459→  return { cooling: daysLeft > 0, daysLeft };
+   460→}
+   461→
+   462→function NotInterestedBadges({
+   463→  contact,
+   464→  cooldownDays,
+   465→  mobile = false,
+   466→  onReapproach,
+   467→  reapproaching = false,
+   468→}: {
+   469→  contact: Contact;
+   470→  cooldownDays: number;
+   471→  mobile?: boolean;
+   472→  onReapproach?: () => void;
+   473→  reapproaching?: boolean;
+   474→}) {
+   475→  const state = notInterestedState(contact, cooldownDays);
+   476→  const ready = state !== null && !state.cooling;
+   477→  return (
+   478→    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+   479→      {contact.doNotContact && (
+   480→        <Badge
+   481→          variant="outline"
+   482→          className="border-transparent bg-muted text-muted-foreground"
+   483→          title="All automated email/WhatsApp stopped"
+   484→        >
+   485→          <BellOff className="h-3 w-3" />
+   486→          Muted
+   487→        </Badge>
+   488→      )}
+   489→      {state && state.cooling && (
+   490→        <Badge
+   491→          variant="outline"
+   492→          className="border-transparent bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
+   493→        >
+   494→          Cool-down: {Math.max(0, state.daysLeft)}d left
+   495→        </Badge>
+   496→      )}
+   497→      {state && !state.cooling && (
+   498→        <Badge
+   499→          variant="outline"
+   500→          className="border-transparent bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+   501→        >
+   502→          <RefreshCw className="h-3 w-3" />
+   503→          Ready to re-approach
+   504→        </Badge>
+   505→      )}
+   506→      {ready && onReapproach && (
+   507→        <Button
+   508→          type="button"
+   509→          size="sm"
+   510→          variant="outline"
+   511→          className={cn(
+   512→            "border-emerald-200 text-xs text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 dark:border-emerald-500/30 dark:text-emerald-300 dark:hover:bg-emerald-500/10",
+   513→            mobile ? "h-9 px-3" : "h-7 px-2"
+   514→          )}
+   515→          onClick={(e) => {
+   516→            e.stopPropagation();
+   517→            onReapproach();
+   518→          }}
+   519→          disabled={reapproaching}
+   520→        >
+   521→          <RefreshCw className={cn("h-3 w-3", reapproaching && "animate-spin")} />
+   522→          Re-approach
+   523→        </Button>
+   524→      )}
+   525→    </div>
+   526→  );
+   527→}
+   528→
+   529→/* ---------- forward to team dialog ---------- */
+   530→
+   531→function ForwardDialog({
+   532→  open,
+   533→  onOpenChange,
+   534→  contactIds,
+   535→  team,
+   536→  onForwarded,
+   537→}: {
+   538→  open: boolean;
+   539→  onOpenChange: (open: boolean) => void;
+   540→  contactIds: string[];
+   541→  team: TeamMember[];
+   542→  onForwarded: () => void;
+   543→}) {
+   544→  const { toast } = useToast();
+   545→  const currentUserId = useCrmStore((s) => s.currentUserId);
+   546→  const activeMembers = useMemo(() => team.filter((m) => m.active), [team]);
+   547→  const [memberId, setMemberId] = useState("");
+   548→  const [notify, setNotify] = useState("BOTH");
+   549→  const [note, setNote] = useState("");
+   550→  const [sending, setSending] = useState(false);
+   551→  const [error, setError] = useState<string | null>(null);
+   552→
+   553→  useEffect(() => {
+   554→    if (!open) return;
+   555→    setMemberId("");
+   556→    setNotify("BOTH");
+   557→    setNote("");
+   558→    setError(null);
+   559→  }, [open]);
+   560→
+   561→  async function handleSubmit(e: React.FormEvent) {
+   562→    e.preventDefault();
+   563→    if (!memberId) {
+   564→      setError("Select a team member to forward to.");
+   565→      return;
+   566→    }
+   567→    setSending(true);
+   568→    setError(null);
+   569→    try {
+   570→      const res = await apiFetch<{
+   571→        assigned: number;
+   572→        members: number;
+   573→        whatsappPings: number;
+   574→        emailPings: number;
+   575→      }>("/api/contacts/forward", {
+   576→        method: "POST",
+   577→        body: JSON.stringify({
+   578→          contactIds,
+   579→          memberIds: [memberId],
+   580→          note: note.trim(),
+   581→          notify,
+   582→          userId: currentUserId,
+   583→        }),
+   584→      });
+   585→      const member = activeMembers.find((m) => m.id === memberId);
+   586→      const bits = [
+   587→        `${res.assigned} lead${res.assigned === 1 ? "" : "s"} assigned to ${member?.name ?? "teammate"}`,
+   588→      ];
+   589→      if (res.whatsappPings > 0)
+   590→        bits.push(`${res.whatsappPings} WhatsApp ping${res.whatsappPings === 1 ? "" : "s"}`);
+   591→      if (res.emailPings > 0)
+   592→        bits.push(`${res.emailPings} email ping${res.emailPings === 1 ? "" : "s"}`);
+   593→      toast({ title: "Forwarded to team", description: `${bits.join(" - ")}.` });
+   594→      onForwarded();
+   595→      onOpenChange(false);
+   596→    } catch (err) {
+   597→      setError(err instanceof Error ? err.message : "Forward failed. Please try again.");
+   598→    } finally {
+   599→      setSending(false);
+   600→    }
+   601→  }
+   602→
+   603→  return (
+   604→    <Dialog open={open} onOpenChange={onOpenChange}>
+   605→      <DialogContent className="max-h-[90vh] overflow-y-auto scrollbar-slim sm:max-w-md">
+   606→        <DialogHeader className="pb-2">
+   607→          <DialogTitle>Forward to team</DialogTitle>
+   608→          <DialogDescription>
+   609→            Hand {contactIds.length === 1 ? "1 lead" : `${contactIds.length} leads`} to a teammate. They
+   610→            get an in-app notification and can be pinged on WhatsApp/email.
+   611→          </DialogDescription>
+   612→        </DialogHeader>
+   613→        <form onSubmit={handleSubmit} className="space-y-4 py-2">
+   614→          <div className="space-y-1.5">
+   615→            <Label>Team member</Label>
+   616→            <Select value={memberId || undefined} onValueChange={setMemberId}>
+   617→              <SelectTrigger className="w-full" aria-label="Team member">
+   618→                <SelectValue placeholder="Select teammate" />
+   619→              </SelectTrigger>
+   620→              <SelectContent>
+   621→                {activeMembers.map((m) => (
+   622→                  <SelectItem key={m.id} value={m.id}>
+   623→                    {m.name}
+   624→                  </SelectItem>
+   625→                ))}
+   626→              </SelectContent>
+   627→            </Select>
+   628→          </div>
+   629→          <div className="space-y-1.5">
+   630→            <Label>Notify via</Label>
+   631→            <Select value={notify} onValueChange={setNotify}>
+   632→              <SelectTrigger className="w-full" aria-label="Notification mode">
+   633→                <SelectValue />
+   634→              </SelectTrigger>
+   635→              <SelectContent>
+   636→                <SelectItem value="BOTH">Both (WhatsApp + email)</SelectItem>
+   637→                <SelectItem value="WHATSAPP">WhatsApp only</SelectItem>
+   638→                <SelectItem value="EMAIL">Email only</SelectItem>
+   639→                <SelectItem value="NONE">No notification</SelectItem>
+   640→              </SelectContent>
+   641→            </Select>
+   642→          </div>
+   643→          <div className="space-y-1.5">
+   644→            <Label htmlFor="forward-note">Note (optional)</Label>
+   645→            <Input
+   646→              id="forward-note"
+   647→              value={note}
+   648→              onChange={(e) => setNote(e.target.value)}
+   649→              placeholder="Context for your teammate..."
+   650→            />
+   651→          </div>
+   652→          {activeMembers.length === 0 && (
+   653→            <p className="text-xs text-amber-600 dark:text-amber-400">
+   654→              No active team members found - add one in the Team view first.
+   655→            </p>
+   656→          )}
+   657→          {error && (
+   658→            <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">
+   659→              {error}
+   660→            </p>
+   661→          )}
+   662→          <DialogFooter>
+   663→            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={sending}>
+   664→              Cancel
+   665→            </Button>
+   666→            <Button type="submit" disabled={sending || activeMembers.length === 0}>
+   667→              {sending ? (
+   668→                <Loader2 className="h-4 w-4 animate-spin" />
+   669→              ) : (
+   670→                <UserPlus className="h-4 w-4" />
+   671→              )}
+   672→              {sending ? "Forwarding..." : "Forward"}
+   673→            </Button>
+   674→          </DialogFooter>
+   675→        </form>
+   676→      </DialogContent>
+   677→    </Dialog>
+   678→  );
+   679→}
+   680→
+   681→/* ---------- split leads among team dialog ---------- */
+   682→
+   683→type SplitScope = "NEW" | "UNASSIGNED" | "ALL_OPEN";
+   684→
+   685→const SPLIT_SCOPES: { value: SplitScope; label: string }[] = [
+   686→  { value: "NEW", label: "New leads" },
+   687→  { value: "UNASSIGNED", label: "New + unassigned" },
+   688→  { value: "ALL_OPEN", label: "All open leads" },
+   689→];
+   690→
+   691→function SplitLeadsDialog({
+   692→  open,
+   693→  onOpenChange,
+   694→  team,
+   695→  onDone,
+   696→}: {
+   697→  open: boolean;
+   698→  onOpenChange: (open: boolean) => void;
+   699→  team: TeamMember[];
+   700→  onDone: () => void;
+   701→}) {
+   702→  const { toast } = useToast();
+   703→  const currentUserId = useCrmStore((s) => s.currentUserId);
+   704→  const activeMembers = useMemo(() => team.filter((m) => m.active), [team]);
+   705→  const [scopes, setScopes] = useState<Record<SplitScope, number> | null>(null);
+   706→  const [scope, setScope] = useState<SplitScope>("NEW");
+   707→  const [memberIds, setMemberIds] = useState<Set<string>>(new Set());
+   708→  const [loadingCounts, setLoadingCounts] = useState(false);
+   709→  const [splitting, setSplitting] = useState(false);
+   710→  const [error, setError] = useState<string | null>(null);
+   711→
+   712→  useEffect(() => {
+   713→    if (!open) return;
+   714→    setScope("NEW");
+   715→    setMemberIds(new Set());
+   716→    setError(null);
+   717→    setLoadingCounts(true);
+   718→    apiFetch<{ scopes: Record<SplitScope, number> }>("/api/contacts/distribute")
+   719→      .then((res) => setScopes(res.scopes))
+   720→      .catch(() => setScopes(null))
+   721→      .finally(() => setLoadingCounts(false));
+   722→  }, [open]);
+   723→
+   724→  function toggleMember(id: string) {
+   725→    setMemberIds((prev) => {
+   726→      const next = new Set(prev);
+   727→      if (next.has(id)) next.delete(id);
+   728→      else next.add(id);
+   729→      return next;
+   730→    });
+   731→  }
+   732→
+   733→  async function handleSplit() {
+   734→    if (memberIds.size === 0) {
+   735→      setError("Select at least one team member.");
+   736→      return;
+   737→    }
+   738→    setSplitting(true);
+   739→    setError(null);
+   740→    try {
+   741→      const res = await apiFetch<{
+   742→        assigned: number;
+   743→        allocation: { memberId: string; name: string; count: number }[];
+   744→      }>("/api/contacts/distribute", {
+   745→        method: "POST",
+   746→        body: JSON.stringify({ memberIds: [...memberIds], scope, userId: currentUserId }),
+   747→      });
+   748→      toast({
+   749→        title: `${res.assigned} lead${res.assigned === 1 ? "" : "s"} split across team`,
+   750→        description: res.allocation.map((a) => `${a.name}: ${a.count}`).join(", "),
+   751→      });
+   752→      onOpenChange(false);
+   753→      onDone();
+   754→    } catch (err) {
+   755→      setError(err instanceof Error ? err.message : "Split failed. Please try again.");
+   756→    } finally {
+   757→      setSplitting(false);
+   758→    }
+   759→  }
+   760→
+   761→  const scopeCount = scopes?.[scope];
+   762→
+   763→  return (
+   764→    <Dialog open={open} onOpenChange={onOpenChange}>
+   765→      <DialogContent className="max-h-[90vh] overflow-y-auto scrollbar-slim sm:max-w-md">
+   766→        <DialogHeader className="pb-2">
+   767→          <DialogTitle>Split leads</DialogTitle>
+   768→          <DialogDescription>
+   769→            Deal out a batch of leads evenly across selected teammates - fair shuffle, round-robin
+   770→            split. Every lead gets an activity trail entry.
+   771→          </DialogDescription>
+   772→        </DialogHeader>
+   773→        <div className="space-y-4 py-2">
+   774→          <div className="space-y-1.5">
+   775→            <Label>Which leads</Label>
+   776→            <Select value={scope} onValueChange={(v) => setScope(v as SplitScope)}>
+   777→              <SelectTrigger className="w-full" aria-label="Lead scope to split">
+   778→                <SelectValue />
+   779→              </SelectTrigger>
+   780→              <SelectContent>
+   781→                {SPLIT_SCOPES.map((s) => (
+   782→                  <SelectItem key={s.value} value={s.value}>
+   783→                    {s.label}
+   784→                    {scopes ? ` (${scopes[s.value]})` : ""}
+   785→                  </SelectItem>
+   786→                ))}
+   787→              </SelectContent>
+   788→            </Select>
+   789→            {scopeCount !== undefined && (
+   790→              <p className="text-xs text-muted-foreground">
+   791→                {scopeCount} lead{scopeCount === 1 ? "" : "s"} in this scope will be distributed.
+   792→              </p>
+   793→            )}
+   794→          </div>
+   795→          <div className="space-y-1.5">
+   796→            <Label>Team members</Label>
+   797→            {loadingCounts ? (
+   798→              <div className="flex items-center gap-2 py-2 text-sm text-muted-foreground">
+   799→                <Loader2 className="h-4 w-4 animate-spin" /> Loading...
+   800→              </div>
+   801→            ) : activeMembers.length === 0 ? (
+   802→              <p className="text-xs text-amber-600 dark:text-amber-400">
+   803→                No active team members found - add one in the Team view first.
+   804→              </p>
+   805→            ) : (
+   806→              <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border p-2 scrollbar-slim">
+   807→                {activeMembers.map((m) => (
+   808→                  <div key={m.id} className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm">
+   809→                    <Checkbox
+   810→                      checked={memberIds.has(m.id)}
+   811→                      onCheckedChange={() => toggleMember(m.id)}
+   812→                      aria-label={`Select ${m.name}`}
+   813→                    />
+   814→                    <span className="truncate">{m.name}</span>
+   815→                    <span className="ml-auto shrink-0 text-xs text-muted-foreground">{m.role}</span>
+   816→                  </div>
+   817→                ))}
+   818→              </div>
+   819→            )}
+   820→          </div>
+   821→          {error && (
+   822→            <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">
+   823→              {error}
+   824→            </p>
+   825→          )}
+   826→          <DialogFooter>
+   827→            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={splitting}>
+   828→              Cancel
+   829→            </Button>
+   830→            <Button
+   831→              type="button"
+   832→              onClick={() => void handleSplit()}
+   833→              disabled={splitting || memberIds.size === 0 || activeMembers.length === 0}
+   834→            >
+   835→              {splitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
+   836→              {splitting ? "Splitting..." : "Split leads"}
+   837→            </Button>
+   838→          </DialogFooter>
+   839→        </div>
+   840→      </DialogContent>
+   841→    </Dialog>
+   842→  );
+   843→}
+   844→
+   845→/* ---------- actions dropdown (shared by table rows + mobile cards) ---------- */
+   846→
+   847→function LeadActionsMenu({
+   848→  contact,
+   849→  onEdit,
+   850→  onDelete,
+   851→  onForward,
+   852→}: {
+   853→  contact: Contact;
+   854→  onEdit: (c: Contact) => void;
+   855→  onDelete: (c: Contact) => void;
+   856→  onForward: (c: Contact) => void;
+   857→}) {
+   858→  const openComposeEmail = useCrmStore((s) => s.openComposeEmail);
+   859→  const openWhatsApp = useCrmStore((s) => s.openWhatsApp);
+   860→  return (
+   861→    <DropdownMenu>
+   862→      <DropdownMenuTrigger asChild>
+   863→        <Button
+   864→          variant="ghost"
+   865→          size="icon"
+   866→          className="h-8 w-8 text-muted-foreground"
+   867→          aria-label={`Lead actions for ${contact.name}`}
+   868→          onClick={(e) => e.stopPropagation()}
+   869→        >
+   870→          <MoreHorizontal className="h-4 w-4" />
+   871→        </Button>
+   872→      </DropdownMenuTrigger>
+   873→      <DropdownMenuContent align="end" className="w-44" onClick={(e) => e.stopPropagation()}>
+   874→        <DropdownMenuItem
+   875→          disabled={!contact.email}
+   876→          onClick={() =>
+   877→            openComposeEmail({ contactId: contact.id, name: contact.name, email: contact.email })
+   878→          }
+   879→        >
+   880→          <Mail className="h-4 w-4" /> Email
+   881→        </DropdownMenuItem>
+   882→        <DropdownMenuItem
+   883→          disabled={!contact.phone}
+   884→          onClick={() =>
+   885→            openWhatsApp({ contactId: contact.id, name: contact.name, phone: contact.phone })
+   886→          }
+   887→        >
+   888→          <MessageCircle className="h-4 w-4" /> WhatsApp
+   889→        </DropdownMenuItem>
+   890→        <DropdownMenuItem onClick={() => onForward(contact)}>
+   891→          <UserPlus className="h-4 w-4" /> Forward to team...
+   892→        </DropdownMenuItem>
+   893→        <DropdownMenuSeparator />
+   894→        <DropdownMenuItem onClick={() => onEdit(contact)}>
+   895→          <Pencil className="h-4 w-4" /> Edit
+   896→        </DropdownMenuItem>
+   897→        <DropdownMenuItem variant="destructive" onClick={() => onDelete(contact)}>
+   898→          <Trash2 className="h-4 w-4" /> Delete
+   899→        </DropdownMenuItem>
+   900→      </DropdownMenuContent>
+   901→    </DropdownMenu>
+   902→  );
+   903→}
+   904→
+   905→/* ---------- main view ---------- */
+   906→
+   907→export function LeadsView() {
+   908→  const { toast } = useToast();
+   909→  const dataVersion = useCrmStore((s) => s.dataVersion);
+   910→  const bumpDataVersion = useCrmStore((s) => s.bumpDataVersion);
+   911→  const openContact = useCrmStore((s) => s.openContact);
+   912→  const currentUserId = useCrmStore((s) => s.currentUserId);
+   913→
+   914→  const contacts = useApi<Contact[]>("/api/contacts", [dataVersion]);
+   915→  const team = useApi<TeamMember[]>("/api/team", [dataVersion]);
+   916→  const settingsApi = useApi<Settings>("/api/settings", [dataVersion]);
+   917→
+   918→  const [searchInput, setSearchInput] = useState("");
+   919→  const [search, setSearch] = useState("");
+   920→  const [statusFilter, setStatusFilter] = useState("ALL");
+   921→  const [sourceFilter, setSourceFilter] = useState("ALL");
+   922→  const [ownerFilter, setOwnerFilter] = useState("ALL");
+   923→
+   924→  const [formOpen, setFormOpen] = useState(false);
+   925→  const [editing, setEditing] = useState<Contact | null>(null);
+   926→  const [importOpen, setImportOpen] = useState(false);
+   927→  const [ailOpen, setAilOpen] = useState(false);
+   928→  const [splitOpen, setSplitOpen] = useState(false);
+   929→  const [deleteTarget, setDeleteTarget] = useState<Contact | null>(null);
+   930→  const [deleting, setDeleting] = useState(false);
+   931→
+   932→  // Bulk selection + actions
+   933→  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+   934→  const [bulkBusy, setBulkBusy] = useState(false);
+   935→  const [statusSelectKey, setStatusSelectKey] = useState(0);
+   936→  const [assignSelectKey, setAssignSelectKey] = useState(0);
+   937→  const [forwardOpen, setForwardOpen] = useState(false);
+   938→  const [forwardIds, setForwardIds] = useState<string[]>([]);
+   939→  const [reapproachingId, setReapproachingId] = useState<string | null>(null);
+   940→
+   941→  // Debounce the search box (300ms).
+   942→  useEffect(() => {
+   943→    const t = setTimeout(() => setSearch(searchInput), 300);
+   944→    return () => clearTimeout(t);
+   945→  }, [searchInput]);
+   946→
+   947→  const allContacts = contacts.data ?? [];
+   948→
+   949→  const statusCounts = useMemo(() => {
+   950→    const counts: Record<string, number> = {};
+   951→    for (const c of allContacts) counts[c.status] = (counts[c.status] ?? 0) + 1;
+   952→    return counts;
+   953→  }, [allContacts]);
+   954→
+   955→  const filtered = useMemo(() => {
+   956→    const q = search.trim().toLowerCase();
+   957→    return allContacts.filter((c) => {
+   958→      if (statusFilter !== "ALL" && c.status !== statusFilter) return false;
+   959→      if (sourceFilter !== "ALL" && c.source !== sourceFilter) return false;
+   960→      if (ownerFilter !== "ALL" && c.assignedToId !== ownerFilter) return false;
+   961→      if (!q) return true;
+   962→      const hay = [c.name, c.company, c.phone, c.email, c.tags]
+   963→        .filter(Boolean)
+   964→        .join(" ")
+   965→        .toLowerCase();
+   966→      return hay.includes(q);
+   967→    });
+   968→  }, [allContacts, search, statusFilter, sourceFilter, ownerFilter]);
+   969→
+   970→  const teamMembers = team.data ?? [];
+   971→
+   972→  // Not-Interested cool-down (from Settings, default 10 days)
+   973→  const cooldownDays = settingsApi.data?.notInterestedCooldownDays ?? 10;
+   974→  const selectedCount = selectedIds.size;
+   975→  const allFilteredIds = filtered.map((c) => c.id);
+   976→  const allSelected = allFilteredIds.length > 0 && allFilteredIds.every((id) => selectedIds.has(id));
+   977→  const someSelected = allFilteredIds.some((id) => selectedIds.has(id));
+   978→
+   979→  function clearSelection() {
+   980→    setSelectedIds(new Set());
+   981→  }
+   982→
+   983→  function toggleSelected(id: string) {
+   984→    setSelectedIds((prev) => {
+   985→      const next = new Set(prev);
+   986→      if (next.has(id)) next.delete(id);
+   987→      else next.add(id);
+   988→      return next;
+   989→    });
+   990→  }
+   991→
+   992→  function toggleAllSelected() {
+   993→    setSelectedIds(allSelected ? new Set() : new Set(allFilteredIds));
+   994→  }
+   995→
+   996→  function openForward(ids: string[]) {
+   997→    if (ids.length === 0) return;
+   998→    setForwardIds(ids);
+   999→    setForwardOpen(true);
+  1000→  }
+  1001→
+  1002→  async function runBulk(body: Record<string, unknown>): Promise<boolean> {
+  1003→    setBulkBusy(true);
+  1004→    try {
+  1005→      await apiFetch("/api/contacts/bulk", { method: "POST", body: JSON.stringify(body) });
+  1006→      return true;
+  1007→    } catch (e) {
+  1008→      toast({
+  1009→        title: "Bulk action failed",
+  1010→        description: e instanceof Error ? e.message : "Please try again.",
+  1011→        variant: "destructive",
+  1012→      });
+  1013→      return false;
+  1014→    } finally {
+  1015→      setBulkBusy(false);
+  1016→    }
+  1017→  }
+  1018→
+  1019→  async function handleBulkStatus(value: string) {
+  1020→    if (selectedIds.size === 0) return;
+  1021→    const n = selectedIds.size;
+  1022→    const ok = await runBulk({ ids: [...selectedIds], action: "status", value, userId: currentUserId });
+  1023→    if (!ok) return;
+  1024→    toast({
+  1025→      title: `${n} lead${n === 1 ? "" : "s"} updated`,
+  1026→      description: `Status set to ${value.charAt(0) + value.slice(1).toLowerCase()}.`,
+  1027→    });
+  1028→    clearSelection();
+  1029→    bumpDataVersion();
+  1030→    await contacts.refetch();
+  1031→  }
+  1032→
+  1033→  async function handleBulkAssign(memberId: string) {
+  1034→    if (selectedIds.size === 0) return;
+  1035→    const n = selectedIds.size;
+  1036→    const ok = await runBulk({ ids: [...selectedIds], action: "assign", value: memberId, userId: currentUserId });
+  1037→    if (!ok) return;
+  1038→    const member = teamMembers.find((m) => m.id === memberId);
+  1039→    toast({
+  1040→      title: `${n} lead${n === 1 ? "" : "s"} assigned`,
+  1041→      description: `Owner set to ${member?.name ?? "teammate"}.`,
+  1042→    });
+  1043→    clearSelection();
+  1044→    bumpDataVersion();
+  1045→    await contacts.refetch();
+  1046→  }
+  1047→
+  1048→  async function handleBulkNotInterested() {
+  1049→    if (selectedIds.size === 0) return;
+  1050→    const n = selectedIds.size;
+  1051→    const ok = await runBulk({ ids: [...selectedIds], action: "status", value: "LOST", userId: currentUserId });
+  1052→    if (!ok) return;
+  1053→    toast({
+  1054→      title: `${n} lead${n === 1 ? "" : "s"} marked Not Interested`,
+  1055→      description: "Automated emails/WhatsApp stopped - these leads are muted.",
+  1056→    });
+  1057→    clearSelection();
+  1058→    bumpDataVersion();
+  1059→    await contacts.refetch();
+  1060→  }
+  1061→
+  1062→  async function handleReapproach(c: Contact) {
+  1063→    setReapproachingId(c.id);
+  1064→    try {
+  1065→      await apiFetch(`/api/contacts/${c.id}`, {
+  1066→        method: "PATCH",
+  1067→        body: JSON.stringify({ status: "CONTACTED", userId: currentUserId }),
+  1068→      });
+  1069→      toast({
+  1070→        title: "Lead re-approached",
+  1071→        description: `${c.name} is back in the pipeline - automated email/WhatsApp re-enabled.`,
+  1072→      });
+  1073→      bumpDataVersion();
+  1074→      await contacts.refetch();
+  1075→    } catch (e) {
+  1076→      toast({
+  1077→        title: "Could not re-approach lead",
+  1078→        description: e instanceof Error ? e.message : "Please try again.",
+  1079→        variant: "destructive",
+  1080→      });
+  1081→    } finally {
+  1082→      setReapproachingId(null);
+  1083→    }
+  1084→  }
+  1085→
+  1086→  function handleImported(_info: { created: number; source: string; autoOutreach: number }) {
+  1087→    bumpDataVersion();
+  1088→    void contacts.refetch();
+  1089→  }
+  1090→
+  1091→  function handleAiImported(_info: { created: number; autoOutreach: number }) {
+  1092→    bumpDataVersion();
+  1093→    void contacts.refetch();
+  1094→  }
+  1095→
+  1096→  function clearFilters() {
+  1097→    setSearchInput("");
+  1098→    setSearch("");
+  1099→    setStatusFilter("ALL");
+  1100→    setSourceFilter("ALL");
+  1101→    setOwnerFilter("ALL");
+  1102→  }
+  1103→
+  1104→  function openAdd() {
+  1105→    setEditing(null);
+  1106→    setFormOpen(true);
+  1107→  }
+  1108→
+  1109→  function openEdit(c: Contact) {
+  1110→    setEditing(c);
+  1111→    setFormOpen(true);
+  1112→  }
+  1113→
+  1114→  async function confirmDelete() {
+  1115→    if (!deleteTarget) return;
+  1116→    setDeleting(true);
+  1117→    try {
+  1118→      await apiFetch(`/api/contacts/${deleteTarget.id}`, { method: "DELETE" });
+  1119→      toast({ title: "Lead deleted", description: `${deleteTarget.name} was removed.` });
+  1120→      setDeleteTarget(null);
+  1121→      bumpDataVersion();
+  1122→      await contacts.refetch();
+  1123→    } catch (e) {
+  1124→      toast({
+  1125→        title: "Delete failed",
+  1126→        description: e instanceof Error ? e.message : "Please try again.",
+  1127→        variant: "destructive",
+  1128→      });
+  1129→    } finally {
+  1130→      setDeleting(false);
+  1131→    }
+  1132→  }
+  1133→
+  1134→  function handleSaved() {
+  1135→    bumpDataVersion();
+  1136→    void contacts.refetch();
+  1137→  }
+  1138→
+  1139→  const ownerName = (id?: string | null) =>
+  1140→    id ? (teamMembers.find((m) => m.id === id)?.name ?? "") : "";
+  1141→
+  1142→  const bulkItems = (
+  1143→    <>
+  1144→      <Badge variant="secondary" className="tabular-nums">
+  1145→        {selectedCount} selected
+  1146→      </Badge>
+  1147→      <Button
+  1148→        variant="outline"
+  1149→        className="h-11 md:h-9"
+  1150→        disabled={bulkBusy}
+  1151→        onClick={() => openForward([...selectedIds])}
+  1152→      >
+  1153→        <UserPlus className="h-4 w-4" /> Forward to team
+  1154→      </Button>
+  1155→      <Button
+  1156→        variant="destructive"
+  1157→        className="h-11 md:h-9"
+  1158→        disabled={bulkBusy}
+  1159→        onClick={() => void handleBulkNotInterested()}
+  1160→      >
+  1161→        {bulkBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ThumbsDown className="h-4 w-4" />}
+  1162→        Not Interested
+  1163→      </Button>
+  1164→      <Select
+  1165→        key={`bulk-status-${statusSelectKey}`}
+  1166→        onValueChange={(v) => {
+  1167→          setStatusSelectKey((k) => k + 1);
+  1168→          void handleBulkStatus(v);
+  1169→        }}
+  1170→      >
+  1171→        <SelectTrigger
+  1172→          className="h-11 w-[130px] md:h-9"
+  1173→          aria-label="Set status for selected leads"
+  1174→          disabled={bulkBusy}
+  1175→        >
+  1176→          <SelectValue placeholder="Set status" />
+  1177→        </SelectTrigger>
+  1178→        <SelectContent>
+  1179→          {BULK_STATUSES.map((st) => (
+  1180→            <SelectItem key={st} value={st}>
+  1181→              {st.charAt(0) + st.slice(1).toLowerCase()}
+  1182→            </SelectItem>
+  1183→          ))}
+  1184→        </SelectContent>
+  1185→      </Select>
+  1186→      <Select
+  1187→        key={`bulk-assign-${assignSelectKey}`}
+  1188→        onValueChange={(v) => {
+  1189→          setAssignSelectKey((k) => k + 1);
+  1190→          void handleBulkAssign(v);
+  1191→        }}
+  1192→      >
+  1193→        <SelectTrigger
+  1194→          className="h-11 w-[140px] md:h-9"
+  1195→          aria-label="Assign selected leads to team member"
+  1196→          disabled={bulkBusy}
+  1197→        >
+  1198→          <SelectValue placeholder="Assign to" />
+  1199→        </SelectTrigger>
+  1200→        <SelectContent>
+  1201→          {teamMembers
+  1202→            .filter((m) => m.active)
+  1203→            .map((m) => (
+  1204→              <SelectItem key={m.id} value={m.id}>
+  1205→                {m.name}
+  1206→              </SelectItem>
+  1207→            ))}
+  1208→        </SelectContent>
+  1209→      </Select>
+  1210→    </>
+  1211→  );
+  1212→
+  1213→  return (
+  1214→    <div className={cn("space-y-4 sm:space-y-6", selectedCount > 0 && "pb-44 md:pb-0")}>
+  1215→      <PageHeader
+  1216→        title="Leads"
+  1217→        description="Capture, qualify and convert your leads"
+  1218→        actions={
+  1219→          <>
+  1220→            <Button variant="outline" onClick={() => setImportOpen(true)}>
+  1221→              <Upload className="h-4 w-4" /> Import
+  1222→            </Button>
+  1223→            <Button
+  1224→              onClick={() => setAilOpen(true)}
+  1225→              className="bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-700"
+  1226→              aria-label="Scrape leads by business type, area or pin code"
+  1227→            >
+  1228→              <Radar className="h-4 w-4" /> Scrape Leads
+  1229→            </Button>
+  1230→            <Button variant="outline" onClick={() => setSplitOpen(true)} aria-label="Split leads among team">
+  1231→              <Share2 className="h-4 w-4" /> Split leads
+  1232→            </Button>
+  1233→            <Button onClick={openAdd}>
+  1234→              <Plus className="h-4 w-4" /> Add Lead
+  1235→            </Button>
+  1236→          </>
+  1237→        }
+  1238→      />
+  1239→
+  1240→      {contacts.error && (
+  1241→        <Alert variant="destructive">
+  1242→          <AlertTitle>Could not load leads</AlertTitle>
+  1243→          <AlertDescription className="flex flex-wrap items-center gap-3">
+  1244→            <span>{contacts.error}</span>
+  1245→            <Button size="sm" variant="outline" onClick={() => contacts.refetch()}>
+  1246→              Retry
+  1247→            </Button>
+  1248→          </AlertDescription>
+  1249→        </Alert>
+  1250→      )}
+  1251→
+  1252→      {/* Filter bar */}
+  1253→      <div className="flex flex-wrap items-center gap-2">
+  1254→        <div className="relative w-full sm:w-72">
+  1255→          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+  1256→          <Input
+  1257→            value={searchInput}
+  1258→            onChange={(e) => setSearchInput(e.target.value)}
+  1259→            placeholder="Search name, company, phone, tag..."
+  1260→            className="pl-9"
+  1261→            aria-label="Search leads"
+  1262→          />
+  1263→        </div>
+  1264→        <Select value={statusFilter} onValueChange={setStatusFilter}>
+  1265→          <SelectTrigger className="w-[150px]" aria-label="Filter by status">
+  1266→            <SelectValue placeholder="Status" />
+  1267→          </SelectTrigger>
+  1268→          <SelectContent>
+  1269→            <SelectItem value="ALL">All statuses</SelectItem>
+  1270→            {CONTACT_STATUSES.map((st) => (
+  1271→              <SelectItem key={st} value={st}>
+  1272→                {st.charAt(0) + st.slice(1).toLowerCase()}
+  1273→              </SelectItem>
+  1274→            ))}
+  1275→          </SelectContent>
+  1276→        </Select>
+  1277→        <Select value={sourceFilter} onValueChange={setSourceFilter}>
+  1278→          <SelectTrigger className="w-[160px]" aria-label="Filter by source">
+  1279→            <SelectValue placeholder="Source" />
+  1280→          </SelectTrigger>
+  1281→          <SelectContent>
+  1282→            <SelectItem value="ALL">All sources</SelectItem>
+  1283→            {LEAD_SOURCES.map((src) => (
+  1284→              <SelectItem key={src} value={src}>
+  1285→                {SOURCE_LABELS[src] ?? src.replace(/_/g, " ")}
+  1286→              </SelectItem>
+  1287→            ))}
+  1288→          </SelectContent>
+  1289→        </Select>
+  1290→        <Select value={ownerFilter} onValueChange={setOwnerFilter}>
+  1291→          <SelectTrigger className="w-[160px]" aria-label="Filter by owner">
+  1292→            <SelectValue placeholder="Owner" />
+  1293→          </SelectTrigger>
+  1294→          <SelectContent>
+  1295→            <SelectItem value="ALL">All owners</SelectItem>
+  1296→            {teamMembers.map((m) => (
+  1297→              <SelectItem key={m.id} value={m.id}>
+  1298→                {m.name}
+  1299→              </SelectItem>
+  1300→            ))}
+  1301→          </SelectContent>
+  1302→        </Select>
+  1303→        <span className="ml-auto text-xs text-muted-foreground">
+  1304→          {filtered.length} of {allContacts.length} lead{allContacts.length === 1 ? "" : "s"}
+  1305→        </span>
+  1306→      </div>
+  1307→
+  1308→      {/* Status chips */}
+  1309→      <div className="flex flex-wrap items-center gap-2">
+  1310→        <button
+  1311→          type="button"
+  1312→          onClick={() => setStatusFilter("ALL")}
+  1313→          aria-pressed={statusFilter === "ALL"}
+  1314→          className={cn(
+  1315→            "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors",
+  1316→            statusFilter === "ALL"
+  1317→              ? "border-emerald-500/40 bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300"
+  1318→              : "bg-card hover:bg-accent"
+  1319→          )}
+  1320→        >
+  1321→          All
+  1322→          <span className="font-semibold tabular-nums">{allContacts.length}</span>
+  1323→        </button>
+  1324→        {CONTACT_STATUSES.filter((st) => st !== "LOST").map((st) => (
+  1325→          <button
+  1326→            key={st}
+  1327→            type="button"
+  1328→            onClick={() => setStatusFilter((prev) => (prev === st ? "ALL" : st))}
+  1329→            aria-pressed={statusFilter === st}
+  1330→            className={cn(
+  1331→              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors",
+  1332→              statusFilter === st
+  1333→                ? "border-emerald-500/40 bg-emerald-50 dark:bg-emerald-500/10"
+  1334→                : "bg-card hover:bg-accent"
+  1335→            )}
+  1336→          >
+  1337→            <StatusBadge status={st} />
+  1338→            <span className="font-semibold tabular-nums">{statusCounts[st] ?? 0}</span>
+  1339→          </button>
+  1340→        ))}
+  1341→        <button
+  1342→          type="button"
+  1343→          onClick={() => setStatusFilter((prev) => (prev === "LOST" ? "ALL" : "LOST"))}
+  1344→          aria-pressed={statusFilter === "LOST"}
+  1345→          className={cn(
+  1346→            "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors",
+  1347→            statusFilter === "LOST"
+  1348→              ? "border-rose-500/40 bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"
+  1349→              : "bg-card hover:bg-accent"
+  1350→          )}
+  1351→        >
+  1352→          <ThumbsDown className="h-3 w-3" />
+  1353→          Not Interested
+  1354→          <span className="font-semibold tabular-nums">{statusCounts["LOST"] ?? 0}</span>
+  1355→        </button>
+  1356→      </div>
+  1357→
+  1358→      {statusFilter === "LOST" && (
+  1359→        <div className="flex items-start gap-2 rounded-lg bg-rose-50 p-3 text-xs text-rose-800 ring-1 ring-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:ring-rose-500/30">
+  1360→          <BellOff className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+  1361→          <p>
+  1362→            Not Interested leads are muted - Arceus CRM never emails or WhatsApps them automatically.
+  1363→            Re-approach a lead once its cool-down ends to resume outreach.
+  1364→          </p>
+  1365→        </div>
+  1366→      )}
+  1367→
+  1368→      {contacts.loading ? (
+  1369→        <>
+  1370→          {/* Desktop skeleton */}
+  1371→          <Panel className="hidden md:block">
+  1372→            <div className="space-y-4">
+  1373→              {Array.from({ length: 6 }).map((_, i) => (
+  1374→                <Skeleton key={i} className="h-10 w-full" />
+  1375→              ))}
+  1376→            </div>
+  1377→          </Panel>
+  1378→          {/* Mobile skeleton */}
+  1379→          <div className="grid gap-3 md:hidden">
+  1380→            {Array.from({ length: 3 }).map((_, i) => (
+  1381→              <Skeleton key={i} className="h-28 w-full rounded-xl" />
+  1382→            ))}
+  1383→          </div>
+  1384→        </>
+  1385→      ) : filtered.length === 0 ? (
+  1386→        allContacts.length === 0 ? (
+  1387→          <EmptyState
+  1388→            icon={Users}
+  1389→            title="No leads yet"
+  1390→            description="Add your first lead or import a list from Google Maps to get your pipeline moving."
+  1391→            action={
+  1392→              <Button onClick={openAdd}>
+  1393→                <Plus className="h-4 w-4" /> Add Lead
+  1394→              </Button>
+  1395→            }
+  1396→          />
+  1397→        ) : (
+  1398→          <EmptyState
+  1399→            icon={FilterX}
+  1400→            title="No matching leads"
+  1401→            description="Try a different search term or clear the filters to see every lead."
+  1402→            action={
+  1403→              <div className="flex flex-wrap justify-center gap-2">
+  1404→                <Button variant="outline" onClick={clearFilters}>
+  1405→                  Clear filters
+  1406→                </Button>
+  1407→                <Button onClick={openAdd}>
+  1408→                  <Plus className="h-4 w-4" /> Add Lead
+  1409→                </Button>
+  1410→              </div>
+  1411→            }
+  1412→          />
+  1413→        )
+  1414→      ) : (
+  1415→        <>
+  1416→          {/* Desktop table */}
+  1417→          <div className="hidden overflow-hidden rounded-xl border bg-card shadow-sm md:block">
+  1418→            <div className="max-h-[640px] overflow-y-auto scrollbar-slim">
+  1419→              <Table>
+  1420→                <TableHeader>
+  1421→                  <TableRow>
+  1422→                    <TableHead className="w-10 pl-4 sm:pl-6">
+  1423→                      <Checkbox
+  1424→                        checked={allSelected ? true : someSelected ? "indeterminate" : false}
+  1425→                        onCheckedChange={toggleAllSelected}
+  1426→                        aria-label="Select all filtered leads"
+  1427→                        disabled={filtered.length === 0}
+  1428→                      />
+  1429→                    </TableHead>
+  1430→                    <TableHead>Lead</TableHead>
+  1431→                    <TableHead className="hidden lg:table-cell">Contact</TableHead>
+  1432→                    <TableHead>Status</TableHead>
+  1433→                    <TableHead className="hidden lg:table-cell">Source</TableHead>
+  1434→                    <TableHead>Score</TableHead>
+  1435→                    <TableHead className="hidden xl:table-cell">Owner</TableHead>
+  1436→                    <TableHead className="hidden xl:table-cell">Rating</TableHead>
+  1437→                    <TableHead className="hidden sm:table-cell">Updated</TableHead>
+  1438→                    <TableHead className="pr-4 text-right sm:pr-6">
+  1439→                      <span className="sr-only">Actions</span>
+  1440→                    </TableHead>
+  1441→                  </TableRow>
+  1442→                </TableHeader>
+  1443→                <TableBody>
+  1444→                  {filtered.map((c) => (
+  1445→                    <TableRow
+  1446→                      key={c.id}
+  1447→                      className="cursor-pointer"
+  1448→                      onClick={() => openContact(c.id)}
+  1449→                    >
+  1450→                      <TableCell className="w-10 pl-4 sm:pl-6" onClick={(e) => e.stopPropagation()}>
+  1451→                        <Checkbox
+  1452→                          checked={selectedIds.has(c.id)}
+  1453→                          onCheckedChange={() => toggleSelected(c.id)}
+  1454→                          aria-label={`Select ${c.name}`}
+  1455→                        />
+  1456→                      </TableCell>
+  1457→                      <TableCell>
+  1458→                        <div className="flex items-center gap-3">
+  1459→                          <ContactAvatar name={c.name} />
+  1460→                          <div className="min-w-0">
+  1461→                            <p className="truncate font-medium">{c.name}</p>
+  1462→                            <p className="truncate text-xs text-muted-foreground">
+  1463→                              {[c.company, c.position].filter(Boolean).join(" · ") || "No company"}
+  1464→                            </p>
+  1465→                            {c.machineInterest && (
+  1466→                              <p className="truncate text-[11px] font-medium text-amber-600 dark:text-amber-400">
+  1467→                                <Package className="mr-0.5 inline h-3 w-3" />
+  1468→                                {c.machineInterest}
+  1469→                              </p>
+  1470→                            )}
+  1471→                          </div>
+  1472→                        </div>
+  1473→                      </TableCell>
+  1474→                      <TableCell className="hidden lg:table-cell">
+  1475→                        <div className="space-y-1">
+  1476→                          {c.email && (
+  1477→                            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+  1478→                              <Mail className="h-3 w-3 shrink-0" />
+  1479→                              <span className="max-w-[180px] truncate">{c.email}</span>
+  1480→                            </span>
+  1481→                          )}
+  1482→                          {c.phone && (
+  1483→                            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+  1484→                              <Phone className="h-3 w-3 shrink-0" />
+  1485→                              {c.phone}
+  1486→                            </span>
+  1487→                          )}
+  1488→                          {!c.email && !c.phone && <span className="text-xs text-muted-foreground">-</span>}
+  1489→                        </div>
+  1490→                      </TableCell>
+  1491→                      <TableCell>
+  1492→                        <StatusBadge status={c.status} />
+  1493→                        {c.status === "LOST" && (
+  1494→                          <NotInterestedBadges
+  1495→                            contact={c}
+  1496→                            cooldownDays={cooldownDays}
+  1497→                            onReapproach={() => void handleReapproach(c)}
+  1498→                            reapproaching={reapproachingId === c.id}
+  1499→                          />
+  1500→                        )}
+  1501→                      </TableCell>
+  1502→                      <TableCell className="hidden lg:table-cell">
+  1503→                        <SourceBadge source={c.source} />
+  1504→                      </TableCell>
+  1505→                      <TableCell>
+  1506→                        <ScoreBar score={c.score} />
+  1507→                      </TableCell>
+  1508→                      <TableCell className="hidden xl:table-cell">
+  1509→                        {c.assignedToId ? (
+  1510→                          <span className="inline-flex items-center gap-2">
+  1511→                            <MemberAvatar
+  1512→                              name={c.assignedTo?.name ?? ownerName(c.assignedToId)}
+  1513→                              color={c.assignedTo?.color}
+  1514→                              size="xs"
+  1515→                            />
+  1516→                            <span className="text-xs">{c.assignedTo?.name ?? ownerName(c.assignedToId)}</span>
+  1517→                          </span>
+  1518→                        ) : (
+  1519→                          <span className="text-xs text-muted-foreground">Unassigned</span>
+  1520→                        )}
+  1521→                      </TableCell>
+  1522→                      <TableCell className="hidden xl:table-cell">
+  1523→                        <Stars value={c.rating} />
+  1524→                      </TableCell>
+  1525→                      <TableCell className="hidden text-xs text-muted-foreground sm:table-cell">
+  1526→                        {timeAgo(c.updatedAt)}
+  1527→                      </TableCell>
+  1528→                      <TableCell className="pr-2 text-right" onClick={(e) => e.stopPropagation()}>
+  1529→                        <LeadActionsMenu
+  1530→                          contact={c}
+  1531→                          onEdit={openEdit}
+  1532→                          onDelete={setDeleteTarget}
+  1533→                          onForward={(lead) => openForward([lead.id])}
+  1534→                        />
+  1535→                      </TableCell>
+  1536→                    </TableRow>
+  1537→                  ))}
+  1538→                </TableBody>
+  1539→              </Table>
+  1540→            </div>
+  1541→          </div>
+  1542→
+  1543→          {/* Mobile card list */}
+  1544→          <div className="grid gap-3 md:hidden">
+  1545→            {filtered.map((c) => (
+  1546→              <div
+  1547→                key={c.id}
+  1548→                role="button"
+  1549→                tabIndex={0}
+  1550→                onClick={() => openContact(c.id)}
+  1551→                onKeyDown={(e) => {
+  1552→                  if (e.key === "Enter" || e.key === " ") {
+  1553→                    e.preventDefault();
+  1554→                    openContact(c.id);
+  1555→                  }
+  1556→                }}
+  1557→                className="cursor-pointer rounded-xl border bg-card p-4 shadow-sm transition-colors hover:bg-accent/60"
+  1558→              >
+  1559→                <div className="flex items-start justify-between gap-2">
+  1560→                  <div className="flex min-w-0 items-center gap-2">
+  1561→                    <span
+  1562→                      className="-ml-1.5 flex h-11 w-11 shrink-0 items-center justify-center"
+  1563→                      onClick={(e) => e.stopPropagation()}
+  1564→                    >
+  1565→                      <Checkbox
+  1566→                        checked={selectedIds.has(c.id)}
+  1567→                        onCheckedChange={() => toggleSelected(c.id)}
+  1568→                        aria-label={`Select ${c.name}`}
+  1569→                      />
+  1570→                    </span>
+  1571→                    <ContactAvatar name={c.name} />
+  1572→                    <div className="min-w-0">
+  1573→                      <p className="truncate font-medium">{c.name}</p>
+  1574→                      <p className="truncate text-xs text-muted-foreground">
+  1575→                        {[c.company, c.position].filter(Boolean).join(" · ") || "No company"}
+  1576→                      </p>
+  1577→                    </div>
+  1578→                  </div>
+  1579→                  <div onClick={(e) => e.stopPropagation()}>
+  1580→                    <LeadActionsMenu
+  1581→                      contact={c}
+  1582→                      onEdit={openEdit}
+  1583→                      onDelete={setDeleteTarget}
+  1584→                      onForward={(lead) => openForward([lead.id])}
+  1585→                    />
+  1586→                  </div>
+  1587→                </div>
+  1588→                <div className="mt-3 flex flex-wrap items-center gap-2">
+  1589→                  <StatusBadge status={c.status} />
+  1590→                  <SourceBadge source={c.source} />
+  1591→                  {c.status === "LOST" && (
+  1592→                    <NotInterestedBadges
+  1593→                      contact={c}
+  1594→                      cooldownDays={cooldownDays}
+  1595→                      mobile
+  1596→                      onReapproach={() => void handleReapproach(c)}
+  1597→                      reapproaching={reapproachingId === c.id}
+  1598→                    />
+  1599→                  )}
+  1600→                  {c.machineInterest && (
+  1601→                    <span className="inline-flex max-w-full items-center gap-1 rounded bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
+  1602→                      <Package className="h-3 w-3 shrink-0" />
+  1603→                      <span className="truncate">{c.machineInterest}</span>
+  1604→                    </span>
+  1605→                  )}
+  1606→                  {c.phone && (
+  1607→                    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+  1608→                      <Phone className="h-3 w-3" />
+  1609→                      {c.phone}
+  1610→                    </span>
+  1611→                  )}
+  1612→                  {c.email && (
+  1613→                    <span className="inline-flex max-w-full items-center gap-1 text-xs text-muted-foreground">
+  1614→                      <Mail className="h-3 w-3 shrink-0" />
+  1615→                      <span className="truncate">{c.email}</span>
+  1616→                    </span>
+  1617→                  )}
+  1618→                </div>
+  1619→                <div className="mt-3 flex items-center justify-between gap-2">
+  1620→                  <ScoreBar score={c.score} />
+  1621→                  <Stars value={c.rating} />
+  1622→                  <span className="text-xs text-muted-foreground">{timeAgo(c.updatedAt)}</span>
+  1623→                </div>
+  1624→              </div>
+  1625→            ))}
+  1626→          </div>
+  1627→        </>
+  1628→      )}
+  1629→
+  1630→      {/* Bulk action bar - inline on desktop, fixed bottom sheet on mobile */}
+  1631→      {selectedCount > 0 && (
+  1632→        <>
+  1633→          <div className="hidden rounded-xl border bg-card p-2 shadow-sm md:block">
+  1634→            <div className="flex flex-wrap items-center gap-2">{bulkItems}</div>
+  1635→          </div>
+  1636→          <div className="fixed inset-x-0 bottom-0 z-40 border-t bg-card/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(0,0,0,0.12)] backdrop-blur md:hidden">
+  1637→            <div className="flex flex-wrap items-center gap-2">{bulkItems}</div>
+  1638→          </div>
+  1639→        </>
+  1640→      )}
+  1641→
+  1642→      {/* Add / Edit dialog */}
+  1643→      <LeadFormDialog
+  1644→        open={formOpen}
+  1645→        onOpenChange={setFormOpen}
+  1646→        contact={editing}
+  1647→        team={teamMembers}
+  1648→        onSaved={handleSaved}
+  1649→      />
+  1650→
+  1651→      {/* Import dialog */}
+  1652→      <ImportDialog open={importOpen} onOpenChange={setImportOpen} onImported={handleImported} />
+  1653→
+  1654→      {/* Team Lead Scraper dialog (business type + area/pincode scraping) */}
+  1655→      <LeadScraperDialog open={ailOpen} onOpenChange={setAilOpen} onImported={handleAiImported} />
+  1656→
+  1657→      {/* Split leads dialog */}
+  1658→      <SplitLeadsDialog
+  1659→        open={splitOpen}
+  1660→        onOpenChange={setSplitOpen}
+  1661→        team={teamMembers}
+  1662→        onDone={() => {
+  1663→          bumpDataVersion();
+  1664→          void contacts.refetch();
+  1665→        }}
+  1666→      />
+  1667→
+  1668→      {/* Forward to team dialog */}
+  1669→      <ForwardDialog
+  1670→        open={forwardOpen}
+  1671→        onOpenChange={setForwardOpen}
+  1672→        contactIds={forwardIds}
+  1673→        team={teamMembers}
+  1674→        onForwarded={() => {
+  1675→          clearSelection();
+  1676→          bumpDataVersion();
+  1677→          void contacts.refetch();
+  1678→        }}
+  1679→      />
+  1680→
+  1681→      {/* Delete confirmation */}
+  1682→      <AlertDialog
+  1683→        open={deleteTarget !== null}
+  1684→        onOpenChange={(open) => {
+  1685→          if (!open) setDeleteTarget(null);
+  1686→        }}
+  1687→      >
+  1688→        <AlertDialogContent>
+  1689→          <AlertDialogHeader>
+  1690→            <AlertDialogTitle>Delete this lead?</AlertDialogTitle>
+  1691→            <AlertDialogDescription>
+  1692→              {deleteTarget?.name} and all linked deals, follow-ups and activity will be permanently
+  1693→              removed. This cannot be undone.
+  1694→            </AlertDialogDescription>
+  1695→          </AlertDialogHeader>
+  1696→          <AlertDialogFooter>
+  1697→            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+  1698→            <AlertDialogAction
+  1699→              className="bg-rose-600 text-white hover:bg-rose-700"
+  1700→              disabled={deleting}
+  1701→              onClick={(e) => {
+  1702→                e.preventDefault();
+  1703→                confirmDelete();
+  1704→              }}
+  1705→            >
+  1706→              {deleting ? "Deleting..." : "Delete"}
+  1707→            </AlertDialogAction>
+  1708→          </AlertDialogFooter>
+  1709→        </AlertDialogContent>
+  1710→      </AlertDialog>
+  1711→    </div>
+  1712→  );
+  1713→}
+  1714→

@@ -1032,7 +1032,7 @@ export function LeadScraperDialog({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="h-7 px-2 text-xs"
+                      className="h-9 px-3 text-xs"
                       onClick={downloadCsv}
                       aria-label="Download results as CSV"
                     >
@@ -1043,7 +1043,7 @@ export function LeadScraperDialog({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="h-7 px-2 text-xs"
+                      className="h-9 px-3 text-xs"
                       onClick={() => setSelected(new Set(leads.map((_, i) => i)))}
                       aria-label="Select all scraped leads"
                       disabled={selected.size === leads.length}
@@ -1054,7 +1054,7 @@ export function LeadScraperDialog({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="h-7 px-2 text-xs text-muted-foreground"
+                      className="h-9 px-3 text-xs text-muted-foreground"
                       onClick={() => setSelected(new Set())}
                       aria-label="Deselect all scraped leads"
                       disabled={selected.size === 0}
@@ -1066,7 +1066,7 @@ export function LeadScraperDialog({
                         type="button"
                         variant="ghost"
                         size="sm"
-                        className="h-7 px-2 text-xs text-muted-foreground"
+                        className="h-9 px-3 text-xs text-muted-foreground"
                         onClick={resetResults}
                       >
                         <X className="mr-1 h-3 w-3" />
@@ -1178,7 +1178,7 @@ export function LeadScraperDialog({
                             type="button"
                             variant="outline"
                             size="sm"
-                            className="ml-auto h-7 px-2 text-xs"
+                            className="ml-auto h-9 px-3 text-xs"
                             onClick={() => {
                               openJobResults(job);
                               setTab("scrape");
@@ -1190,7 +1190,7 @@ export function LeadScraperDialog({
                             type="button"
                             variant="outline"
                             size="sm"
-                            className="h-7 px-2 text-xs"
+                            className="h-9 px-3 text-xs"
                             onClick={() => rerunJob(job)}
                             aria-label={`Re-run this search`}
                           >

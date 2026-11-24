@@ -5,6 +5,7 @@ import {
   DndContext,
   DragOverlay,
   PointerSensor,
+  TouchSensor,
   closestCorners,
   useDraggable,
   useDroppable,
@@ -184,7 +185,7 @@ function DealCard({
     <Card
       ref={setNodeRef}
       className={cn(
-        "relative cursor-grab gap-1.5 p-3 shadow-sm transition hover:shadow-md active:cursor-grabbing",
+        "kanban-card relative cursor-grab gap-1.5 p-3 shadow-sm transition hover:shadow-md active:cursor-grabbing",
         isDragging && "opacity-50 ring-2 ring-primary",
         deal.stage === "WON" && "ring-1 ring-emerald-500/70",
         deal.stage === "LOST" && "opacity-70"
@@ -192,16 +193,16 @@ function DealCard({
       {...listeners}
       {...attributes}
     >
-      <div className="absolute right-1.5 top-1.5" onPointerDown={(e) => e.stopPropagation()}>
+      <div className="absolute right-0.5 top-0.5 z-10" onPointerDown={(e) => e.stopPropagation()}>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
               variant="ghost"
               size="icon"
-              className="h-6 w-6 opacity-70 hover:opacity-100"
+              className="h-9 w-9 opacity-70 hover:opacity-100"
               aria-label={`Actions for deal ${deal.title}`}
             >
-              <MoreVertical className="h-3.5 w-3.5" />
+              <MoreVertical className="h-4 w-4" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-44">
@@ -334,7 +335,12 @@ export function PipelineView() {
   const contacts = contactsApi.data ?? [];
   const machines = machinesApi.data ?? [];
 
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    // Touch: 200ms press before drag starts so vertical column scroll and
+    // horizontal board scroll keep working while dragging is still possible.
+    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } })
+  );
 
   const stats = useMemo(() => {
     const open = deals.filter((d) => d.stage !== "WON" && d.stage !== "LOST");
@@ -606,8 +612,8 @@ export function PipelineView() {
               {editing ? "Update the deal details below." : "Add a new opportunity to your pipeline."}
             </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-4">
-            <div className="grid gap-2">
+          <div className="grid grid-cols-1 gap-4">
+            <div className="grid grid-cols-1 gap-2">
               <Label htmlFor="deal-title">Title *</Label>
               <Input
                 id="deal-title"
@@ -617,7 +623,7 @@ export function PipelineView() {
               />
             </div>
             <div className="grid grid-cols-2 gap-4">
-              <div className="grid gap-2">
+              <div className="grid grid-cols-1 gap-2">
                 <Label htmlFor="deal-value">Value (INR)</Label>
                 <Input
                   id="deal-value"
@@ -628,7 +634,7 @@ export function PipelineView() {
                   placeholder="250000"
                 />
               </div>
-              <div className="grid gap-2">
+              <div className="grid grid-cols-1 gap-2">
                 <Label htmlFor="deal-probability">Probability (%)</Label>
                 <Input
                   id="deal-probability"
@@ -641,7 +647,7 @@ export function PipelineView() {
               </div>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="grid gap-2">
+              <div className="grid grid-cols-1 gap-2">
                 <Label htmlFor="deal-stage">Stage</Label>
                 <Select value={form.stage} onValueChange={(v) => setForm((f) => ({ ...f, stage: v }))}>
                   <SelectTrigger id="deal-stage" className="w-full">
@@ -656,7 +662,7 @@ export function PipelineView() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="grid gap-2">
+              <div className="grid grid-cols-1 gap-2">
                 <Label htmlFor="deal-close">Expected close date</Label>
                 <Input
                   id="deal-close"
@@ -667,7 +673,7 @@ export function PipelineView() {
               </div>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="grid gap-2">
+              <div className="grid grid-cols-1 gap-2">
                 <Label htmlFor="deal-contact">Contact</Label>
                 <Select value={form.contactId} onValueChange={(v) => setForm((f) => ({ ...f, contactId: v }))}>
                   <SelectTrigger id="deal-contact" className="w-full">
@@ -684,7 +690,7 @@ export function PipelineView() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="grid gap-2">
+              <div className="grid grid-cols-1 gap-2">
                 <Label htmlFor="deal-owner">Owner</Label>
                 <Select value={form.assignedToId} onValueChange={(v) => setForm((f) => ({ ...f, assignedToId: v }))}>
                   <SelectTrigger id="deal-owner" className="w-full">
@@ -702,7 +708,7 @@ export function PipelineView() {
               </div>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="grid gap-2 sm:col-span-2">
+              <div className="grid grid-cols-1 gap-2 sm:col-span-2">
                 <Label htmlFor="deal-machine">Machine</Label>
                 <Select value={form.machineId} onValueChange={(v) => setForm((f) => ({ ...f, machineId: v }))}>
                   <SelectTrigger id="deal-machine" className="w-full">
@@ -729,7 +735,7 @@ export function PipelineView() {
                   ) : null;
                 })()}
               </div>
-              <div className="grid gap-2">
+              <div className="grid grid-cols-1 gap-2">
                 <Label htmlFor="deal-qty">Quantity</Label>
                 <Input
                   id="deal-qty"
@@ -740,7 +746,7 @@ export function PipelineView() {
                   placeholder="1"
                 />
               </div>
-              <div className="grid gap-2">
+              <div className="grid grid-cols-1 gap-2">
                 <Label htmlFor="deal-quote">Quote no.</Label>
                 <Input
                   id="deal-quote"
@@ -750,7 +756,7 @@ export function PipelineView() {
                 />
               </div>
             </div>
-            <div className="grid gap-2">
+            <div className="grid grid-cols-1 gap-2">
               <Label htmlFor="deal-notes">Notes</Label>
               <Textarea
                 id="deal-notes"

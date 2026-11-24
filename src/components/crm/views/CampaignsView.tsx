@@ -162,7 +162,7 @@ const ACTION_LABELS: Record<CampaignAction, string> = {
 /* --------------------------------- helpers -------------------------------- */
 
 const ICON_BTN =
-  "h-7 px-2 text-xs gap-1 dark:border-emerald-500/30 dark:text-emerald-300 dark:hover:bg-emerald-500/10";
+  "h-9 w-9 px-2 text-xs gap-1 dark:border-emerald-500/30 dark:text-emerald-300 dark:hover:bg-emerald-500/10";
 
 function StatusChip({
   status,
@@ -604,19 +604,19 @@ export function CampaignsView() {
         <Skeleton className="h-7 w-80 max-w-full" />
       ) : (
         <div className="flex flex-wrap items-center gap-2" aria-label="Bulk sending info">
-          <Badge variant="outline" className="gap-1.5 font-normal text-muted-foreground">
+          <Badge variant="outline" className="h-auto max-w-full gap-1.5 whitespace-normal py-1 font-normal text-muted-foreground">
             <Clock className="h-3 w-3 text-emerald-600" />
             Humanized delays · WhatsApp {waMin}-{waMax}s · Email {emMin}-{emMax}s
           </Badge>
-          <Badge variant="outline" className="gap-1.5 font-normal text-muted-foreground">
+          <Badge variant="outline" className="h-auto max-w-full gap-1.5 whitespace-normal py-1 font-normal text-muted-foreground">
             <ShieldAlert className="h-3 w-3 text-emerald-600" />
             Not-Interested leads always excluded
           </Badge>
-          <Badge variant="outline" className="gap-1.5 font-normal text-muted-foreground">
+          <Badge variant="outline" className="h-auto max-w-full gap-1.5 whitespace-normal py-1 font-normal text-muted-foreground">
             <Bot className="h-3 w-3 text-emerald-600" />
             Auto-outreach engine: {settings?.autoOutreachEnabled ? "ON" : "OFF"}
           </Badge>
-          <Badge variant="outline" className="gap-1.5 font-normal text-muted-foreground">
+          <Badge variant="outline" className="h-auto max-w-full gap-1.5 whitespace-normal py-1 font-normal text-muted-foreground">
             <Users className="h-3 w-3 text-emerald-600" />
             Max 500 leads per campaign
           </Badge>
@@ -704,7 +704,7 @@ export function CampaignsView() {
                 <StatusChip key={s} status={s} selected={statuses.includes(s)} onToggle={() => toggleStatus(s)} />
               ))}
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="campaign-source">Lead source</Label>
                 <Select value={source} onValueChange={setSource}>

@@ -200,7 +200,7 @@ function MessageBubble({ msg }: { msg: ChatMessage }) {
         {msg.subject ? <p className="mb-1 text-xs font-medium opacity-80">{msg.subject}</p> : null}
         {msg.body ? <p className="whitespace-pre-wrap break-words">{msg.body}</p> : null}
         {image && msg.mediaUrl ? (
-          <img src={msg.mediaUrl} alt={msg.mediaName || "attachment"} className="mt-1.5 max-h-48 rounded-lg" />
+          <img src={msg.mediaUrl} alt={msg.mediaName || "attachment"} className="mt-1.5 max-h-48 max-w-full rounded-lg" />
         ) : null}
         {!image && msg.mediaUrl ? (
           <a
@@ -732,7 +732,7 @@ export function InboxView() {
   const hasSelection = Boolean(selectedId);
 
   return (
-    <div className="relative flex h-[calc(100dvh-190px)] min-h-[500px] overflow-hidden rounded-xl border bg-background">
+    <div className="relative flex h-[calc(100dvh-190px)] min-h-[340px] overflow-hidden rounded-xl border bg-background">
       {/* LEFT: conversation list */}
       <aside className="flex w-full shrink-0 flex-col border-r sm:w-80 md:w-96">
         <div className="flex items-center gap-2 border-b px-3 py-2.5">
@@ -1207,17 +1207,17 @@ export function InboxView() {
                       <div className="flex shrink-0 flex-col items-end gap-1.5">
                         <Switch checked={rule.enabled} onCheckedChange={(v) => void toggleRule(rule, v)} aria-label={`Toggle ${rule.name}`} />
                         <div className="flex items-center gap-0.5">
-                          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEditor(rule)} aria-label={`Edit ${rule.name}`}>
-                            <Pencil className="h-3.5 w-3.5" />
+                          <Button variant="ghost" size="icon" className="h-9 w-9" onClick={() => openEditor(rule)} aria-label={`Edit ${rule.name}`}>
+                            <Pencil className="h-4 w-4" />
                           </Button>
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-7 w-7 text-muted-foreground hover:text-rose-600"
+                            className="h-9 w-9 text-muted-foreground hover:text-rose-600"
                             onClick={() => void deleteRule(rule)}
                             aria-label={`Delete ${rule.name}`}
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash2 className="h-4 w-4" />
                           </Button>
                         </div>
                       </div>

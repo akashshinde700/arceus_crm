@@ -15,7 +15,9 @@ import { test, expect } from "playwright/test";
 const UNIQUE = `PW Test Lead ${Date.now()}`;
 
 async function nav(page: import("playwright/test").Page, name: string | RegExp, exact = false) {
-  await page.getByRole("navigation").getByRole("button", { name, exact }).click();
+  // Target the sidebar/drawer nav explicitly - a second "Quick links"
+  // bottom tab bar exists on phones.
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name, exact }).click();
 }
 
 /* ---------------- smoke: shell + theming ---------------- */
@@ -165,11 +167,14 @@ test.describe("Team Lead Scraper", () => {
 
     await dlg.getByRole("tab", { name: "Team history" }).click();
 
-    const hasJobs = await dlg
-      .getByRole("button", { name: "Results dekho" })
-      .first()
-      .isVisible()
-      .catch(() => false);
+    // the history list loads asynchronously - give it a moment before deciding
+    let hasJobs = false;
+    try {
+      await dlg.getByRole("button", { name: "Results dekho" }).first().waitFor({ state: "visible", timeout: 5000 });
+      hasJobs = true;
+    } catch {
+      hasJobs = false;
+    }
 
     test.skip(!hasJobs, "No scrape history in DB yet - seed one manually to run this test.");
 

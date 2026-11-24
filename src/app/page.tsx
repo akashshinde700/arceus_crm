@@ -157,6 +157,23 @@ export function CrmApp() {
   const notifiedRef = useRef<Set<string>>(new Set());
   const { toast } = useToast();
 
+  // Deep links: /?view=leads is used by PWA app shortcuts and installed launches
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get("view");
+    if (requested && requested in VIEW_TITLES) {
+      setView(requested as ViewId);
+    }
+  }, []);
+
+  // Keep ?view= in the URL so refresh / share / shortcut launch preserves the view
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("view") !== view) {
+      url.searchParams.set("view", view);
+      window.history.replaceState(null, "", url.toString());
+    }
+  }, [view]);
+
   const { data: team } = useApi<TeamMemberLite[]>("/api/team", [dataVersion]);
   const { data: dueFollowups, refetch: refetchDue } = useApi<FollowUpLite[]>("/api/followups?status=PENDING", [dataVersion]);
   // Unified inbox unread badge (polled every 30s alongside notifications)
@@ -236,7 +253,7 @@ export function CrmApp() {
 
   const currentTitle = VIEW_TITLES[view];
 
-  const sidebarContent = (collapsed: boolean) => (
+  const sidebarContent = (collapsed: boolean, isDrawer = false) => (
     <div className="flex h-full flex-col">
       <div className={`flex h-14 items-center gap-2.5 border-b border-sidebar-border px-4 ${collapsed ? "justify-center px-2" : ""}`}>
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-sm">
@@ -260,7 +277,10 @@ export function CrmApp() {
                 return (
                   <li key={item.id}>
                     <button
-                      onClick={() => setView(item.id)}
+                      onClick={() => {
+                        setView(item.id);
+                        setSidebarOpen(false); // close the mobile drawer after navigation
+                      }}
                       aria-current={active ? "page" : undefined}
                       title={collapsed ? item.label : undefined}
                       className={`relative flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors ${
@@ -303,7 +323,7 @@ export function CrmApp() {
         ) : (
           <Skeleton className="h-8 w-full" />
         )}
-        {!collapsed && (
+        {!collapsed && !isDrawer && (
           <button
             onClick={toggleSidebarCollapsed}
             className="mt-2 flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-sidebar-accent"
@@ -341,7 +361,7 @@ export function CrmApp() {
           <SheetHeader className="sr-only">
             <SheetTitle>Navigation</SheetTitle>
           </SheetHeader>
-          {sidebarContent(false)}
+          {sidebarContent(false, true)}
         </SheetContent>
       </Sheet>
 
@@ -447,8 +467,8 @@ export function CrmApp() {
           </div>
         </header>
 
-        {/* View body */}
-        <main className="flex-1 px-3 py-4 sm:px-5 sm:py-6">
+        {/* View body (extra bottom clearance so the mobile tab bar never covers content) */}
+        <main className="flex-1 px-3 py-4 pb-20 sm:px-5 sm:py-6 md:pb-6">
           <div className="mx-auto max-w-[1400px] pb-4">
             {view === "dashboard" && <DashboardView />}
             {view === "leads" && <LeadsView />}
@@ -464,8 +484,8 @@ export function CrmApp() {
           </div>
         </main>
 
-        {/* Sticky footer */}
-        <footer className="mt-auto border-t bg-sidebar/60">
+        {/* Sticky footer (desktop; on phones the tab bar below is the bottom element) */}
+        <footer className="mt-auto hidden border-t bg-sidebar/60 md:block">
           <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-muted-foreground">
             <p className="flex items-center gap-1.5">
               <HeartPulse className="h-3.5 w-3.5 text-emerald-500" />
@@ -473,11 +493,56 @@ export function CrmApp() {
               <span className="hidden sm:inline">- Enquiry to installation pipeline, follow-ups, email & WhatsApp outreach</span>
             </p>
             <p>
-              {pending.length} open follow-ups - {timeAgoSafe()} 
+              {pending.length} open follow-ups - {timeAgoSafe()}
               <span className="hidden sm:inline"> - Works offline as a PWA</span>
             </p>
           </div>
         </footer>
+
+        {/* Mobile quick tab bar - frequent CRM workflows, thumb-reachable.
+            Sticky bottom: sits at viewport bottom while scrolling, and at the
+            document end on short pages (no content is ever permanently hidden). */}
+        <nav
+          aria-label="Quick links"
+          className="sticky bottom-0 z-40 border-t bg-background/95 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] backdrop-blur supports-[backdrop-filter]:bg-background/80 md:hidden"
+        >
+          <ul className="mx-auto flex max-w-md items-stretch pb-safe">
+            {(
+              [
+                { id: "dashboard", label: "Home", icon: LayoutDashboard, badge: 0 },
+                { id: "leads", label: "Leads", icon: Users, badge: 0 },
+                { id: "pipeline", label: "Pipeline", icon: KanbanSquare, badge: 0 },
+                { id: "followups", label: "Tasks", icon: CalendarCheck, badge: overdue.length },
+                { id: "inbox", label: "Inbox", icon: InboxIcon, badge: inboxUnread },
+              ] as const
+            ).map((item) => {
+              const active = view === item.id;
+              const Icon = item.icon;
+              return (
+                <li key={item.id} className="flex-1">
+                  <button
+                    onClick={() => setView(item.id)}
+                    aria-current={active ? "page" : undefined}
+                    className={`relative flex min-h-[52px] w-full flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[10px] font-medium transition-colors ${
+                      active ? "text-primary" : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <span className="relative">
+                      <Icon className="h-5 w-5" aria-hidden />
+                      {item.badge > 0 && (
+                        <span className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold leading-none text-white">
+                          {item.badge > 9 ? "9+" : item.badge}
+                        </span>
+                      )}
+                    </span>
+                    <span>{item.label}</span>
+                    {active && <span className="absolute inset-x-4 top-0 h-0.5 rounded-full bg-primary" aria-hidden />}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
       </div>
 
       {/* Contact drawer */}

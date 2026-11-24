@@ -141,7 +141,7 @@ function Field({
   hint?: string;
 }) {
   return (
-    <div className="grid gap-1.5">
+    <div className="grid grid-cols-1 gap-1.5">
       <Label htmlFor={htmlFor}>{label}</Label>
       {children}
       {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
@@ -551,7 +551,7 @@ export function SettingsView() {
       <PageHeader title="Settings" description="Company profile, WhatsApp gateway and email preferences" />
 
       {loading ? (
-        <div className="grid gap-4 sm:gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-2">
           {[0, 1, 2, 3, 4].map((i) => (
             <Skeleton key={i} className="h-72 rounded-xl" />
           ))}
@@ -564,10 +564,10 @@ export function SettingsView() {
           </Button>
         </Card>
       ) : (
-        <div className="grid items-start gap-4 sm:gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-4 sm:gap-6 lg:grid-cols-2">
           {/* Company */}
           <SettingsCard icon={Building2} title="Company" description="Your business identity used across the CRM">
-            <div className="grid gap-4">
+            <div className="grid grid-cols-1 gap-4">
               <Field label="Company name" htmlFor="company-name">
                 <Input
                   id="company-name"
@@ -601,7 +601,7 @@ export function SettingsView() {
 
           {/* Email sending */}
           <SettingsCard icon={Mail} title="Email sending" description="Signature and optional SMTP delivery">
-            <div className="grid gap-4">
+            <div className="grid grid-cols-1 gap-4">
               <Field label="Email signature" htmlFor="email-signature" hint="Appended to every email sent from Arceus CRM.">
                 <Textarea
                   id="email-signature"
@@ -612,7 +612,7 @@ export function SettingsView() {
                   className="scrollbar-slim"
                 />
               </Field>
-              <div className="grid gap-4 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <Field label="SMTP host" htmlFor="smtp-host">
                   <Input
                     id="smtp-host"
@@ -689,7 +689,7 @@ export function SettingsView() {
 
           {/* WhatsApp gateway */}
           <SettingsCard icon={MessageCircle} title="WhatsApp gateway (Evolution API)" description="Connect your self-hosted sending gateway">
-            <div className="grid gap-4">
+            <div className="grid grid-cols-1 gap-4">
               <Field label="API URL" htmlFor="wa-url">
                 <Input
                   id="wa-url"
@@ -758,8 +758,8 @@ export function SettingsView() {
               ) : undefined
             }
           >
-            <div className="grid gap-4">
-              <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field
                   label="GLM API key (Zhipu BigModel)"
                   htmlFor="glm-key"
@@ -847,7 +847,7 @@ export function SettingsView() {
             title="Automation Engine"
             description="Auto outreach, humanized bulk sending and follow-up nudges - all on autopilot"
           >
-            <div className="grid gap-5">
+            <div className="grid grid-cols-1 gap-5">
               <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
                 Variables hint: subject/body templates support <code className="font-mono">{"{{name}}"}</code>,{" "}
                 <code className="font-mono">{"{{company}}"}</code>, <code className="font-mono">{"{{city}}"}</code> and{" "}
@@ -855,7 +855,7 @@ export function SettingsView() {
               </p>
 
               {/* (a) Auto Outreach */}
-              <section className="grid gap-4" aria-label="Auto Outreach">
+              <section className="grid grid-cols-1 gap-4" aria-label="Auto Outreach">
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Auto Outreach</h3>
                 <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5">
                   <div className="min-w-0">
@@ -866,7 +866,7 @@ export function SettingsView() {
                   </div>
                   <Switch id="auto-outreach" checked={autoOutreachEnabled} onCheckedChange={setAutoOutreachEnabled} />
                 </div>
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <Field label="Auto email subject" htmlFor="auto-email-subject">
                     <Input
                       id="auto-email-subject"
@@ -875,7 +875,7 @@ export function SettingsView() {
                       placeholder="Arceus India - Packaging Machinery Catalog for {{company}}"
                     />
                   </Field>
-                  <div className="grid gap-1.5">
+                  <div className="grid grid-cols-1 gap-1.5">
                     <MediaPicker
                       idPrefix="auto-media"
                       label="Catalog / media (upload or URL)"
@@ -910,7 +910,7 @@ export function SettingsView() {
               </section>
 
               {/* (b) Humanized Bulk Sending */}
-              <section className="grid gap-4 border-t pt-5" aria-label="Humanized Bulk Sending">
+              <section className="grid grid-cols-1 gap-4 border-t pt-5" aria-label="Humanized Bulk Sending">
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Humanized Bulk Sending</h3>
                 <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                   <Field label="WhatsApp min (s)" htmlFor="wa-delay-min">
@@ -957,11 +957,11 @@ export function SettingsView() {
               </section>
 
               {/* (c) Follow-up Automation & Imports */}
-              <section className="grid gap-4 border-t pt-5" aria-label="Follow-up Automation and Imports">
+              <section className="grid grid-cols-1 gap-4 border-t pt-5" aria-label="Follow-up Automation and Imports">
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   Follow-up Automation &amp; Imports
                 </h3>
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <Field
                     label="Missed follow-up reminder (days)"
                     htmlFor="missed-followup-days"
@@ -999,7 +999,7 @@ export function SettingsView() {
                     className="scrollbar-slim"
                   />
                 </Field>
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <Field label="Nudge email subject" htmlFor="nudge-email-subject">
                     <Input
                       id="nudge-email-subject"
@@ -1019,7 +1019,7 @@ export function SettingsView() {
                     />
                   </Field>
                 </div>
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <Field
                     label="IndiaMART API key"
                     htmlFor="indiamart-key"
@@ -1081,7 +1081,7 @@ export function SettingsView() {
             title="Auto-Reply Engine (AI Receptionist)"
             description="Every incoming WhatsApp / Email is answered instantly - keyword rules first, then AI"
           >
-            <div className="grid gap-4">
+            <div className="grid grid-cols-1 gap-4">
               <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
                 The engine answers inbound customer messages on the Unified Inbox: keyword rules fire first, then the AI
                 receptionist replies using your catalog. Replies go out after a small human-like delay and never twice
@@ -1089,7 +1089,7 @@ export function SettingsView() {
                 are always skipped.
               </p>
 
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5">
                   <div className="min-w-0">
                     <Label htmlFor="auto-reply-master" className="text-sm font-medium">
@@ -1219,7 +1219,7 @@ export function SettingsView() {
 
           {/* Reminders & PWA */}
           <SettingsCard icon={BellRing} title="Reminders & PWA" description="Stay on top of follow-ups, even offline">
-            <div className="grid gap-4">
+            <div className="grid grid-cols-1 gap-4">
               <p className="text-sm leading-relaxed text-muted-foreground">
                 Browser reminders notify you about follow-ups that are due today or overdue, even when Arceus CRM is
                 running in a background tab.
@@ -1237,7 +1237,7 @@ export function SettingsView() {
 
           {/* Data */}
           <SettingsCard icon={Database} title="Data" description="What lives in your workspace right now">
-            <div className="grid gap-4">
+            <div className="grid grid-cols-1 gap-4">
               <p className="text-sm leading-relaxed text-muted-foreground">
                 Demo data ships preloaded so you can explore every view with realistic numbers. Won deals are worth{" "}
                 <span className="font-medium text-foreground">{totalWon}</span>.

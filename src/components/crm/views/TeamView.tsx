@@ -274,13 +274,13 @@ function SplitDialog({
         </DialogHeader>
 
         {result ? (
-          <div className="grid gap-4">
+          <div className="grid grid-cols-1 gap-4">
             <p className="flex items-center gap-2 text-sm font-medium text-emerald-600 dark:text-emerald-400">
               <CheckCircle2 className="h-5 w-5 shrink-0" />
               {result.assigned} {result.assigned === 1 ? "lead" : "leads"} assigned across {result.allocation.length}{" "}
               {result.allocation.length === 1 ? "member" : "members"}
             </p>
-            <div className="grid gap-1.5">
+            <div className="grid grid-cols-1 gap-1.5">
               {result.allocation.map((a) => (
                 <div
                   key={a.memberId}
@@ -296,7 +296,7 @@ function SplitDialog({
             </div>
           </div>
         ) : (
-          <div className="grid gap-4">
+          <div className="grid grid-cols-1 gap-4">
             {splitError && (
               <p
                 role="alert"
@@ -305,7 +305,7 @@ function SplitDialog({
                 {splitError}
               </p>
             )}
-            <div className="grid gap-2">
+            <div className="grid grid-cols-1 gap-2">
               <Label htmlFor="split-scope">Leads to split</Label>
               <Select value={scope} onValueChange={(v) => setScope(v as SplitScope)}>
                 <SelectTrigger id="split-scope" className="w-full">
@@ -329,7 +329,7 @@ function SplitDialog({
                 </p>
               ) : null}
             </div>
-            <div className="grid gap-1.5">
+            <div className="grid grid-cols-1 gap-1.5">
               <Label>Members</Label>
               <div className="divide-y rounded-lg border">
                 <label
@@ -539,7 +539,7 @@ export function TeamView() {
             <Skeleton key={i} className="h-20 rounded-xl" />
           ))}
         </div>
-        <div className="grid gap-4 sm:grid-cols-2 sm:gap-6 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 xl:grid-cols-3">
           {[0, 1, 2].map((i) => (
             <Skeleton key={i} className="h-72 rounded-xl" />
           ))}
@@ -605,7 +605,7 @@ export function TeamView() {
           }
         />
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 sm:gap-6 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 xl:grid-cols-3">
           {list.map((m) => (
             <Card
               key={m.id}
@@ -736,7 +736,7 @@ export function TeamView() {
             <DialogTitle>{editing ? "Edit team member" : "Add team member"}</DialogTitle>
             <DialogDescription>Members can own leads, deals and follow-ups.</DialogDescription>
           </DialogHeader>
-          <div className="grid gap-4">
+          <div className="grid grid-cols-1 gap-4">
             {formError && (
               <p
                 role="alert"
@@ -745,7 +745,7 @@ export function TeamView() {
                 {formError}
               </p>
             )}
-            <div className="grid gap-2">
+            <div className="grid grid-cols-1 gap-2">
               <Label htmlFor="member-name">Name *</Label>
               <Input
                 id="member-name"
@@ -755,7 +755,7 @@ export function TeamView() {
                 autoFocus
               />
             </div>
-            <div className="grid gap-2">
+            <div className="grid grid-cols-1 gap-2">
               <Label htmlFor="member-email">Email *</Label>
               <Input
                 id="member-email"
@@ -765,7 +765,7 @@ export function TeamView() {
                 placeholder="priya@pulsecrm.app"
               />
             </div>
-            <div className="grid gap-2">
+            <div className="grid grid-cols-1 gap-2">
               <Label htmlFor="member-phone">WhatsApp number (with country code)</Label>
               <Input
                 id="member-phone"
@@ -775,7 +775,7 @@ export function TeamView() {
                 placeholder="+91 98765 43210"
               />
             </div>
-            <div className="grid gap-2">
+            <div className="grid grid-cols-1 gap-2">
               <Label htmlFor="member-role">Role</Label>
               <Select value={form.role} onValueChange={(v) => setForm((f) => ({ ...f, role: v }))}>
                 <SelectTrigger id="member-role" className="w-full">
@@ -790,7 +790,7 @@ export function TeamView() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="grid gap-2">
+            <div className="grid grid-cols-1 gap-2">
               <Label>Avatar color</Label>
               <div className="flex items-center gap-3">
                 <div className="flex flex-wrap gap-2">

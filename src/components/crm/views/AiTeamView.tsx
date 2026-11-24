@@ -31,11 +31,13 @@ function AgentCard({
   selected,
   onSelect,
   onToggle,
+  toggling,
 }: {
   agent: AiAgent;
   selected: boolean;
   onSelect: () => void;
   onToggle: (enabled: boolean) => void;
+  toggling?: boolean;
 }) {
   return (
     <button
@@ -81,6 +83,7 @@ function AgentCard({
         <Switch
           checked={agent.enabled}
           onCheckedChange={onToggle}
+          disabled={toggling}
           aria-label={`Toggle ${agent.name}`}
         />
       </span>
@@ -140,7 +143,7 @@ function ChatBubble({
             <button
               type="button"
               onClick={copy}
-              className="inline-flex items-center gap-0.5 rounded px-1 text-[10px] text-muted-foreground/70 transition-colors hover:text-foreground"
+              className="inline-flex min-h-[28px] items-center gap-0.5 rounded px-1.5 text-[10px] text-muted-foreground/70 transition-colors hover:text-foreground"
               aria-label="Copy reply"
             >
               {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
@@ -213,7 +216,7 @@ export function AiTeamView() {
     if (!text || sending) return;
     setSending(true);
     setDraft("");
-    // optimistic user bubble
+    // optimistic user bubble (immutable update - never mutate hook state)
     const optimistic: AiChatMessage = {
       id: `tmp-${Date.now()}`,
       agentKey: activeKey,
@@ -221,7 +224,7 @@ export function AiTeamView() {
       content: text,
       createdAt: new Date().toISOString(),
     };
-    messages.push(optimistic);
+    chatApi.setData([...messages, optimistic]);
     try {
       await apiFetch<{ reply: AiChatMessage }>("/api/ai/chat", {
         method: "POST",
@@ -304,6 +307,7 @@ export function AiTeamView() {
                   selected={a.key === activeKey}
                   onSelect={() => setSelectedKey(a.key)}
                   onToggle={(on) => handleToggle(a, on)}
+                  toggling={togglingKey === a.key}
                 />
               ))}
             </div>
@@ -342,7 +346,7 @@ export function AiTeamView() {
 
           <div
             ref={scrollRef}
-            className="scrollbar-slim min-h-[320px] flex-1 space-y-4 overflow-y-auto bg-muted/30 p-4 sm:p-6 lg:max-h-[56vh]"
+            className="scrollbar-slim min-h-[320px] max-h-[70dvh] flex-1 space-y-4 overflow-y-auto bg-muted/30 p-4 sm:p-6 lg:max-h-[56vh]"
             aria-live="polite"
           >
             {chatApi.loading ? (

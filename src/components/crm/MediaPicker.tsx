@@ -137,8 +137,8 @@ export function MediaPicker({ label = "Attach media", value, onChange, idPrefix 
             <p className="truncate text-xs font-medium">{asset?.original || nameFromUrl}</p>
             <p className="truncate text-[10px] text-muted-foreground">{value}</p>
           </div>
-          <Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-rose-600" onClick={() => onChange("")} aria-label="Remove media">
-            <X className="h-3.5 w-3.5" />
+          <Button type="button" variant="ghost" size="icon" className="h-9 w-9 text-muted-foreground hover:text-rose-600" onClick={() => onChange("")} aria-label="Remove media">
+            <X className="h-4 w-4" />
           </Button>
         </div>
       ) : (
@@ -160,7 +160,7 @@ export function MediaPicker({ label = "Attach media", value, onChange, idPrefix 
                 <ImageIcon className="h-4 w-4" /> Library
               </Button>
             </PopoverTrigger>
-            <PopoverContent align="start" className="w-80 p-2">
+            <PopoverContent align="start" className="w-[min(20rem,calc(100vw-2rem))] p-2">
               <p className="px-1 pb-1.5 text-xs font-semibold text-muted-foreground">Recently uploaded</p>
               {library.length === 0 ? (
                 <p className="px-1 py-3 text-xs text-muted-foreground">Library is empty - upload a file first.</p>
@@ -299,7 +299,7 @@ export function AttachmentPicker({ value, onChange, idPrefix = "att" }: Attachme
               <ImageIcon className="h-3.5 w-3.5" /> From library
             </Button>
           </PopoverTrigger>
-          <PopoverContent align="start" className="w-80 p-2">
+          <PopoverContent align="start" className="w-[min(20rem,calc(100vw-2rem))] p-2">
             <p className="px-1 pb-1.5 text-xs font-semibold text-muted-foreground">Recently uploaded</p>
             {library.length === 0 ? (
               <p className="px-1 py-3 text-xs text-muted-foreground">Library is empty.</p>
@@ -341,11 +341,11 @@ export function AttachmentPicker({ value, onChange, idPrefix = "att" }: Attachme
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="h-6 w-6 text-muted-foreground hover:text-rose-600"
+                className="-m-1 h-9 w-9 text-muted-foreground hover:text-rose-600"
                 onClick={() => onChange(value.filter((_, idx) => idx !== i))}
                 aria-label={`Remove ${f.filename}`}
               >
-                <Trash2 className="h-3 w-3" />
+                <Trash2 className="h-3.5 w-3.5" />
               </Button>
             </li>
           ))}

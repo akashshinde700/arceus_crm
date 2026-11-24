@@ -349,10 +349,16 @@ export function DashboardView() {
               iconCls="bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400"
               delta={`+${thisWeekLeads} added this week`}
             >
-              <p className="truncate text-xs text-muted-foreground">
+              <p className="flex flex-wrap gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
                 {CONTACT_STATUSES.map((st) => `${s.contacts.byStatus[st] ?? 0} ${STATUS_LABELS[st]}`)
                   .filter((txt) => !txt.startsWith("0 "))
-                  .join("  ·  ") || "No leads yet"}
+                  .map((txt, i) => (
+                    <span key={i} className="whitespace-nowrap">
+                      {i > 0 && <span className="mr-1.5 text-muted-foreground/50">·</span>}
+                      {txt}
+                    </span>
+                  ))}
+                {CONTACT_STATUSES.every((st) => (s.contacts.byStatus[st] ?? 0) === 0) && <span>No leads yet</span>}
               </p>
             </StatCard>
             <StatCard
@@ -384,7 +390,7 @@ export function DashboardView() {
       </div>
 
       {/* Chart + Due soon */}
-      <div className="grid gap-4 sm:gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-3">
         <motion.div
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
@@ -499,7 +505,7 @@ export function DashboardView() {
       </div>
 
       {/* Pipeline / Sources / Activity */}
-      <div className="grid gap-4 sm:gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-3">
         <Panel>
           <SectionTitle title="Pipeline by stage" description="Deals per pipeline stage" />
           {loading || !s ? (

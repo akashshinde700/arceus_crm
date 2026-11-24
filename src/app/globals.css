@@ -144,3 +144,42 @@ input[type="number"]::-webkit-inner-spin-button {
   -webkit-appearance: none;
   margin: 0;
 }
+
+/* ---- PWA safe-area helpers (viewport-fit=cover is enabled) ---- */
+/* Bottom padding that respects the iOS home indicator / Android nav bar */
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+.pb-safe-lg {
+  padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+}
+.pt-safe {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+}
+/* Taller clearance for fixed bottom bars (e.g. bulk-action bar) */
+.pb-safebar {
+  padding-bottom: calc(3.75rem + env(safe-area-inset-bottom));
+}
+
+/* Tap highlight: keep it subtle on Android instead of the gray flash */
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Momentum scrolling inside scrollable panes on iOS */
+.scrollbar-slim,
+.overflow-y-auto {
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Prevent long-press text selection from fighting touch drag on kanban cards */
+.kanban-card {
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+/* Long endpoint URLs / tokens inside <code> must wrap on narrow screens */
+code {
+  overflow-wrap: anywhere;
+}
