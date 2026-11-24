@@ -51,6 +51,9 @@ model Contact {
   notInterestedAt  DateTime? // when the lead was marked Not Interested (LOST)
   cooldownNotified Boolean           @default(false) // owner notified that the cool-down is over
   forwardedNote    String?
+  // Autopilot enrichment (AI web research fills missing email/phone/website)
+  enrichedAt       DateTime? // last time the enrichment engine looked at this lead
+  enrichAttempts   Int             @default(0) // how many enrichment passes were made (max 3)
   assignedToId     String?
   assignedTo       TeamMember?       @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
   deals            Deal[]
@@ -221,6 +224,7 @@ model Campaign {
   sent        Int               @default(0)
   failed      Int               @default(0)
   skipped     Int               @default(0)
+  replies     Int               @default(0) // inbound replies detected after this campaign went out
   createdAt   DateTime          @default(now())
   completedAt DateTime?
   messages    CampaignMessage[]
@@ -238,6 +242,7 @@ model CampaignMessage {
   status     String    @default("PENDING") // PENDING | SENT | FAILED | SKIPPED
   error      String?
   sentAt     DateTime?
+  repliedAt  DateTime? // set when the recipient replied after receiving this message
   createdAt  DateTime  @default(now())
 }
 
@@ -526,6 +531,17 @@ model Settings {
   nvidiaApiKey              String  @default("") // build.nvidia.com (llama-3.3-70b free tier)
   claudeApiKey              String  @default("") // Anthropic console (claude-3-5-haiku)
   claudeModel               String  @default("claude-3-5-haiku-20241022") // model used with the Claude key
+  // --- Full autopilot (enrichment / touches / digest / AI agents) ---
+  autoEnrichEnabled         Boolean @default(true) // AI enrichment of leads missing email/phone (every minute, capped)
+  autoEnrichPerTick         Int     @default(8) // max leads enriched per engine tick
+  autoTouchEnabled          Boolean @default(true) // gentle follow-up touch when outreach got no reply
+  autoTouchDays             Int     @default(4) // days of silence after outreach before the touch fires
+  autoTouchWaBody           String  @default("Hi {{name}}, just checking in! Did you get a chance to see our machinery catalog for {{company}}? If you share your requirement (product, pack size, output per minute) I will send a quotation right away.")
+  autoTouchEmailSubject     String  @default("Quick follow-up on your machinery requirement - {{company}}")
+  autoTouchEmailBody        String  @default("Hi {{name}},\n\nJust floating this back to the top of your inbox. If you are still evaluating packaging machinery for {{company}}, share your requirement (product, pack size and output per minute) and I will send an updated quotation the same day.\n\nBest regards,\nSales Team")
+  dailyDigestEnabled        Boolean @default(true) // morning autopilot digest notification (9 AM IST)
+  lastDigestDate            String  @default("") // YYYY-MM-DD (IST) of the last digest, prevents duplicates
+  aiAgentsAutoRun           Boolean @default(true) // AI agents perform their daily tasks right after the morning digest
   // --- Auto-reply engine (unified inbox) ---
   autoReplyEnabled          Boolean @default(true) // master switch for all auto replies
   autoReplyAiEnabled        Boolean @default(true) // AI answers when no keyword rule matches

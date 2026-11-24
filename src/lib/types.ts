@@ -51,6 +51,7 @@ export interface Campaign {
   sent: number;
   failed: number;
   skipped: number;
+  replies: number;
   createdAt: string;
   completedAt?: string | null;
   messages?: CampaignMessage[];
@@ -288,6 +289,17 @@ export interface Settings {
   followUpNudgeEmailBody: string;
   notInterestedCooldownDays: number;
   appBaseUrl: string; // public origin used to turn uploaded media into absolute URLs for WhatsApp gateways
+  // Full autopilot
+  autoEnrichEnabled: boolean;
+  autoEnrichPerTick: number;
+  autoTouchEnabled: boolean;
+  autoTouchDays: number;
+  autoTouchWaBody: string;
+  autoTouchEmailSubject: string;
+  autoTouchEmailBody: string;
+  dailyDigestEnabled: boolean;
+  lastDigestDate: string;
+  aiAgentsAutoRun: boolean;
   indiamartApiKey: string;
   metaVerifyToken: string;
   glmApiKey: string;

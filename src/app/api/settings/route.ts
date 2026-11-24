@@ -33,12 +33,24 @@ export async function PUT(req: NextRequest) {
     for (const key of ["autoReplyEnabled", "autoReplyAiEnabled", "businessHoursEnabled", "notifyOnAutoReply"]) {
       if (key in body) data[key] = Boolean(body[key]);
     }
+    // Full autopilot switches
+    for (const key of ["autoEnrichEnabled", "autoTouchEnabled", "dailyDigestEnabled", "aiAgentsAutoRun"]) {
+      if (key in body) data[key] = Boolean(body[key]);
+    }
+    if ("autoEnrichPerTick" in body) data.autoEnrichPerTick = Math.max(1, Math.min(20, Number(body.autoEnrichPerTick) || 8));
+    if ("autoTouchDays" in body) data.autoTouchDays = Math.max(1, Math.min(30, Number(body.autoTouchDays) || 4));
+    for (const key of ["autoTouchWaBody", "autoTouchEmailSubject", "autoTouchEmailBody"]) {
+      if (key in body) data[key] = body[key] ?? "";
+    }
     if ("businessHoursStart" in body) data.businessHoursStart = Math.max(0, Math.min(23, Number(body.businessHoursStart) || 9));
     if ("businessHoursEnd" in body) data.businessHoursEnd = Math.max(1, Math.min(24, Number(body.businessHoursEnd) || 19));
     if ("autoReplyCooldownMin" in body) data.autoReplyCooldownMin = Math.max(1, Math.min(720, Number(body.autoReplyCooldownMin) || 30));
-    // Delay bounds (humanized sending)
-    for (const key of ["waDelayMinSec", "waDelayMaxSec", "emailDelayMinSec", "emailDelayMaxSec", "missedFollowUpDays", "notInterestedCooldownDays"]) {
+    // Delay bounds (humanized sending) vs day-based windows: different clamps
+    for (const key of ["waDelayMinSec", "waDelayMaxSec", "emailDelayMinSec", "emailDelayMaxSec"]) {
       if (key in body) data[key] = Math.max(1, Math.min(3600, Number(body[key]) || 10));
+    }
+    for (const key of ["missedFollowUpDays", "notInterestedCooldownDays"]) {
+      if (key in body) data[key] = Math.max(1, Math.min(90, Number(body[key]) || 10));
     }
     // Keep min <= max for the humanized delays
     if ("waDelayMinSec" in data && "waDelayMaxSec" in data && Number(data.waDelayMinSec) > Number(data.waDelayMaxSec)) {

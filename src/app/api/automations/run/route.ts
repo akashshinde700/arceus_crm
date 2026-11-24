@@ -1,16 +1,24 @@
 import { NextResponse } from "next/server";
-import { runAutomations } from "@/lib/automations";
+import { runAutomations, maybeDailyDigest } from "@/lib/automations";
 import { resumeCampaigns } from "@/lib/campaign-queue";
+import { tickEnrichment } from "@/lib/enrichment";
 
 /**
  * Manual trigger for the automation engine (scheduler runs it every minute).
- * Useful to verify from the UI: POST /api/automations/run
+ * Runs: follow-up alerts/nudges, cooldowns, auto touches, campaign resume,
+ * one enrichment pass, and the daily digest check.
  */
 export async function POST() {
   try {
     const result = await runAutomations();
     const resumed = await resumeCampaigns();
-    return NextResponse.json({ ...result, campaignsResumed: resumed });
+    const enrichment = await tickEnrichment().catch(() => null);
+    await maybeDailyDigest().catch(() => false);
+    return NextResponse.json({
+      ...result,
+      campaignsResumed: resumed,
+      enrichment: enrichment ? { checked: enrichment.checked, enriched: enrichment.enriched, enrolled: enrichment.enrolled } : null,
+    });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Automation run failed" }, { status: 500 });
   }

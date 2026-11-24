@@ -1,0 +1,21 @@
+import { NextResponse } from "next/server";
+import { runAiAgentTasks } from "@/lib/ai-agents";
+
+/**
+ * Make the AI Team actually WORK: one task pass for every enabled agent
+ * (Riya first-calls, Arjun re-engagement, Meera insights, Dev inbox sweep).
+ */
+export async function POST() {
+  try {
+    const result = await runAiAgentTasks("MANUAL");
+    const total = result.results.reduce((sum, r) => sum + r.tasks, 0);
+    return NextResponse.json({
+      ok: true,
+      totalTasks: total,
+      ranAt: result.ranAt,
+      results: result.results,
+    });
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Agent run failed" }, { status: 500 });
+  }
+}

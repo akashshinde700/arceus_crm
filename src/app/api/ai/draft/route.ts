@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import ZAI from "z-ai-web-dev-sdk";
+import { aiChat, extractJson } from "@/lib/ai-router";
 
 /**
  * AI-assisted drafting for emails and WhatsApp follow-up messages.
@@ -46,21 +46,20 @@ export async function POST(req: NextRequest) {
 
     const user = `Write a ${tone} ${channel === "email" ? "email" : "WhatsApp message"} with this goal: "${goal}". ${contactCtx} ${extra}`;
 
-    const zai = await ZAI.create();
-    const completion = await zai.chat.completions.create({
-      messages: [
-        { role: "assistant", content: system },
+    const routed = await aiChat(
+      [
+        { role: "system", content: system },
         { role: "user", content: user },
       ],
-      thinking: { type: "disabled" },
-    });
+      { maxTokens: 1200 }
+    );
+    if (!routed.ok) {
+      return NextResponse.json({ error: routed.errors.join("; ") || "All AI providers failed" }, { status: 502 });
+    }
 
-    const raw = completion.choices[0]?.message?.content || "";
-    let parsed: { subject?: string; body?: string; message?: string } = {};
-    try {
-      const jsonStr = raw.replace(/```json|```/g, "").trim();
-      parsed = JSON.parse(jsonStr);
-    } catch {
+    const raw = routed.content;
+    let parsed = extractJson<{ subject?: string; body?: string; message?: string }>(raw) || {};
+    if (!parsed.subject && !parsed.message && raw) {
       // Fallback: treat whole response as the message body
       parsed = channel === "email" ? { subject: `Follow-up: ${goal}`, body: raw } : { message: raw };
     }

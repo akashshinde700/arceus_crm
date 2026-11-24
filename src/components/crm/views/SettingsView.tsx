@@ -65,7 +65,9 @@ interface AutomationRunResult {
   ownerAlerts: number;
   customerNudges: { whatsapp: boolean; email: boolean; contact: string }[];
   cooldownReady: number;
+  touches: { contact: string; whatsapp: boolean; email: boolean }[];
   campaignsResumed?: number;
+  enrichment?: { checked: number; enriched: number; enrolled: number } | null;
   errors?: string[];
 }
 
@@ -201,6 +203,18 @@ export function SettingsView() {
   const [metaVerifyToken, setMetaVerifyToken] = useState("");
   const [appBaseUrl, setAppBaseUrl] = useState("");
 
+  // Full autopilot (enrichment / touches / digest / AI agents)
+  const [autoEnrichEnabled, setAutoEnrichEnabled] = useState(true);
+  const [autoEnrichPerTick, setAutoEnrichPerTick] = useState("8");
+  const [autoTouchEnabled, setAutoTouchEnabled] = useState(true);
+  const [autoTouchDays, setAutoTouchDays] = useState("4");
+  const [autoTouchWaBody, setAutoTouchWaBody] = useState("");
+  const [autoTouchEmailSubject, setAutoTouchEmailSubject] = useState("");
+  const [autoTouchEmailBody, setAutoTouchEmailBody] = useState("");
+  const [dailyDigestEnabled, setDailyDigestEnabled] = useState(true);
+  const [aiAgentsAutoRun, setAiAgentsAutoRun] = useState(true);
+  const [enrichPending, setEnrichPending] = useState<number | null>(null);
+
   // AI lead generation providers
   const [glmApiKey, setGlmApiKey] = useState("");
   const [glmModel, setGlmModel] = useState("");
@@ -283,6 +297,15 @@ export function SettingsView() {
     setAutoReplyCooldownMin(String(settings.autoReplyCooldownMin ?? 30));
     setAiReplyPersona(settings.aiReplyPersona || "");
     setNotifyOnAutoReply(Boolean(settings.notifyOnAutoReply));
+    setAutoEnrichEnabled(Boolean(settings.autoEnrichEnabled));
+    setAutoEnrichPerTick(String(settings.autoEnrichPerTick ?? 8));
+    setAutoTouchEnabled(Boolean(settings.autoTouchEnabled));
+    setAutoTouchDays(String(settings.autoTouchDays ?? 4));
+    setAutoTouchWaBody(settings.autoTouchWaBody || "");
+    setAutoTouchEmailSubject(settings.autoTouchEmailSubject || "");
+    setAutoTouchEmailBody(settings.autoTouchEmailBody || "");
+    setDailyDigestEnabled(Boolean(settings.dailyDigestEnabled));
+    setAiAgentsAutoRun(Boolean(settings.aiAgentsAutoRun));
   }, [settings]);
 
   const putSettings = async (patch: Partial<Settings>): Promise<boolean> => {
@@ -375,6 +398,16 @@ export function SettingsView() {
       followUpNudgeEmailSubject: followUpNudgeEmailSubject.trim(),
       followUpNudgeEmailBody,
       notInterestedCooldownDays: Math.max(1, Number(notInterestedCooldownDays) || 10),
+      // Full autopilot
+      autoEnrichEnabled,
+      autoEnrichPerTick: Math.max(1, Math.min(20, Number(autoEnrichPerTick) || 8)),
+      autoTouchEnabled,
+      autoTouchDays: Math.max(1, Math.min(30, Number(autoTouchDays) || 4)),
+      autoTouchWaBody,
+      autoTouchEmailSubject: autoTouchEmailSubject.trim(),
+      autoTouchEmailBody,
+      dailyDigestEnabled,
+      aiAgentsAutoRun,
       indiamartApiKey: indiamartApiKey.trim(),
       metaVerifyToken: metaVerifyToken.trim(),
       appBaseUrl: appBaseUrl.trim(),
@@ -404,9 +437,10 @@ export function SettingsView() {
     try {
       const res = await apiFetch<AutomationRunResult>("/api/automations/run", { method: "POST" });
       const resumed = res.campaignsResumed ?? 0;
+      const enriched = res.enrichment?.enriched ?? 0;
       toast({
         title: "Automations run complete",
-        description: `${res.ownerAlerts} owner alert${res.ownerAlerts === 1 ? "" : "s"}, ${res.customerNudges.length} customer reminder${res.customerNudges.length === 1 ? "" : "s"}, ${res.cooldownReady} re-approach lead${res.cooldownReady === 1 ? "" : "s"}, ${resumed} campaign${resumed === 1 ? "" : "s"} resumed.`,
+        description: `${res.ownerAlerts} alert(s), ${res.customerNudges.length} reminder(s), ${res.touches.length} auto touch(es), ${res.cooldownReady} re-approach lead(s), ${enriched} lead(s) enriched, ${resumed} campaign(s) resumed.`,
       });
       bumpDataVersion();
     } catch (e) {
@@ -415,6 +449,22 @@ export function SettingsView() {
         description: e instanceof Error ? e.message : "Please try again.",
         variant: "destructive",
       });
+    } finally {
+      setRunningAutomations(false);
+    }
+  };
+
+  const runEnrichmentNow = async () => {
+    setRunningAutomations(true);
+    try {
+      const res = await apiFetch<{ checked: number; enriched: number; skipped: number; enrolled: number; note: string }>("/api/enrich", {
+        method: "POST",
+        body: JSON.stringify({ limit: 8 }),
+      });
+      toast({ title: `Enrichment pass: ${res.enriched} enriched`, description: res.note });
+      bumpDataVersion();
+    } catch (e) {
+      toast({ title: "Enrichment failed", description: e instanceof Error ? e.message : "Please try again.", variant: "destructive" });
     } finally {
       setRunningAutomations(false);
     }
@@ -1092,8 +1142,65 @@ export function SettingsView() {
                   </Field>
                 </div>
               </section>
+              {/* (d) Full Autopilot */}
+              <section className="grid grid-cols-1 gap-4 border-t pt-5" aria-label="Full Autopilot">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Full Autopilot - Enrichment, Touches, Digest, AI Agents</h3>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5">
+                    <div className="min-w-0">
+                      <Label htmlFor="auto-enrich" className="text-sm font-medium">AI auto-enrichment</Label>
+                      <p className="text-xs text-muted-foreground">Fills missing email/phone of hunted leads via AI web research, then auto-starts their outreach</p>
+                    </div>
+                    <Switch id="auto-enrich" checked={autoEnrichEnabled} onCheckedChange={setAutoEnrichEnabled} />
+                  </div>
+                  <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5">
+                    <div className="min-w-0">
+                      <Label htmlFor="daily-digest" className="text-sm font-medium">Morning digest (9 AM IST)</Label>
+                      <p className="text-xs text-muted-foreground">One notification with yesterday's autopilot numbers</p>
+                    </div>
+                    <Switch id="daily-digest" checked={dailyDigestEnabled} onCheckedChange={setDailyDigestEnabled} />
+                  </div>
+                  <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5">
+                    <div className="min-w-0">
+                      <Label htmlFor="agents-auto" className="text-sm font-medium">AI agents daily run</Label>
+                      <p className="text-xs text-muted-foreground">Riya/Arjun/Meera/Dev do their chores right after the digest</p>
+                    </div>
+                    <Switch id="agents-auto" checked={aiAgentsAutoRun} onCheckedChange={setAiAgentsAutoRun} />
+                  </div>
+                  <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5">
+                    <div className="min-w-0">
+                      <Label htmlFor="auto-touch" className="text-sm font-medium">Auto follow-up touch</Label>
+                      <p className="text-xs text-muted-foreground">One gentle WhatsApp + Email when outreach got no reply for N days</p>
+                    </div>
+                    <Switch id="auto-touch" checked={autoTouchEnabled} onCheckedChange={setAutoTouchEnabled} />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                  <Field label="Enrich leads / pass" htmlFor="enrich-per-tick" hint="Max AI enrichments per minute (1-20)">
+                    <Input id="enrich-per-tick" inputMode="numeric" value={autoEnrichPerTick} onChange={(e) => setAutoEnrichPerTick(e.target.value.replace(/[^0-9]/g, ""))} placeholder="8" />
+                  </Field>
+                  <Field label="Touch after silence (days)" htmlFor="auto-touch-days" hint="Days of silence after outreach before the touch fires (1-30)">
+                    <Input id="auto-touch-days" inputMode="numeric" value={autoTouchDays} onChange={(e) => setAutoTouchDays(e.target.value.replace(/[^0-9]/g, ""))} placeholder="4" />
+                  </Field>
+                </div>
+                <Field label="Touch WhatsApp body" htmlFor="touch-wa-body">
+                  <Textarea id="touch-wa-body" rows={2} value={autoTouchWaBody} onChange={(e) => setAutoTouchWaBody(e.target.value)} placeholder="Hi {{name}}, just checking in on our earlier conversation..." className="scrollbar-slim" />
+                </Field>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Field label="Touch email subject" htmlFor="touch-email-subject">
+                    <Input id="touch-email-subject" value={autoTouchEmailSubject} onChange={(e) => setAutoTouchEmailSubject(e.target.value)} placeholder="Quick follow-up on your machinery requirement" />
+                  </Field>
+                  <Field label="Touch email body" htmlFor="touch-email-body">
+                    <Textarea id="touch-email-body" rows={2} value={autoTouchEmailBody} onChange={(e) => setAutoTouchEmailBody(e.target.value)} placeholder={"Hi {{name}},\n\nJust floating this back to the top of your inbox..."} className="scrollbar-slim" />
+                  </Field>
+                </div>
+              </section>
             </div>
             <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+              <Button variant="outline" onClick={runEnrichmentNow} disabled={runningAutomations}>
+                {runningAutomations ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                Enrich leads now
+              </Button>
               <Button variant="outline" onClick={runAutomationsNow} disabled={runningAutomations}>
                 {runningAutomations ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
                 Run automations now

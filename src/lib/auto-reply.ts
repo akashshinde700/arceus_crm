@@ -88,6 +88,11 @@ function absUrl(url: string, base: string): string {
   return url.startsWith("/") ? `${base.replace(/\/$/, "")}${url}` : url;
 }
 
+/** Current IST hour of day (0-23) - independent of the server timezone. */
+function istHour(): number {
+  return new Date(Date.now() + 5.5 * 3_600_000).getUTCHours();
+}
+
 /* ------------------------------------------------------------------ */
 /* Contact matching / creation                                         */
 /* ------------------------------------------------------------------ */
@@ -118,15 +123,21 @@ async function findOrCreateContact(
     return { contact: created, newContact: true };
   }
 
-  // WhatsApp - match on normalized digits, also try last-10 (local vs +91)
+  // WhatsApp - match on normalized digits, also try last-10 (local vs +91).
+  // DB-level prefilter with a raw LIKE so we never load thousands of contacts
+  // into memory just to find one phone match.
   const digits = normalizePhone(identifier);
   const last10 = digits.length > 10 ? digits.slice(-10) : digits;
-  const all = await db.contact.findMany({
-    where: { phone: { not: null } },
-    select: { id: true, name: true, email: true, phone: true, company: true, status: true, doNotContact: true, machineInterest: true, score: true },
-    take: 5000,
-  });
-  const existing = all.find((c) => {
+  const rows = await db.$queryRaw<
+    { id: string; name: string; email: string | null; phone: string | null; company: string | null; status: string; doNotContact: boolean; machineInterest: string | null; score: number }[]
+  >`
+    SELECT id, name, email, phone, company, status, doNotContact, machineInterest, score
+    FROM Contact
+    WHERE phone IS NOT NULL
+      AND REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '(', ''), ')', '') LIKE ${"%" + last10}
+    LIMIT 25
+  `;
+  const existing = rows.find((c) => {
     const d = (c.phone || "").replace(/\D/g, "");
     return d === digits || d === last10 || (d.length > 10 && d.endsWith(last10));
   });
@@ -152,6 +163,73 @@ async function findOrCreateContact(
 /* ------------------------------------------------------------------ */
 /* Rule matching                                                       */
 /* ------------------------------------------------------------------ */
+
+/* ------------------------------------------------------------------ */
+/* Reply detection (closed loop for outreach campaigns)                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Reply-detection closed loop: this inbound message is (very likely) a reply
+ * to an outreach the lead received earlier. Wire everything together:
+ *   - mark the sending CampaignMessage as replied + bump Campaign.replies
+ *   - create a HIGH-priority "respond to the reply" follow-up task
+ *   - boost the lead score and alert the owner
+ */
+async function handleReplyDetection(contactId: string, contactName: string): Promise<void> {
+  try {
+    const lastSent = await db.campaignMessage.findFirst({
+      where: { contactId, status: "SENT" },
+      orderBy: { sentAt: "desc" },
+      include: { campaign: { select: { id: true, name: true, channel: true } } },
+    });
+
+    if (lastSent && !lastSent.repliedAt) {
+      await db.campaignMessage.update({ where: { id: lastSent.id }, data: { repliedAt: new Date() } });
+      await db.campaign.update({ where: { id: lastSent.campaignId }, data: { replies: { increment: 1 } } });
+      await db.contact.update({ where: { id: contactId }, data: { score: { increment: 5 } } });
+    }
+
+    // make sure exactly one "respond to the reply" task exists
+    const pendingRespond = await db.followUp.findFirst({
+      where: { contactId, status: "PENDING", title: { contains: `Respond to ${contactName}` } },
+      select: { id: true },
+    });
+    if (!pendingRespond) {
+      const ownerRow = await db.contact.findUnique({ where: { id: contactId }, select: { assignedToId: true } });
+      const owner =
+        ownerRow?.assignedToId ||
+        (await db.teamMember.findFirst({ where: { active: true, role: "ADMIN" }, orderBy: { createdAt: "asc" }, select: { id: true } }))?.id ||
+        null;
+      const due = new Date(Date.now() + 5.5 * 3_600_000);
+      due.setUTCHours(4, 30, 0, 0); // 10:00 AM IST tomorrow
+      due.setUTCDate(due.getUTCDate() + 1);
+      await db.followUp.create({
+        data: {
+          title: `Respond to ${contactName}'s reply`,
+          type: "CALL",
+          dueDate: due,
+          priority: "HIGH",
+          contactId,
+          assignedToId: owner,
+          description: "Auto-created: the lead replied after an outreach. Reply while the intent is hot.",
+        },
+      });
+    }
+
+    await db.notification.create({
+      data: {
+        type: "REPLY_DETECTED",
+        title: `${contactName} replied to your outreach`,
+        body: "A HIGH-priority follow-up task was created automatically. Open Inbox to see the reply.",
+      },
+    });
+    await db.activity.create({
+      data: { type: "NOTE", content: "Reply detected after outreach - owner alerted and follow-up task created.", contactId },
+    });
+  } catch (e) {
+    console.error("[auto-reply] reply detection failed:", e);
+  }
+}
 
 function ruleMatches(rule: { matchType: string; keywords: string }, body: string): boolean {
   const text = body.toLowerCase().trim();
@@ -429,6 +507,10 @@ export async function handleInboundMessage(params: InboundParams): Promise<Inbou
     ...extra,
   });
 
+  // 4b) REPLY DETECTION - was this a reply to an earlier outreach?
+  // Runs even for suppressed leads: a reply is valuable human intel.
+  void handleReplyDetection(contact.id, contact.name);
+
   // 5) suppression
   if (contact.doNotContact || contact.status === "LOST") return fail("SUPPRESSED");
 
@@ -457,8 +539,8 @@ export async function handleInboundMessage(params: InboundParams): Promise<Inbou
     }
   }
 
-  // 8) business hours -> away message
-  const nowHour = new Date().getHours();
+  // 8) business hours -> away message (IST-based, independent of server TZ)
+  const nowHour = istHour();
   const outsideHours = s.businessHoursEnabled && (nowHour < s.businessHoursStart || nowHour >= s.businessHoursEnd);
 
   if (matched) {
@@ -478,7 +560,7 @@ export async function handleInboundMessage(params: InboundParams): Promise<Inbou
       channel: params.channel,
       conversationId: conversation.id,
       contactId: contact.id,
-      to: params.channel === "EMAIL" ? identifier : identifier,
+      to: identifier,
       subject: params.subject ? `Re: ${params.subject}` : null,
       body: rendered,
       mediaUrl: matched.mediaUrl,

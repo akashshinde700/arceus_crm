@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { sendViaSmtp, smtpConfigured } from "@/lib/mailer";
 import { sendWaText, waConfigured } from "@/lib/evolution";
 import { fillVars, kickCampaign } from "@/lib/campaign-queue";
+import { runAiAgentTasks } from "@/lib/ai-agents";
 
 /**
  * Automation engine (runs every minute via the scheduler):
@@ -16,12 +17,16 @@ import { fillVars, kickCampaign } from "@/lib/campaign-queue";
  * 3. NOT-INTERESTED COOL-DOWN - LOST leads resurface after
  *    notInterestedCooldownDays (default 10); owner gets a digest notification
  *    and the leads appear in the "Re-approach" list.
+ *
+ * 4. AUTO TOUCH - outreach sent but no reply for autoTouchDays (default 4)
+ *    -> ONE gentle follow-up WhatsApp + Email per lead (once per outreach phase).
  */
 
 export interface AutomationRunResult {
   ownerAlerts: number;
   customerNudges: { whatsapp: boolean; email: boolean; contact: string }[];
   cooldownReady: number;
+  touches: { contact: string; whatsapp: boolean; email: boolean }[];
   errors: string[];
 }
 
@@ -34,7 +39,7 @@ async function getSettings() {
 export async function runAutomations(): Promise<AutomationRunResult> {
   const s = await getSettings();
   const now = new Date();
-  const result: AutomationRunResult = { ownerAlerts: 0, customerNudges: [], cooldownReady: 0, errors: [] };
+  const result: AutomationRunResult = { ownerAlerts: 0, customerNudges: [], cooldownReady: 0, touches: [], errors: [] };
 
   // ---------- 1 + 2: overdue follow-ups ----------
   const overdue = await db.followUp.findMany({
@@ -110,6 +115,13 @@ export async function runAutomations(): Promise<AutomationRunResult> {
       data: { cooldownNotified: true },
     });
     result.cooldownReady = ready.length;
+  }
+
+  // ---------- 4: auto follow-up touch (outreach sent, no reply) ----------
+  try {
+    result.touches = await runAutoTouches(s, now);
+  } catch (e) {
+    result.errors.push(e instanceof Error ? e.message : "auto touch failed");
   }
 
   return result;
@@ -261,4 +273,231 @@ export async function enrollAutoOutreach(
   if (waCampaignId) kickCampaign(waCampaignId);
 
   return { emailCampaignId, waCampaignId, enrolled };
+}
+
+/* ------------------------------------------------------------------ */
+/* 4. AUTO TOUCH - one gentle follow-up when outreach got no reply      */
+/* ------------------------------------------------------------------ */
+
+export interface TouchResult {
+  contact: string;
+  whatsapp: boolean;
+  email: boolean;
+}
+
+/**
+ * Find leads where the last outreach (Auto Outreach / campaign / manual)
+ * went out >= autoTouchDays ago and NOTHING happened since (no inbound
+ * reply, no touch already sent). Send ONE gentle WhatsApp + Email touch.
+ * Detection is log-based, so it survives restarts without extra state.
+ */
+async function runAutoTouches(
+  s: Awaited<ReturnType<typeof getSettings>>,
+  now: Date
+): Promise<TouchResult[]> {
+  if (!s.autoTouchEnabled) return [];
+  const days = Math.max(1, Math.min(30, s.autoTouchDays || 4));
+  const cutoff = new Date(now.getTime() - days * 86_400_000);
+  const window90 = new Date(now.getTime() - 90 * 86_400_000);
+
+  // recent outreach logs (any sender) - last one per contact
+  const [waLogs, emailLogs] = await Promise.all([
+    db.whatsAppLog.findMany({
+      where: { contactId: { not: null }, status: "SENT", createdAt: { gte: window90, lte: cutoff } },
+      select: { contactId: true, createdAt: true, template: true },
+      orderBy: { createdAt: "desc" },
+      take: 400,
+    }),
+    db.emailLog.findMany({
+      where: { contactId: { not: null }, status: "SENT", createdAt: { gte: window90, lte: cutoff } },
+      select: { contactId: true, createdAt: true, body: true },
+      orderBy: { createdAt: "desc" },
+      take: 400,
+    }),
+  ]);
+
+  const lastOutreach = new Map<string, Date>();
+  const touched = new Set<string>();
+  for (const l of waLogs) {
+    const cid = l.contactId as string;
+    if (!lastOutreach.has(cid)) lastOutreach.set(cid, new Date(l.createdAt));
+    if (l.template === "AUTO_TOUCH") touched.add(cid);
+  }
+  for (const l of emailLogs) {
+    const cid = l.contactId as string;
+    if (!lastOutreach.has(cid)) lastOutreach.set(cid, new Date(l.createdAt));
+    if ((l.body || "").startsWith("[Auto-Touch]")) touched.add(cid);
+  }
+
+  // leads where the LAST outreach is older than the silence window
+  const candidates = [...lastOutreach.entries()]
+    .filter(([cid, at]) => at <= cutoff && !touched.has(cid))
+    .sort((a, b) => a[1].getTime() - b[1].getTime())
+    .slice(0, 8);
+
+  const results: TouchResult[] = [];
+  for (const [cid] of candidates) {
+    const c = await db.contact.findUnique({
+      where: { id: cid },
+      select: {
+        id: true, name: true, email: true, phone: true, company: true, status: true,
+        doNotContact: true, machineInterest: true, score: true, assignedToId: true,
+      },
+    });
+    if (!c || c.doNotContact || c.status === "LOST") continue;
+    if (c.status === "CUSTOMER") continue; // active customers are handled by follow-up nudges
+
+    // did the lead reply AFTER the last outreach? (any inbound chat message)
+    const lastIn = await db.chatMessage.findFirst({
+      where: { direction: "IN", conversation: { contactId: cid } },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    });
+    if (lastIn && new Date(lastIn.createdAt) > (lastOutreach.get(cid) as Date)) continue;
+
+    const vars = { name: c.name.split(" ")[0] || c.name, company: c.company, city: c.city, machine: c.machineInterest };
+    const sentWa = await sendTouchWhatsApp(s, c, vars);
+    const sentEmail = await sendTouchEmail(s, c, vars);
+    if (!sentWa && !sentEmail) continue; // nothing configured - retry next tick is pointless anyway, mark below
+
+    await db.contact.update({ where: { id: c.id }, data: { score: Math.min(100, c.score + 2) } });
+    await db.activity.create({
+      data: {
+        type: sentWa ? "WHATSAPP" : "EMAIL",
+        content: `Auto follow-up touch sent (no reply for ${days}d after outreach)${sentWa ? " - WhatsApp" : ""}${sentEmail ? " + Email" : ""}`,
+        contactId: c.id,
+      },
+    });
+    await db.notification.create({
+      data: {
+        type: "SYSTEM",
+        title: `Auto touch sent to ${c.name}`,
+        body: [
+          sentWa ? "WhatsApp" : null,
+          sentEmail ? "Email" : null,
+        ]
+          .filter(Boolean)
+          .join(" + ") + ` - no reply for ${days} days after the last outreach, so a gentle follow-up went out.`,
+      },
+    });
+    results.push({ contact: c.name, whatsapp: sentWa, email: sentEmail });
+  }
+
+  return results;
+}
+
+const AUTO_TOUCH_EMAIL_MARKER = "[Auto-Touch]";
+
+async function sendTouchWhatsApp(
+  s: Awaited<ReturnType<typeof getSettings>>,
+  c: { id: string; name: string; phone: string | null; company: string | null; machineInterest: string | null },
+  vars: Record<string, string | null>
+): Promise<boolean> {
+  if (!c.phone || !waConfigured(s)) return false;
+  try {
+    const text = fillVars(s.autoTouchWaBody || "Hi {{name}}, just checking in on our earlier conversation. Are you still looking?", vars);
+    const res = await sendWaText(s, c.phone, text);
+    await db.whatsAppLog.create({
+      data: {
+        toPhone: c.phone,
+        message: text,
+        status: res.ok ? "SENT" : "FAILED",
+        template: "AUTO_TOUCH",
+        contactId: c.id,
+      },
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function sendTouchEmail(
+  s: Awaited<ReturnType<typeof getSettings>>,
+  c: { id: string; name: string; email: string | null; company: string | null; machineInterest: string | null },
+  vars: Record<string, string | null>
+): Promise<boolean> {
+  if (!c.email || !smtpConfigured(s)) return false;
+  try {
+    const subject = fillVars(s.autoTouchEmailSubject || "Quick follow-up", vars);
+    const body = `${AUTO_TOUCH_EMAIL_MARKER} ${fillVars(s.autoTouchEmailBody || "Hi {{name}}, just floating this back to the top of your inbox.", vars)}\n\n${s.emailSignature || ""}`;
+    const res = await sendViaSmtp(s, { to: c.email, subject, body });
+    await db.emailLog.create({
+      data: {
+        toEmail: c.email,
+        subject,
+        body,
+        status: res.ok ? "SENT" : "FAILED",
+        error: res.ok ? null : res.error || null,
+        contactId: c.id,
+      },
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* DAILY DIGEST - morning autopilot summary (9 AM IST, once per day)    */
+/* ------------------------------------------------------------------ */
+
+/** Current IST wall-clock shifted from UTC (works regardless of server TZ). */
+function istNow(): Date {
+  return new Date(Date.now() + 5.5 * 3_600_000);
+}
+
+/**
+ * Runs on every scheduler tick; fires only once per IST day at/after 9 AM.
+ * Creates the "Morning autopilot digest" notification and (optionally)
+ * kicks the AI agents' daily tasks.
+ */
+export async function maybeDailyDigest(): Promise<boolean> {
+  const s = await db.settings.findUnique({ where: { id: "default" } });
+  if (!s || !s.dailyDigestEnabled) return false;
+
+  const ist = istNow();
+  const today = ist.toISOString().slice(0, 10);
+  const hour = ist.getUTCHours();
+  if (hour < 9) return false;
+  if (s.lastDigestDate === today) return false;
+
+  const now = new Date();
+  const dayAgo = new Date(now.getTime() - 86_400_000);
+
+  const [newLeads, enrichedLeads, waSent, emailSent, replies, overdue, convOpen] = await Promise.all([
+    db.contact.count({ where: { createdAt: { gte: dayAgo } } }),
+    db.contact.count({ where: { enrichedAt: { gte: dayAgo } } }),
+    db.whatsAppLog.count({ where: { status: "SENT", createdAt: { gte: dayAgo } } }),
+    db.emailLog.count({ where: { status: "SENT", createdAt: { gte: dayAgo } } }),
+    db.chatMessage.count({ where: { direction: "IN", createdAt: { gte: dayAgo } } }),
+    db.followUp.count({ where: { status: "PENDING", dueDate: { lt: now } } }),
+    db.conversation.count({ where: { status: "OPEN", unread: { gt: 0 } } }),
+  ]);
+
+  await db.notification.create({
+    data: {
+      type: "DIGEST",
+      title: `Morning autopilot digest - ${new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`,
+      body: [
+        `New leads (24h): ${newLeads}`,
+        `AI-enriched (24h): ${enrichedLeads}`,
+        `Outreach sent (24h): ${waSent} WhatsApp + ${emailSent} email`,
+        `Customer replies (24h): ${replies}`,
+        `Overdue follow-ups: ${overdue}`,
+        `Unread chats: ${convOpen}`,
+      ].join(" | "),
+    },
+  });
+  await db.settings.update({ where: { id: "default" }, data: { lastDigestDate: today } });
+
+  // let the AI agents do their daily chores right after the digest
+  if (s.aiAgentsAutoRun) {
+    try {
+      await runAiAgentTasks("SCHEDULED");
+    } catch (e) {
+      console.error("[digest] AI agent tasks failed:", e);
+    }
+  }
+  return true;
 }

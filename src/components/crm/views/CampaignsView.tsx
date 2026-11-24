@@ -251,6 +251,9 @@ function CampaignRow({
           <span className="font-medium text-emerald-600 dark:text-emerald-400">{campaign.sent} sent</span>
           <span className="font-medium text-rose-600 dark:text-rose-400">{campaign.failed} failed</span>
           <span className="text-muted-foreground">{campaign.skipped} skipped</span>
+          {campaign.replies > 0 && (
+            <span className="font-medium text-violet-600 dark:text-violet-400">{campaign.replies} repl{campaign.replies === 1 ? "y" : "ies"}</span>
+          )}
           <span className="text-muted-foreground" aria-hidden="true">
             ·
           </span>

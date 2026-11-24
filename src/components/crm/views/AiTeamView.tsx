@@ -7,6 +7,7 @@ import {
   Copy,
   Loader2,
   MessageSquareText,
+  Play,
   Send,
   Sparkles,
 } from "lucide-react";
@@ -40,12 +41,19 @@ function AgentCard({
   toggling?: boolean;
 }) {
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={onSelect}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect();
+        }
+      }}
       aria-pressed={selected}
       className={cn(
-        "flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-all",
+        "flex w-full cursor-pointer items-center gap-3 rounded-xl border p-3 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50",
         selected
           ? "border-emerald-300 bg-emerald-50/70 shadow-sm dark:border-emerald-500/40 dark:bg-emerald-500/10"
           : "bg-card hover:bg-accent/50"
@@ -87,7 +95,7 @@ function AgentCard({
           aria-label={`Toggle ${agent.name}`}
         />
       </span>
-    </button>
+    </div>
   );
 }
 
@@ -203,6 +211,8 @@ export function AiTeamView() {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [togglingKey, setTogglingKey] = useState<string | null>(null);
+  const [runningAgents, setRunningAgents] = useState(false);
+  const [lastRunSummary, setLastRunSummary] = useState<{ total: number; results: { name: string; tasks: number; detail: string }[] } | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   // Auto-scroll to newest message
@@ -265,6 +275,29 @@ export function AiTeamView() {
     }
   }
 
+  async function handleRunAgents() {
+    setRunningAgents(true);
+    try {
+      const res = await apiFetch<{ ok: boolean; totalTasks: number; results: { name: string; tasks: number; detail: string }[] }>("/api/ai/team/run", {
+        method: "POST",
+      });
+      setLastRunSummary({ total: res.totalTasks, results: res.results });
+      toast({
+        title: `AI agents completed ${res.totalTasks} task${res.totalTasks === 1 ? "" : "s"}`,
+        description: res.results.filter((r) => r.tasks > 0).map((r) => `${r.name}: ${r.detail}`).join(" | ") || "Nothing to do right now - the crew already caught up.",
+      });
+      await agentsApi.refetch();
+    } catch (e) {
+      toast({
+        title: "Agent run failed",
+        description: e instanceof Error ? e.message : "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setRunningAgents(false);
+    }
+  }
+
   const enabledCount = agents.filter((a) => a.enabled).length;
 
   return (
@@ -273,10 +306,16 @@ export function AiTeamView() {
         title="AI Team"
         description="Your always-on AI workers - they know your live pipeline and can draft messages, qualify leads and analyze sales"
         actions={
-          <Badge variant="outline" className="gap-1.5 border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
-            <Bot className="h-3 w-3" />
-            {enabledCount}/{agents.length || 4} agents on duty
-          </Badge>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={handleRunAgents} disabled={runningAgents} className="gap-1.5">
+              {runningAgents ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+              Run agents now
+            </Button>
+            <Badge variant="outline" className="gap-1.5 border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
+              <Bot className="h-3 w-3" />
+              {enabledCount}/{agents.length || 4} agents on duty
+            </Badge>
+          </div>
         }
       />
 
@@ -312,9 +351,21 @@ export function AiTeamView() {
               ))}
             </div>
           )}
+          {lastRunSummary && (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-3 text-xs dark:border-emerald-500/30 dark:bg-emerald-500/10" role="status">
+              <p className="font-semibold text-emerald-700 dark:text-emerald-300">Last agent run: {lastRunSummary.total} task(s)</p>
+              <ul className="mt-1 space-y-0.5 text-muted-foreground">
+                {lastRunSummary.results.map((r) => (
+                  <li key={r.name}>
+                    <span className="font-medium">{r.name}:</span> {r.detail}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <p className="rounded-lg border bg-accent/40 p-3 text-xs leading-relaxed text-muted-foreground">
             <Sparkles className="mr-1 inline h-3 w-3 text-emerald-600" />
-            Every agent reads your live CRM - pipeline value, overdue follow-ups, newest leads and campaign status - so answers are always based on real data.
+            Every agent reads your live CRM - pipeline value, overdue follow-ups, newest leads and campaign status - so answers are always based on real data. They also run automatically every morning after the autopilot digest.
           </p>
         </Card>
 

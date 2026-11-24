@@ -1,14 +1,17 @@
-import { runAutomations } from "@/lib/automations";
+import { runAutomations, maybeDailyDigest } from "@/lib/automations";
 import { resumeCampaigns } from "@/lib/campaign-queue";
 import { tickHunters } from "@/lib/ai-hunter";
 import { tickClientAutomation } from "@/lib/client-automation";
+import { tickEnrichment } from "@/lib/enrichment";
 
 /**
  * Background scheduler for the CRM automation engine.
  * - Resumes any RUNNING campaign queues (survives restarts)
- * - Runs follow-up / cool-down automations every 60s
+ * - Runs follow-up / cool-down / auto-touch automations every 60s
  * - Starts due AI Hunter runs (autonomous lead hunting) every 60s
  * - Starts due Client Autopilot hunts + auto outreach every 60s
+ * - Enriches leads missing email/phone with AI web research every 60s (capped)
+ * - Fires the morning autopilot digest (9 AM IST, once per day)
  * Started once from src/instrumentation.ts (Node runtime only).
  */
 
@@ -29,9 +32,9 @@ export function startScheduler(): void {
     }
     try {
       const r = await runAutomations();
-      if (r.ownerAlerts || r.customerNudges.length || r.cooldownReady) {
+      if (r.ownerAlerts || r.customerNudges.length || r.cooldownReady || r.touches.length) {
         console.log(
-          `[scheduler] automations: ownerAlerts=${r.ownerAlerts} nudges=${r.customerNudges.length} cooldown=${r.cooldownReady}`
+          `[scheduler] automations: ownerAlerts=${r.ownerAlerts} nudges=${r.customerNudges.length} cooldown=${r.cooldownReady} touches=${r.touches.length}`
         );
       }
     } catch (e) {
@@ -46,6 +49,18 @@ export function startScheduler(): void {
       await tickClientAutomation();
     } catch (e) {
       console.error("[scheduler] tickClientAutomation failed:", e);
+    }
+    try {
+      const e = await tickEnrichment();
+      if (e.enriched > 0) console.log(`[scheduler] enrichment: ${e.note}`);
+    } catch (e) {
+      console.error("[scheduler] tickEnrichment failed:", e);
+    }
+    try {
+      const digestFired = await maybeDailyDigest();
+      if (digestFired) console.log("[scheduler] morning autopilot digest fired");
+    } catch (e) {
+      console.error("[scheduler] maybeDailyDigest failed:", e);
     }
   };
 
