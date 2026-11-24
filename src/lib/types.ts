@@ -30,6 +30,7 @@ export interface Contact {
   doNotContact: boolean; // true => never auto-email/WhatsApp this lead
   notInterestedAt?: string | null; // marked Not Interested at
   cooldownNotified: boolean;
+  clientId?: string | null; // set when this lead is a prospect hunted FOR a client
   assignedToId?: string | null;
   assignedTo?: TeamMember | null;
   createdAt: string;
@@ -415,6 +416,7 @@ export const TEAM_ROLES = ["ADMIN", "MANAGER", "REP"] as const;
 export type ViewId =
   | "dashboard"
   | "leads"
+  | "clients"
   | "pipeline"
   | "followups"
   | "inbox"
@@ -425,6 +427,51 @@ export type ViewId =
   | "aiteam"
   | "team"
   | "settings";
+
+// Lead-gen agency mode: a client whose product we hunt customers for
+export interface ClientProfile {
+  id: string;
+  name: string;
+  website: string;
+  contactName?: string | null;
+  contactEmail?: string | null;
+  contactPhone?: string | null;
+  about?: string | null;
+  businessModel?: string | null;
+  targetAudience?: string | null;
+  icpBusinessTypes: string;
+  icpLocations: string;
+  pitchAngle?: string | null;
+  senderName?: string | null;
+  emailSubject?: string | null;
+  emailBody?: string | null;
+  waBody?: string | null;
+  mediaUrl?: string | null;
+  scrapeStatus: string; // PENDING | RUNNING | READY | FAILED
+  scrapeNote?: string | null;
+  lastHuntAt?: string | null;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+  _count?: { contacts: number; hunts: number };
+  hunts?: ClientHunt[];
+  contacts?: Contact[];
+}
+
+export interface ClientHunt {
+  id: string;
+  clientId: string;
+  status: string; // RUNNING | DONE | FAILED
+  location?: string | null;
+  trigger: string; // MANUAL | AUTO
+  found: number;
+  imported: number;
+  queries?: string | null;
+  results?: string | null;
+  error?: string | null;
+  startedAt: string;
+  finishedAt?: string | null;
+}
 
 // Sellbird-style autonomous AI Hunter agent
 export interface HunterFilters {

@@ -192,8 +192,9 @@ async function processCampaign(campaignId: string): Promise<void> {
         }
         const res = await sendViaSmtp(settings as never, {
           to: target,
+          fromName: campaign.fromName || undefined,
           subject: fillVars(campaign.subject || `Hello ${contact?.name?.split(" ")[0] || "there"}`, contact),
-          body: `${rendered}\n\n${settings?.emailSignature || ""}`,
+          body: `${rendered}\n\n${(campaign.signature ?? settings?.emailSignature) || ""}`,
           attachments,
         });
         status = res.ok ? "SENT" : "FAILED";

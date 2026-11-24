@@ -22,6 +22,7 @@ import type { ViewId } from "@/lib/types";
 import {
   LayoutDashboard,
   Users,
+  Building2,
   KanbanSquare,
   CalendarCheck,
   Mail,
@@ -59,6 +60,7 @@ const SettingsView = dynamic(() => import("@/components/crm/views/SettingsView")
 const CampaignsView = dynamic(() => import("@/components/crm/views/CampaignsView").then((m) => m.CampaignsView), { loading: () => <ViewSkeleton /> });
 const AiTeamView = dynamic(() => import("@/components/crm/views/AiTeamView").then((m) => m.AiTeamView), { loading: () => <ViewSkeleton /> });
 const AiHunterView = dynamic(() => import("@/components/crm/views/AiHunterView").then((m) => m.AiHunterView), { loading: () => <ViewSkeleton /> });
+const ClientsView = dynamic(() => import("@/components/crm/views/ClientsView").then((m) => m.ClientsView), { loading: () => <ViewSkeleton /> });
 const InboxView = dynamic(() => import("@/components/crm/views/InboxView").then((m) => m.InboxView), { loading: () => <ViewSkeleton /> });
 
 function ViewSkeleton() {
@@ -89,6 +91,12 @@ const NAV: { group: string; items: { id: ViewId; label: string; icon: React.Comp
     ],
   },
   {
+    group: "Client Lead-Gen",
+    items: [
+      { id: "clients", label: "Clients", icon: Building2 },
+    ],
+  },
+  {
     group: "Outreach",
     items: [
       { id: "inbox", label: "Inbox", icon: InboxIcon },
@@ -116,6 +124,7 @@ const NAV: { group: string; items: { id: ViewId; label: string; icon: React.Comp
 const VIEW_TITLES: Record<ViewId, string> = {
   dashboard: "Dashboard",
   leads: "Leads",
+  clients: "Clients",
   pipeline: "Pipeline",
   followups: "Follow-ups",
   inbox: "Unified Inbox",
@@ -478,6 +487,7 @@ export function CrmApp() {
           <div className="mx-auto max-w-[1400px] pb-4">
             {view === "dashboard" && <DashboardView />}
             {view === "leads" && <LeadsView />}
+            {view === "clients" && <ClientsView />}
             {view === "pipeline" && <PipelineView />}
             {view === "followups" && <FollowUpsView />}
             {view === "inbox" && <InboxView />}
