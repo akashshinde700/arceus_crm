@@ -377,6 +377,9 @@ model HunterConfig {
   lastImported     Int          @default(0)
   totalFound       Int          @default(0)
   totalImported    Int          @default(0)
+  // self-healing: auto-pause after repeated failures so quota is never burned all night
+  consecutiveFailures Int       @default(0)
+  autoPaused          Boolean   @default(false) // set when consecutiveFailures crossed the limit
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
   runs             HunterRun[]
@@ -446,6 +449,7 @@ model ClientProfile {
   outreachSentToday    Int      @default(0)
   outreachDayStamp     String? // "2026-11-24" style stamp - counter resets when the day changes
   nextHuntAt           DateTime? // due when <= now (scheduler picks it up)
+  consecutiveHuntFailures Int   @default(0) // self-healing: auto-disable autoHunt after repeated failures
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
   hunts            ClientHunt[]
@@ -553,4 +557,8 @@ model Settings {
   autoReplyCooldownMin      Int     @default(30) // minimum minutes between two auto replies on one thread
   aiReplyPersona            String  @default("You are a friendly Indian sales rep at Arceus India (industrial packaging & filling machinery). Reply in simple English with a warm tone, max 3 short sentences. Understand Hinglish and reply in the same language the customer used. Ask one clarifying question about their requirement (product, pack size, output per minute). Never invent prices or delivery dates - say the team will share a quotation.")
   notifyOnAutoReply         Boolean @default(true) // in-app notification when AI/rules reply for the owner
+  // --- Quiet send window (autopilot politeness) ---
+  sendWindowEnabled         Boolean @default(true) // only send outreach inside the IST window below
+  sendWindowStartHour       Int     @default(9)  // window start hour IST (inclusive)
+  sendWindowEndHour         Int     @default(21) // window end hour IST (exclusive)
 }

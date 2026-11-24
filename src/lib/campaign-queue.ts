@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { sendViaSmtp, smtpConfigured } from "@/lib/mailer";
 import { sendWaText, sendWaMedia, waConfigured, guessMediaType } from "@/lib/evolution";
+import { inSendWindow } from "@/lib/autopilot-health";
 
 /**
  * Humanized campaign queue.
@@ -48,6 +49,52 @@ export function kickCampaign(campaignId: string): void {
   processCampaign(campaignId)
     .catch((e) => console.error(`[campaign-queue] campaign ${campaignId} crashed:`, e))
     .finally(() => running.delete(campaignId));
+}
+
+/**
+ * BOUNCE AUTO-SUPPRESSION.
+ * Repeated send failures to the same lead mean the address/number is dead
+ * (typo, closed inbox, number no longer on WhatsApp). Burning more sends on
+ * it only damages the sender domain / number. After 3 email bounces (7d) or
+ * 4 WhatsApp failures (7d) the lead is auto-flagged doNotContact and the
+ * owner gets one notification. LOST leads are left alone entirely.
+ */
+async function maybeAutoSuppress(contactId: string | null, channel: "WHATSAPP" | "EMAIL"): Promise<void> {
+  if (!contactId) return;
+  try {
+    const since = new Date(Date.now() - 7 * 86_400_000);
+    const threshold = channel === "EMAIL" ? 3 : 4;
+    const counter =
+      channel === "EMAIL"
+        ? db.emailLog.count({ where: { contactId, status: "FAILED", createdAt: { gte: since } } })
+        : db.whatsAppLog.count({ where: { contactId, status: "FAILED", createdAt: { gte: since } } });
+    const fails = await counter;
+    if (fails < threshold) return;
+
+    const contact = await db.contact.findUnique({
+      where: { id: contactId },
+      select: { id: true, name: true, status: true, doNotContact: true },
+    });
+    if (!contact || contact.doNotContact || contact.status === "LOST" || contact.status === "CUSTOMER") return;
+
+    await db.contact.update({ where: { id: contact.id }, data: { doNotContact: true } });
+    await db.activity.create({
+      data: {
+        type: "STATUS_CHANGE",
+        content: `Auto-suppressed after ${fails} repeated ${channel === "EMAIL" ? "email bounces" : "WhatsApp failures"} in 7 days (dead contact details).`,
+        contactId: contact.id,
+      },
+    });
+    await db.notification.create({
+      data: {
+        type: "SYSTEM",
+        title: `Lead auto-suppressed: ${contact.name}`,
+        body: `${fails} ${channel === "EMAIL" ? "emails bounced" : "WhatsApp sends failed"} in the last 7 days, so the autopilot flagged this lead Do-Not-Contact to protect the sender domain/number. Fix the contact details and unflag it to resume outreach.`,
+      },
+    });
+  } catch (e) {
+    console.error("[campaign-queue] auto-suppress check failed:", e);
+  }
 }
 
 /** Resume every RUNNING campaign (called by scheduler on boot + every tick). */
@@ -104,6 +151,12 @@ async function processCampaign(campaignId: string): Promise<void> {
     // Human-like random delay BEFORE each send (skipped when the channel is not
     // configured - fail fast instead of burning minutes of waiting)
     const settings = await db.settings.findUnique({ where: { id: "default" } });
+
+    // QUIET SEND WINDOW - never wake a prospect at 3 AM. Outside the window
+    // the queue simply stops; the scheduler re-kicks it every tick and sending
+    // resumes automatically the moment the window opens. Campaign stays RUNNING.
+    if (!inSendWindow(settings)) return;
+
     const waReady = waConfigured(settings);
     const emailReady = smtpConfigured(settings);
     const [min, max] =
@@ -160,6 +213,21 @@ async function processCampaign(campaignId: string): Promise<void> {
               contactId: contact.id,
             },
           });
+        } else if (!res.ok) {
+          // failed sends get logged too - the auto-suppression watchdog needs them
+          await db.whatsAppLog
+            .create({
+              data: {
+                toPhone: target,
+                message: rendered,
+                status: "FAILED",
+                error: error || "send failed",
+                template: "CAMPAIGN",
+                contactId: contact?.id ?? null,
+              },
+            })
+            .catch(() => {});
+          await maybeAutoSuppress(contact?.id ?? null, "WHATSAPP");
         }
       }
     } else {
@@ -211,13 +279,17 @@ async function processCampaign(campaignId: string): Promise<void> {
               contactId: contact.id,
             },
           });
-          await db.activity.create({
-            data: {
-              type: "EMAIL",
-              content: `Campaign "${campaign.name}" email sent (${delaySec}s delay)${attachments?.length ? ` with ${attachments.length} attachment${attachments.length > 1 ? "s" : ""}` : ""}`,
-              contactId: contact.id,
-            },
-          });
+          if (res.ok) {
+            await db.activity.create({
+              data: {
+                type: "EMAIL",
+                content: `Campaign "${campaign.name}" email sent (${delaySec}s delay)${attachments?.length ? ` with ${attachments.length} attachment${attachments.length > 1 ? "s" : ""}` : ""}`,
+                contactId: contact.id,
+              },
+            });
+          } else {
+            await maybeAutoSuppress(contact.id, "EMAIL");
+          }
         }
       }
     }

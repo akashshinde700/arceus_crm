@@ -335,9 +335,37 @@ Respond with JSON only: {"leads": [ ... ]}`,
   }
 
   // ---- Step 2: sanitize + filters + dedupe ----
-  const existing = await db.contact.findMany({ select: { phone: true, email: true } });
-  const seenPhones = new Set(existing.map((c) => c.phone?.replace(/\D/g, "")).filter(Boolean) as string[]);
+  // Deeper dedupe: phone is matched on the LAST 10 DIGITS (so +91/0 prefixes
+  // and formatting variants can't sneak a duplicate through), websites are
+  // matched on the bare DOMAIN, and company+city on a normalized key. The
+  // same business should never be imported twice, no matter which channel
+  // or hunt found it.
+  const existing = await db.contact.findMany({
+    select: { phone: true, email: true, website: true, company: true, name: true, city: true },
+  });
+  const normDigits = (p?: string | null) => (p ? p.replace(/\D/g, "") : "");
+  const last10 = (p?: string | null) => {
+    const d = normDigits(p);
+    return d.length >= 10 ? d.slice(-10) : d;
+  };
+  const domainOf = (w?: string | null) => {
+    if (!w) return null;
+    try {
+      return new URL(w.startsWith("http") ? w : `https://${w}`).hostname.replace(/^www\./, "").toLowerCase();
+    } catch {
+      const bare = w.replace(/^https?:\/\//, "").replace(/^www\./, "").split(/[\/?#]/)[0].toLowerCase();
+      return bare.includes(".") ? bare : null;
+    }
+  };
+  const normKey = (s?: string | null) => (s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+  const seenPhones = new Set(existing.map((c) => normDigits(c.phone)).filter(Boolean) as string[]);
+  const seenPhones10 = new Set(existing.map((c) => last10(c.phone)).filter(Boolean) as string[]);
   const seenEmails = new Set(existing.map((c) => c.email?.toLowerCase()).filter(Boolean) as string[]);
+  const seenDomains = new Set(existing.map((c) => domainOf(c.website)).filter(Boolean) as string[]);
+  const seenCompanyCity = new Set(
+    existing.map((c) => `${normKey(c.company || c.name)}|${normKey(c.city)}`).filter((k) => k.split("|")[0].length > 0)
+  );
 
   const seenKeys = new Set<string>();
   const leads: ScrapedLead[] = [];
@@ -356,17 +384,25 @@ Respond with JSON only: {"leads": [ ... ]}`,
     if (needEmail && !email) { droppedCount++; continue; }
     if (needWebsite && !website) { droppedCount++; continue; }
 
-    // CRM dedupe
-    const phoneKey = phone?.replace(/\D/g, "");
+    // CRM dedupe - phone / email / domain / company+city
+    const phoneKey = normDigits(phone);
+    const phone10 = last10(phone);
     const emailKey = email?.toLowerCase();
-    if (phoneKey && seenPhones.has(phoneKey)) { droppedCount++; continue; }
+    const domain = domainOf(website);
+    const companyKey = normKey(l.company || l.name);
+    if (phoneKey && (seenPhones.has(phoneKey) || (phone10 && seenPhones10.has(phone10)))) { droppedCount++; continue; }
     if (emailKey && seenEmails.has(emailKey)) { droppedCount++; continue; }
+    if (domain && seenDomains.has(domain)) { droppedCount++; continue; }
+    const ccKey = `${companyKey}|${normKey(l.city)}`;
+    if (companyKey && seenCompanyCity.has(ccKey)) { droppedCount++; continue; }
 
-    const key = `${(l.company || l.name).toLowerCase().replace(/[^a-z0-9]/g, "")}|${emailKey || phoneKey || ""}`;
+    const key = `${companyKey}|${emailKey || phoneKey || ""}`;
     if (seenKeys.has(key)) { droppedCount++; continue; }
     seenKeys.add(key);
-    if (phoneKey) seenPhones.add(phoneKey);
+    if (phoneKey) { seenPhones.add(phoneKey); if (phone10) seenPhones10.add(phone10); }
     if (emailKey) seenEmails.add(emailKey);
+    if (domain) seenDomains.add(domain);
+    if (companyKey) seenCompanyCity.add(ccKey);
 
     leads.push({
       name: l.name.slice(0, 140),

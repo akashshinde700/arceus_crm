@@ -3,6 +3,7 @@ import { sendViaSmtp, smtpConfigured } from "@/lib/mailer";
 import { sendWaText, waConfigured } from "@/lib/evolution";
 import { fillVars, kickCampaign } from "@/lib/campaign-queue";
 import { runAiAgentTasks } from "@/lib/ai-agents";
+import { inSendWindow } from "@/lib/autopilot-health";
 
 /**
  * Automation engine (runs every minute via the scheduler):
@@ -65,7 +66,8 @@ export async function runAutomations(): Promise<AutomationRunResult> {
       result.ownerAlerts++;
     }
 
-    // 2) customer nudge after missedFollowUpDays
+    // 2) customer nudge after missedFollowUpDays - only inside the quiet-hour
+    //    send window, so reminders never land at odd hours
     const daysOver = hoursOver / 24;
     if (!f.customerNudgedAt && daysOver >= (s.missedFollowUpDays || 10)) {
       const c = f.contact;
@@ -74,6 +76,7 @@ export async function runAutomations(): Promise<AutomationRunResult> {
         await db.followUp.update({ where: { id: f.id }, data: { customerNudgedAt: now } });
         continue;
       }
+      if (!inSendWindow(s)) continue; // outside the window - retry on the next tick
       const sentWa = await sendNudgeWhatsApp(s, c, f.title);
       const sentEmail = await sendNudgeEmail(s, c);
       await db.followUp.update({ where: { id: f.id }, data: { customerNudgedAt: now } });
@@ -296,6 +299,7 @@ async function runAutoTouches(
   now: Date
 ): Promise<TouchResult[]> {
   if (!s.autoTouchEnabled) return [];
+  if (!inSendWindow(s)) return []; // quiet hours - touches wait for the window
   const days = Math.max(1, Math.min(30, s.autoTouchDays || 4));
   const cutoff = new Date(now.getTime() - days * 86_400_000);
   const window90 = new Date(now.getTime() - 90 * 86_400_000);
@@ -489,6 +493,14 @@ export async function maybeDailyDigest(): Promise<boolean> {
       ].join(" | "),
     },
   });
+
+  // Sunday special: full WEEKLY autopilot report for the occasional review
+  try {
+    await maybeWeeklyReport(ist);
+  } catch (e) {
+    console.error("[digest] weekly report failed:", e);
+  }
+
   await db.settings.update({ where: { id: "default" }, data: { lastDigestDate: today } });
 
   // let the AI agents do their daily chores right after the digest
@@ -499,5 +511,67 @@ export async function maybeDailyDigest(): Promise<boolean> {
       console.error("[digest] AI agent tasks failed:", e);
     }
   }
+  return true;
+}
+
+/* ------------------------------------------------------------------ */
+/* WEEKLY AUTOPILOT REPORT - fires with the Sunday morning digest.     */
+/* The owner's "occasional review": per-client pipeline health for the */
+/* last 7 days + overall engine stats, in ONE notification.            */
+/* ------------------------------------------------------------------ */
+
+async function maybeWeeklyReport(istNowShifted: Date): Promise<boolean> {
+  if (istNowShifted.getUTCDay() !== 0) return false; // only Sundays (IST)
+
+  const now = new Date();
+  const weekAgo = new Date(now.getTime() - 7 * 86_400_000);
+
+  const clients = await db.clientProfile.findMany({
+    where: { active: true },
+    select: { id: true, name: true, autoHuntEnabled: true, autoOutreachEnabled: true },
+    take: 20,
+    orderBy: { createdAt: "desc" },
+  });
+
+  const clientLines: string[] = [];
+  for (const client of clients) {
+    const contactIds = (
+      await db.contact.findMany({ where: { clientId: client.id }, select: { id: true }, take: 2000 })
+    ).map((c) => c.id);
+
+    const [newProspects, waSentWk, emailSentWk, repliesWk] = await Promise.all([
+      db.contact.count({ where: { clientId: client.id, createdAt: { gte: weekAgo } } }),
+      contactIds.length ? db.whatsAppLog.count({ where: { contactId: { in: contactIds }, status: "SENT", createdAt: { gte: weekAgo } } }) : Promise.resolve(0),
+      contactIds.length ? db.emailLog.count({ where: { contactId: { in: contactIds }, status: "SENT", createdAt: { gte: weekAgo } } }) : Promise.resolve(0),
+      contactIds.length
+        ? db.chatMessage.count({ where: { direction: "IN", createdAt: { gte: weekAgo }, conversation: { contactId: { in: contactIds } } } })
+        : Promise.resolve(0),
+    ]);
+
+    const flags = [client.autoHuntEnabled ? "hunt" : null, client.autoOutreachEnabled ? "outreach" : null]
+      .filter(Boolean)
+      .join("+");
+    clientLines.push(
+      `${client.name} [${flags || "manual"}]: +${newProspects} prospects, ${waSentWk} WA + ${emailSentWk} email sent, ${repliesWk} replies`
+    );
+  }
+
+  const [runs7d, runsFailed7d, huntedContacts7d, suppressed] = await Promise.all([
+    db.hunterRun.count({ where: { startedAt: { gte: weekAgo } } }),
+    db.hunterRun.count({ where: { startedAt: { gte: weekAgo }, status: "FAILED" } }),
+    db.contact.count({ where: { createdAt: { gte: weekAgo }, source: "AI_HUNTER" } }),
+    db.contact.count({ where: { doNotContact: true, status: { not: "LOST" } } }),
+  ]);
+
+  await db.notification.create({
+    data: {
+      type: "DIGEST",
+      title: `Weekly autopilot report - ${new Date().toLocaleDateString("en-IN", { day: "numeric", month: "long" })}`,
+      body: [
+        clientLines.length ? clientLines.join(" | ") : "No active clients yet.",
+        `Engine: ${runs7d} hunter runs (${runsFailed7d} failed), ${huntedContacts7d} AI-hunted contacts added, ${suppressed} lead(s) on do-not-contact.`,
+      ].join("\n"),
+    },
+  });
   return true;
 }

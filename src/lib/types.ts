@@ -300,6 +300,10 @@ export interface Settings {
   dailyDigestEnabled: boolean;
   lastDigestDate: string;
   aiAgentsAutoRun: boolean;
+  // Quiet send window (autopilot politeness)
+  sendWindowEnabled: boolean;
+  sendWindowStartHour: number;
+  sendWindowEndHour: number;
   indiamartApiKey: string;
   metaVerifyToken: string;
   glmApiKey: string;

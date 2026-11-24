@@ -1,0 +1,557 @@
+     1→generator client {
+     2→  provider = "prisma-client-js"
+     3→}
+     4→
+     5→datasource db {
+     6→  provider = "sqlite"
+     7→  url      = env("DATABASE_URL")
+     8→}
+     9→
+    10→// Team members who work together on sales
+    11→model TeamMember {
+    12→  id           String        @id @default(cuid())
+    13→  name         String
+    14→  email        String        @unique
+    15→  role         String        @default("REP") // ADMIN | MANAGER | REP
+    16→  color        String        @default("#10b981") // avatar color hex
+    17→  phone        String?
+    18→  active       Boolean       @default(true)
+    19→  createdAt    DateTime      @default(now())
+    20→  updatedAt    DateTime      @updatedAt
+    21→  contacts      Contact[]
+    22→  deals         Deal[]
+    23→  followUps     FollowUp[]
+    24→  activities    Activity[]
+    25→  emailLogs     EmailLog[]    @relation("EmailSentBy")
+    26→  whatsappLogs  WhatsAppLog[] @relation("WhatsappSentBy")
+    27→  conversations Conversation[] @relation("ConversationAssignee")
+    28→  scrapeJobs    ScrapeJob[]   @relation("ScrapeJobs")
+    29→}
+    30→
+    31→// Leads / Contacts
+    32→model Contact {
+    33→  id               String            @id @default(cuid())
+    34→  name             String
+    35→  email            String?
+    36→  phone            String?
+    37→  company          String?
+    38→  position         String?
+    39→  source           String            @default("MANUAL") // MANUAL | GOOGLE_MAPS | INDIA_MART | TRADE_FAIR | REFERRAL | WEBSITE | WHATSAPP | CAMPAIGN | IMPORT
+    40→  status           String            @default("NEW") // NEW | CONTACTED | QUALIFIED | CUSTOMER | LOST
+    41→  tags             String            @default("") // comma separated
+    42→  city             String?
+    43→  address          String?
+    44→  website          String?
+    45→  rating           Int               @default(3) // lead quality 1-5
+    46→  score            Int               @default(50) // lead score 0-100
+    47→  machineInterest  String? // which machine/product the enquiry is about (e.g. "Auger Filler for Masala")
+    48→  notes            String?
+    49→  // Not-interested / suppression engine
+    50→  doNotContact     Boolean           @default(false) // true => NO automated email/WhatsApp ever goes out
+    51→  notInterestedAt  DateTime? // when the lead was marked Not Interested (LOST)
+    52→  cooldownNotified Boolean           @default(false) // owner notified that the cool-down is over
+    53→  forwardedNote    String?
+    54→  // Autopilot enrichment (AI web research fills missing email/phone/website)
+    55→  enrichedAt       DateTime? // last time the enrichment engine looked at this lead
+    56→  enrichAttempts   Int             @default(0) // how many enrichment passes were made (max 3)
+    57→  assignedToId     String?
+    58→  assignedTo       TeamMember?       @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
+    59→  deals            Deal[]
+    60→  followUps        FollowUp[]
+    61→  activities       Activity[]
+    62→  emailLogs        EmailLog[]
+    63→  whatsappLogs     WhatsAppLog[]
+    64→  campaignMessages CampaignMessage[]
+    65→  conversations    Conversation[]
+    66→  client           ClientProfile?  @relation(fields: [clientId], references: [id], onDelete: SetNull)
+    67→  clientId         String? // set when this contact is a prospect hunted FOR a client
+    68→  createdAt        DateTime          @default(now())
+    69→  updatedAt        DateTime          @updatedAt
+    70→}
+    71→
+    72→// Deals in the sales pipeline
+    73→model Deal {
+    74→  id                String        @id @default(cuid())
+    75→  title             String
+    76→  value             Float         @default(0)
+    77→  currency          String        @default("INR")
+    78→  stage             String        @default("NEW_ENQUIRY") // NEW_ENQUIRY | REQUIREMENT | QUOTATION | NEGOTIATION | PO_ADVANCE | MANUFACTURING | DISPATCH_INSTALL | WON | LOST
+    79→  probability       Int           @default(20) // 0-100
+    80→  contactId         String?
+    81→  contact           Contact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
+    82→  machineId         String?
+    83→  machine           Machine?      @relation(fields: [machineId], references: [id], onDelete: SetNull)
+    84→  quantity          Int           @default(1)
+    85→  quoteNumber       String?
+    86→  assignedToId      String?
+    87→  assignedTo        TeamMember?   @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
+    88→  expectedCloseDate DateTime?
+    89→  closedAt          DateTime?
+    90→  notes             String?
+    91→  createdAt         DateTime      @default(now())
+    92→  updatedAt         DateTime      @updatedAt
+    93→  followUps         FollowUp[]
+    94→  activities        Activity[]
+    95→  emailLogs         EmailLog[]
+    96→  whatsappLogs      WhatsAppLog[]
+    97→}
+    98→
+    99→// Follow-ups / tasks with reminders
+   100→model FollowUp {
+   101→  id               String      @id @default(cuid())
+   102→  title            String
+   103→  description      String?
+   104→  type             String      @default("TASK") // CALL | EMAIL | WHATSAPP | MEETING | TASK
+   105→  dueDate          DateTime
+   106→  status           String      @default("PENDING") // PENDING | COMPLETED | CANCELLED
+   107→  priority         String      @default("MEDIUM") // LOW | MEDIUM | HIGH
+   108→  contactId        String?
+   109→  contact          Contact?    @relation(fields: [contactId], references: [id], onDelete: SetNull)
+   110→  dealId           String?
+   111→  deal             Deal?       @relation(fields: [dealId], references: [id], onDelete: SetNull)
+   112→  assignedToId     String?
+   113→  assignedTo       TeamMember? @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
+   114→  completedAt      DateTime?
+   115→  // Missed follow-up automation
+   116→  ownerAlertedAt   DateTime? // owner got an in-app alert (overdue > 24h)
+   117→  customerNudgedAt DateTime? // customer was auto-reminded via WhatsApp/Email (overdue > N days)
+   118→  createdAt        DateTime    @default(now())
+   119→  updatedAt        DateTime    @updatedAt
+   120→}
+   121→
+   122→// Activity timeline entries
+   123→model Activity {
+   124→  id        String      @id @default(cuid())
+   125→  type      String // NOTE | CALL | EMAIL | WHATSAPP | MEETING | STAGE_CHANGE | STATUS_CHANGE | CREATED
+   126→  content   String
+   127→  contactId String?
+   128→  contact   Contact?    @relation(fields: [contactId], references: [id], onDelete: Cascade)
+   129→  dealId    String?
+   130→  deal      Deal?       @relation(fields: [dealId], references: [id], onDelete: Cascade)
+   131→  userId    String?
+   132→  user      TeamMember? @relation(fields: [userId], references: [id], onDelete: SetNull)
+   133→  createdAt DateTime    @default(now())
+   134→}
+   135→
+   136→// WhatsApp message log
+   137→model WhatsAppLog {
+   138→  id        String      @id @default(cuid())
+   139→  toPhone   String
+   140→  message   String
+   141→  template  String?
+   142→  mediaUrl  String? // attached media (uploaded file or URL)
+   143→  status    String      @default("SENT") // SENT | DELIVERED | READ | FAILED
+   144→  contactId String?
+   145→  contact   Contact?    @relation(fields: [contactId], references: [id], onDelete: SetNull)
+   146→  dealId    String?
+   147→  deal      Deal?       @relation(fields: [dealId], references: [id], onDelete: SetNull)
+   148→  sentById  String?
+   149→  sentBy    TeamMember? @relation("WhatsappSentBy", fields: [sentById], references: [id], onDelete: SetNull)
+   150→  createdAt DateTime    @default(now())
+   151→}
+   152→
+   153→// Email log (outbox)
+   154→model EmailLog {
+   155→  id          String      @id @default(cuid())
+   156→  toEmail     String
+   157→  cc          String?
+   158→  bcc         String?
+   159→  subject     String
+   160→  body        String
+   161→  attachments String? // JSON array [{url, filename, size}]
+   162→  status      String      @default("SENT") // SENT | FAILED | SIMULATED
+   163→  error       String? // SMTP error message when status = FAILED
+   164→  contactId   String?
+   165→  contact     Contact?    @relation(fields: [contactId], references: [id], onDelete: SetNull)
+   166→  dealId      String?
+   167→  deal        Deal?       @relation(fields: [dealId], references: [id], onDelete: SetNull)
+   168→  sentById    String?
+   169→  sentBy      TeamMember? @relation("EmailSentBy", fields: [sentById], references: [id], onDelete: SetNull)
+   170→  createdAt   DateTime    @default(now())
+   171→}
+   172→
+   173→// Uploaded media library (catalogs, photos, videos shared via WhatsApp/Email)
+   174→model MediaAsset {
+   175→  id        String   @id @default(cuid())
+   176→  filename  String // stored name on disk
+   177→  original  String // original file name
+   178→  mime      String
+   179→  size      Int // bytes
+   180→  url       String // public URL (/uploads/...)
+   181→  createdAt DateTime @default(now())
+   182→}
+   183→
+   184→// AI team - virtual AI workers that help run the CRM
+   185→model AiAgent {
+   186→  id        String          @id @default(cuid())
+   187→  key       String          @unique // sdr | followup | analyst | support
+   188→  name      String
+   189→  role      String
+   190→  color     String          @default("#10b981")
+   191→  emoji     String          @default("🤖")
+   192→  persona   String // system prompt describing the agent
+   193→  enabled   Boolean         @default(true)
+   194→  tasksDone Int             @default(0)
+   195→  createdAt DateTime        @default(now())
+   196→  messages  AiChatMessage[]
+   197→}
+   198→
+   199→// Chat history with the AI team (Chatwoot-style inbox)
+   200→model AiChatMessage {
+   201→  id        String   @id @default(cuid())
+   202→  agentKey  String // agent key or "team"
+   203→  role      String // user | assistant
+   204→  content   String
+   205→  agentId   String?
+   206→  agent     AiAgent? @relation(fields: [agentId], references: [id], onDelete: SetNull)
+   207→  createdAt DateTime @default(now())
+   208→}
+   209→
+   210→// Bulk outreach campaign (email or WhatsApp), processed by a humanized queue
+   211→model Campaign {
+   212→  id          String            @id @default(cuid())
+   213→  name        String
+   214→  channel     String // EMAIL | WHATSAPP
+   215→  status      String            @default("RUNNING") // RUNNING | PAUSED | COMPLETED | CANCELLED
+   216→  subject     String? // email only
+   217→  body        String
+   218→  mediaUrl    String? // attachment/media link sent with each message
+   219→  attachments String? // email only - JSON array [{url, filename}]
+   220→  system      Boolean           @default(false) // true => generated by Auto Outreach engine
+   221→  fromName    String? // override sender display name (client-branded outreach)
+   222→  signature   String? // override email signature (client-branded outreach)
+   223→  total       Int               @default(0)
+   224→  sent        Int               @default(0)
+   225→  failed      Int               @default(0)
+   226→  skipped     Int               @default(0)
+   227→  replies     Int               @default(0) // inbound replies detected after this campaign went out
+   228→  createdAt   DateTime          @default(now())
+   229→  completedAt DateTime?
+   230→  messages    CampaignMessage[]
+   231→}
+   232→
+   233→// Per-recipient delivery record of a campaign
+   234→model CampaignMessage {
+   235→  id         String    @id @default(cuid())
+   236→  campaignId String
+   237→  campaign   Campaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+   238→  contactId  String?
+   239→  contact    Contact?  @relation(fields: [contactId], references: [id], onDelete: SetNull)
+   240→  to         String // email address or phone number
+   241→  toName     String?
+   242→  status     String    @default("PENDING") // PENDING | SENT | FAILED | SKIPPED
+   243→  error      String?
+   244→  sentAt     DateTime?
+   245→  repliedAt  DateTime? // set when the recipient replied after receiving this message
+   246→  createdAt  DateTime  @default(now())
+   247→}
+   248→
+   249→// In-app alerts for the owner (missed follow-ups, cool-downs, forwarded leads...)
+   250→model Notification {
+   251→  id        String   @id @default(cuid())
+   252→  type      String // FOLLOW_UP_OVERDUE | FOLLOW_UP_ESCALATED | COOLDOWN_READY | LEAD_FORWARDED | IMPORT | SYSTEM
+   253→  title     String
+   254→  body      String?
+   255→  read      Boolean  @default(false)
+   256→  createdAt DateTime @default(now())
+   257→}
+   258→
+   259→// Machinery catalog (Arceus India product lineup)
+   260→// Unified inbox conversation (Chatwoot-style) - one per contact per channel
+   261→model Conversation {
+   262→  id                 String        @id @default(cuid())
+   263→  contactId          String?
+   264→  contact            Contact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
+   265→  channel            String // WHATSAPP | EMAIL
+   266→  identifier         String // remote address: normalized phone digits or lowercase email
+   267→  status             String        @default("OPEN") // OPEN | RESOLVED
+   268→  subject            String? // email thread subject
+   269→  unread             Int           @default(0)
+   270→  lastMessageAt      DateTime      @default(now())
+   271→  lastMessagePreview String        @default("")
+   272→  assignedToId       String?
+   273→  assignedTo         TeamMember?   @relation("ConversationAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+   274→  autoReplied        Int           @default(0) // how many auto replies went out on this thread
+   275→  aiHandled          Boolean       @default(false) // most recent reply was AI generated
+   276→  createdAt          DateTime      @default(now())
+   277→  updatedAt          DateTime      @updatedAt
+   278→  messages           ChatMessage[]
+   279→
+   280→  @@unique([channel, identifier])
+   281→  @@index([status, lastMessageAt])
+   282→}
+   283→
+   284→// A single message inside an inbox conversation (inbound or outbound)
+   285→model ChatMessage {
+   286→  id             String       @id @default(cuid())
+   287→  conversationId String
+   288→  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+   289→  direction      String // IN | OUT
+   290→  author         String       @default("contact") // contact | ai:<agentKey> | team:<memberId> | system
+   291→  body           String       @default("")
+   292→  mediaUrl       String?
+   293→  mediaMime      String?
+   294→  mediaName      String?
+   295→  subject        String? // email subject
+   296→  status         String       @default("DELIVERED") // DELIVERED (in) | SENT | FAILED | SIMULATED (out)
+   297→  error          String?
+   298→  viaAi          Boolean      @default(false)
+   299→  viaRule        String? // AutoReplyRule name that produced this reply
+   300→  externalId     String? // evolution message id / email message-id (webhook dedup)
+   301→  createdAt      DateTime     @default(now())
+   302→
+   303→  @@index([conversationId, createdAt])
+   304→}
+   305→
+   306→// Keyword rules for the auto-reply engine (checked before the AI fallback)
+   307→model AutoReplyRule {
+   308→  id        String   @id @default(cuid())
+   309→  name      String
+   310→  channel   String   @default("ALL") // ALL | WHATSAPP | EMAIL
+   311→  matchType String   @default("CONTAINS_ANY") // CONTAINS_ANY | CONTAINS_ALL | REGEX
+   312→  keywords  String   @default("") // comma separated keywords (or regex source)
+   313→  replyText String
+   314→  mediaUrl  String? // media auto-attached to the reply
+   315→  priority  Int      @default(10) // lower number = checked first
+   316→  enabled   Boolean  @default(true)
+   317→  aiEnhance Boolean  @default(false) // let AI personalize this rule's reply per contact
+   318→  hitCount  Int      @default(0)
+   319→  createdAt DateTime @default(now())
+   320→}
+   321→
+   322→// Team lead scraping jobs - any team member can run their own scrapes
+   323→// (business-type wise + area/pincode wise) and results are attributed to them.
+   324→model ScrapeJob {
+   325→  id            String      @id @default(cuid())
+   326→  businessTypes String      @default("") // comma separated target business types
+   327→  country       String      @default("India")
+   328→  state         String?
+   329→  district      String?
+   330→  city          String?
+   331→  area          String?
+   332→  pincode       String?
+   333→  filters       String? // JSON {hasPhone, hasEmail, hasWebsite, minScore, count, leadType, businessSize, hint}
+   334→  status        String      @default("RUNNING") // RUNNING | DONE | FAILED
+   335→  totalFound    Int         @default(0)
+   336→  importedCount Int         @default(0)
+   337→  provider      String? // AI provider used
+   338→  usedSearch    Boolean     @default(false) // live web search was used
+   339→  queries       String? // JSON string[] of the search queries that ran
+   340→  results       String? // JSON snapshot of scraped leads (importable again later)
+   341→  note          String?
+   342→  error         String?
+   343→  scrapedById   String?
+   344→  scrapedBy     TeamMember? @relation("ScrapeJobs", fields: [scrapedById], references: [id], onDelete: SetNull)
+   345→  createdAt     DateTime    @default(now())
+   346→  completedAt   DateTime?
+   347→
+   348→  @@index([scrapedById, createdAt])
+   349→}
+   350→
+   351→// Sellbird-style autonomous AI Hunter agent - hunts leads on its own schedule.
+   352→// Each config is a "hunter": business types x location x filters + how often to run.
+   353→model HunterConfig {
+   354→  id               String       @id @default(cuid())
+   355→  name             String
+   356→  enabled          Boolean      @default(false)
+   357→  // targeting
+   358→  businessTypes    String       @default("") // comma separated
+   359→  country          String       @default("India")
+   360→  state            String?
+   361→  city             String?
+   362→  area             String?
+   363→  pincode          String?
+   364→  // deep filters (JSON: {leadType, businessSize, hasPhone, hasEmail, hasWebsite, hint})
+   365→  filters          String?
+   366→  // behavior
+   367→  intervalMinutes  Int          @default(360) // hunt every N minutes
+   368→  maxLeadsPerRun   Int          @default(10)
+   369→  minScore         Int          @default(60)
+   370→  autoImport       Boolean      @default(true) // import qualifying leads into CRM
+   371→  autoEnroll       Boolean      @default(true) // auto outreach (intro email + WhatsApp)
+   372→  assignedMemberId String? // plain reference (no FK cascade needed)
+   373→  // run bookkeeping
+   374→  lastRunAt        DateTime?
+   375→  nextRunAt        DateTime? // due when <= now (scheduler picks it up)
+   376→  lastFound        Int          @default(0)
+   377→  lastImported     Int          @default(0)
+   378→  totalFound       Int          @default(0)
+   379→  totalImported    Int          @default(0)
+   380→  createdAt        DateTime     @default(now())
+   381→  updatedAt        DateTime     @updatedAt
+   382→  runs             HunterRun[]
+   383→
+   384→  @@index([enabled, nextRunAt])
+   385→}
+   386→
+   387→// One execution of a HunterConfig (scheduled or manual)
+   388→model HunterRun {
+   389→  id             String       @id @default(cuid())
+   390→  configId       String
+   391→  config         HunterConfig @relation(fields: [configId], references: [id], onDelete: Cascade)
+   392→  trigger        String       @default("SCHEDULED") // SCHEDULED | MANUAL
+   393→  status         String       @default("RUNNING") // RUNNING | DONE | FAILED
+   394→  leadsFound     Int          @default(0)
+   395→  leadsImported  Int          @default(0)
+   396→  leadsEnrolled  Int          @default(0)
+   397→  provider       String? // live-web-search | ai-knowledge
+   398→  usedSearch     Boolean      @default(false)
+   399→  queries        String? // JSON string[]
+   400→  importedNames  String? // JSON string[] - names of imported companies
+   401→  note           String?
+   402→  error          String?
+   403→  startedAt      DateTime     @default(now())
+   404→  finishedAt     DateTime?
+   405→
+   406→  @@index([configId, startedAt])
+   407→  @@index([status, startedAt])
+   408→}
+   409→
+   410→// Lead-gen agency mode: a CLIENT whose product we hunt customers for.
+   411→// Example: AetherDev Solutions (aetherdevsolutions.in) - we find child therapy
+   412→// centers for THEIR product and reach out to them on the client's behalf.
+   413→model ClientProfile {
+   414→  id               String       @id @default(cuid())
+   415→  name             String
+   416→  website          String
+   417→  contactName      String? // owner / founder at the client company
+   418→  contactEmail     String?
+   419→  contactPhone     String?
+   420→  // --- AI-understood business model (filled by the website scraper) ---
+   421→  about            String? // what the company does
+   422→  businessModel    String? // how they make money / what they sell
+   423→  targetAudience   String? // who buys from them (their customers)
+   424→  icpBusinessTypes String     @default("") // comma separated ideal prospect business types
+   425→  icpLocations     String     @default("") // suggested cities / regions to hunt in
+   426→  pitchAngle       String? // how to pitch their product to a prospect
+   427→  // --- Outreach on the client's behalf ---
+   428→  senderName       String? // emails appear as this name
+   429→  emailSubject     String?
+   430→  emailBody        String? // {{name}} {{company}} {{city}} variables supported
+   431→  waBody           String?
+   432→  mediaUrl         String? // client's catalog / brochure / deck link
+   433→  // --- Status bookkeeping ---
+   434→  scrapeStatus     String       @default("PENDING") // PENDING | RUNNING | READY | FAILED
+   435→  scrapeNote       String?
+   436→  lastHuntAt       DateTime?
+   437→  active           Boolean      @default(true)
+   438→  // --- Autopilot: the software hunts + reaches out on its own, zero manual work ---
+   439→  autoHuntEnabled      Boolean  @default(false) // hunt new prospects automatically
+   440→  huntIntervalHours    Int      @default(24) // one hunt every N hours
+   441→  maxProspectsPerHunt  Int      @default(10)
+   442→  minScore             Int      @default(75) // only auto-outreach to prospects scoring >= this
+   443→  autoOutreachEnabled  Boolean  @default(false) // enroll fresh prospects into outreach automatically
+   444→  outreachChannel      String   @default("BOTH") // EMAIL | WHATSAPP | BOTH
+   445→  maxOutreachPerDay    Int      @default(10) // safety cap - messages sent per day for this client
+   446→  outreachSentToday    Int      @default(0)
+   447→  outreachDayStamp     String? // "2026-11-24" style stamp - counter resets when the day changes
+   448→  nextHuntAt           DateTime? // due when <= now (scheduler picks it up)
+   449→  createdAt        DateTime     @default(now())
+   450→  updatedAt        DateTime     @updatedAt
+   451→  hunts            ClientHunt[]
+   452→  contacts         Contact[]
+   453→
+   454→  @@index([autoHuntEnabled, nextHuntAt])
+   455→}
+   456→
+   457→// One "find customers" run for a client (ICP business types x location)
+   458→model ClientHunt {
+   459→  id         String        @id @default(cuid())
+   460→  clientId   String
+   461→  client     ClientProfile @relation(fields: [clientId], references: [id], onDelete: Cascade)
+   462→  status     String        @default("RUNNING") // RUNNING | DONE | FAILED
+   463→  location   String?
+   464→  trigger    String        @default("MANUAL") // MANUAL | AUTO
+   465→  found      Int           @default(0)
+   466→  imported   Int           @default(0)
+   467→  queries    String? // JSON string[]
+   468→  results    String? // JSON snapshot of hunted prospects
+   469→  error      String?
+   470→  startedAt  DateTime      @default(now())
+   471→  finishedAt DateTime?
+   472→
+   473→  @@index([clientId, startedAt])
+   474→}
+   475→
+   476→// Machinery catalog (Arceus India product lineup)
+   477→model Machine {
+   478→  id          String   @id @default(cuid())
+   479→  name        String
+   480→  category    String   @default("PACKING") // PACKING | FILLING | HANDLING | PROCESS | ACCESSORY
+   481→  description String?
+   482→  basePrice   Float? // indicative starting price (INR)
+   483→  active      Boolean  @default(true)
+   484→  createdAt   DateTime @default(now())
+   485→  deals       Deal[]
+   486→}
+   487→
+   488→// Single-row app settings
+   489→model Settings {
+   490→  id                        String  @id @default("default")
+   491→  companyName               String  @default("PulseCRM")
+   492→  currency                  String  @default("INR")
+   493→  emailSignature            String  @default("Best regards,\nSales Team")
+   494→  waDefaultTemplate         String  @default("Hi {{name}}, I wanted to follow up regarding our conversation. Are you available for a quick chat?")
+   495→  // Evolution API (self-hosted WhatsApp gateway) — https://github.com/EvolutionAPI
+   496→  evolutionApiUrl           String  @default("")
+   497→  evolutionApiKey           String  @default("")
+   498→  evolutionInstance         String  @default("")
+   499→  // SMTP for real email sending (optional)
+   500→  smtpHost                  String  @default("")
+   501→  smtpPort                  Int     @default(587)
+   502→  smtpSecure                Boolean @default(false)
+   503→  smtpUser                  String  @default("")
+   504→  smtpPass                  String  @default("")
+   505→  // --- Automation engine ---
+   506→  // Auto outreach: every newly imported lead instantly gets an intro email + WhatsApp
+   507→  autoOutreachEnabled       Boolean @default(true)
+   508→  autoOutreachEmailSubject  String  @default("Arceus India - Packaging Machinery Catalog for {{company}}")
+   509→  autoOutreachEmailBody     String  @default("Hi {{name}},\n\nThank you for your interest in Arceus India! I have attached our machinery catalog covering filling, packing, sealing and handling machines.\n\nCould you share your requirement (product, pack size and output per minute)? We will send a quotation the same day.\n\nBest regards,\nArceus India Sales Team")
+   510→  autoOutreachWaBody        String  @default("Hi {{name}}, thanks for your enquiry to Arceus India! I have shared our packaging machinery catalog on email. Which machine are you looking for - filling, packing or sealing?")
+   511→  autoOutreachMediaUrl      String  @default("") // catalog/PDF link auto-attached to email + WhatsApp
+   512→  // Human-like bulk sending (WhatsApp anti-block)
+   513→  waDelayMinSec             Int     @default(12) // random delay lower bound between WhatsApp sends
+   514→  waDelayMaxSec             Int     @default(60) // random delay upper bound between WhatsApp sends
+   515→  emailDelayMinSec          Int     @default(3)
+   516→  emailDelayMaxSec          Int     @default(10)
+   517→  // Missed follow-up automation
+   518→  missedFollowUpDays        Int     @default(10) // overdue by more than N days => auto nudge customer + alert owner
+   519→  followUpNudgeWaBody       String  @default("Hi {{name}}, we spoke earlier about machinery for {{company}}. Are you still looking? I can share an updated quotation.")
+   520→  followUpNudgeEmailSubject String  @default("Following up on your machinery enquiry - Arceus India")
+   521→  followUpNudgeEmailBody    String  @default("Hi {{name}},\n\nI wanted to follow up on your enquiry about our machines. Are you still evaluating options for {{company}}? I can prepare an updated quotation with current pricing.\n\nBest regards,\nArceus India Sales Team")
+   522→  notInterestedCooldownDays Int     @default(10) // Not-interested leads resurface for re-approach after N days
+   523→  appBaseUrl                String  @default("") // public origin of this CRM, used so uploaded media has an absolute URL for WhatsApp gateways
+   524→  // Imports
+   525→  indiamartApiKey           String  @default("")
+   526→  metaVerifyToken           String  @default("arceus-crm")
+   527→  // AI providers (fallback chain: GLM -> Claude -> Gemini -> NVIDIA -> built-in SDK)
+   528→  glmApiKey                 String  @default("") // Zhipu GLM open.bigmodel.cn (glm-4-flash is free tier)
+   529→  glmModel                  String  @default("glm-4-flash") // model used with the GLM key
+   530→  geminiApiKey              String  @default("") // Google AI Studio (gemini-2.0-flash free tier)
+   531→  nvidiaApiKey              String  @default("") // build.nvidia.com (llama-3.3-70b free tier)
+   532→  claudeApiKey              String  @default("") // Anthropic console (claude-3-5-haiku)
+   533→  claudeModel               String  @default("claude-3-5-haiku-20241022") // model used with the Claude key
+   534→  // --- Full autopilot (enrichment / touches / digest / AI agents) ---
+   535→  autoEnrichEnabled         Boolean @default(true) // AI enrichment of leads missing email/phone (every minute, capped)
+   536→  autoEnrichPerTick         Int     @default(8) // max leads enriched per engine tick
+   537→  autoTouchEnabled          Boolean @default(true) // gentle follow-up touch when outreach got no reply
+   538→  autoTouchDays             Int     @default(4) // days of silence after outreach before the touch fires
+   539→  autoTouchWaBody           String  @default("Hi {{name}}, just checking in! Did you get a chance to see our machinery catalog for {{company}}? If you share your requirement (product, pack size, output per minute) I will send a quotation right away.")
+   540→  autoTouchEmailSubject     String  @default("Quick follow-up on your machinery requirement - {{company}}")
+   541→  autoTouchEmailBody        String  @default("Hi {{name}},\n\nJust floating this back to the top of your inbox. If you are still evaluating packaging machinery for {{company}}, share your requirement (product, pack size and output per minute) and I will send an updated quotation the same day.\n\nBest regards,\nSales Team")
+   542→  dailyDigestEnabled        Boolean @default(true) // morning autopilot digest notification (9 AM IST)
+   543→  lastDigestDate            String  @default("") // YYYY-MM-DD (IST) of the last digest, prevents duplicates
+   544→  aiAgentsAutoRun           Boolean @default(true) // AI agents perform their daily tasks right after the morning digest
+   545→  // --- Auto-reply engine (unified inbox) ---
+   546→  autoReplyEnabled          Boolean @default(true) // master switch for all auto replies
+   547→  autoReplyAiEnabled        Boolean @default(true) // AI answers when no keyword rule matches
+   548→  autoReplyGreeting         String  @default("Hi {{name}}! Thanks for messaging Arceus India. Our team will join this chat in a moment. Meanwhile, tell me which machine you are looking for - filling, packing or sealing?")
+   549→  autoReplyAwayBody         String  @default("Hi {{name}}, thanks for your message! Our office is closed right now (9 AM - 7 PM IST). I have noted your enquiry and our team will reply first thing tomorrow.")
+   550→  businessHoursEnabled      Boolean @default(false)
+   551→  businessHoursStart        Int     @default(9) // hour of day (0-23)
+   552→  businessHoursEnd          Int     @default(19)
+   553→  autoReplyCooldownMin      Int     @default(30) // minimum minutes between two auto replies on one thread
+   554→  aiReplyPersona            String  @default("You are a friendly Indian sales rep at Arceus India (industrial packaging & filling machinery). Reply in simple English with a warm tone, max 3 short sentences. Understand Hinglish and reply in the same language the customer used. Ask one clarifying question about their requirement (product, pack size, output per minute). Never invent prices or delivery dates - say the team will share a quotation.")
+   555→  notifyOnAutoReply         Boolean @default(true) // in-app notification when AI/rules reply for the owner
+   556→}
+   557→

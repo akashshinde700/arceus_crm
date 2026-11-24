@@ -60,10 +60,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         if (Number.isFinite(n) && n >= 0) data[key] = Math.round(n);
       }
     }
-    // When autopilot hunt is switched on, run the first hunt right away.
+    // When autopilot hunt is switched on, run the first hunt right away and
+    // clear the failure streak so self-healing bookkeeping starts fresh.
     if (data.autoHuntEnabled === true) {
       const existing = await db.clientProfile.findUnique({ where: { id } });
       if (existing && !existing.nextHuntAt) data.nextHuntAt = new Date();
+      data.consecutiveHuntFailures = 0;
     }
     // When autopilot hunt is switched off, clear the pending slot.
     if (data.autoHuntEnabled === false) data.nextHuntAt = null;

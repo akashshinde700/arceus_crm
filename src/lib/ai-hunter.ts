@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { scrapeLeads, type ScrapeParams } from "@/lib/lead-scraper";
 import { enrollAutoOutreach } from "@/lib/automations";
+import { noteHunterFailure, noteHunterSuccess } from "@/lib/autopilot-health";
 
 /**
  * Sellbird-style AUTONOMOUS AI HUNTER.
@@ -221,6 +222,9 @@ async function executeHunterRun(runId: string): Promise<void> {
       })
       .catch(() => {});
 
+    // success clears the failure streak (self-healing bookkeeping)
+    await noteHunterSuccess(config.id);
+
     // 5. Owner notification
     if (result.leads.length > 0) {
       const preview = foundNames.slice(0, 3).join(", ");
@@ -252,6 +256,8 @@ async function executeHunterRun(runId: string): Promise<void> {
         },
       })
       .catch(() => {});
+    // self-healing: repeated failures auto-pause the hunter after N strikes
+    await noteHunterFailure(config.id, config.name, msg);
     console.error(`[hunter] "${config.name}" failed:`, e);
   }
 }
@@ -266,7 +272,7 @@ export async function tickHunters(): Promise<void> {
   try {
     const now = new Date();
     const due = await db.hunterConfig.findMany({
-      where: { enabled: true, nextRunAt: { lte: now } },
+      where: { enabled: true, autoPaused: false, nextRunAt: { lte: now } },
       take: 3,
       orderBy: { nextRunAt: "asc" },
     });

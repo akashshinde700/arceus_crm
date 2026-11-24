@@ -213,6 +213,10 @@ export function SettingsView() {
   const [autoTouchEmailBody, setAutoTouchEmailBody] = useState("");
   const [dailyDigestEnabled, setDailyDigestEnabled] = useState(true);
   const [aiAgentsAutoRun, setAiAgentsAutoRun] = useState(true);
+  // quiet send window (autopilot politeness)
+  const [sendWindowEnabled, setSendWindowEnabled] = useState(true);
+  const [sendWindowStartHour, setSendWindowStartHour] = useState("9");
+  const [sendWindowEndHour, setSendWindowEndHour] = useState("21");
   const [enrichPending, setEnrichPending] = useState<number | null>(null);
 
   // AI lead generation providers
@@ -306,6 +310,9 @@ export function SettingsView() {
     setAutoTouchEmailBody(settings.autoTouchEmailBody || "");
     setDailyDigestEnabled(Boolean(settings.dailyDigestEnabled));
     setAiAgentsAutoRun(Boolean(settings.aiAgentsAutoRun));
+    setSendWindowEnabled(Boolean(settings.sendWindowEnabled ?? true));
+    setSendWindowStartHour(String(settings.sendWindowStartHour ?? 9));
+    setSendWindowEndHour(String(settings.sendWindowEndHour ?? 21));
   }, [settings]);
 
   const putSettings = async (patch: Partial<Settings>): Promise<boolean> => {
@@ -408,6 +415,9 @@ export function SettingsView() {
       autoTouchEmailBody,
       dailyDigestEnabled,
       aiAgentsAutoRun,
+      sendWindowEnabled,
+      sendWindowStartHour: Math.max(0, Math.min(23, Number(sendWindowStartHour) || 9)),
+      sendWindowEndHour: Math.max(0, Math.min(23, Number(sendWindowEndHour) || 21)),
       indiamartApiKey: indiamartApiKey.trim(),
       metaVerifyToken: metaVerifyToken.trim(),
       appBaseUrl: appBaseUrl.trim(),
@@ -1182,6 +1192,19 @@ export function SettingsView() {
                   <Field label="Touch after silence (days)" htmlFor="auto-touch-days" hint="Days of silence after outreach before the touch fires (1-30)">
                     <Input id="auto-touch-days" inputMode="numeric" value={autoTouchDays} onChange={(e) => setAutoTouchDays(e.target.value.replace(/[^0-9]/g, ""))} placeholder="4" />
                   </Field>
+                  <Field label="Send window start (IST)" htmlFor="send-window-start" hint="Outreach waits outside this window (0-23)">
+                    <Input id="send-window-start" inputMode="numeric" value={sendWindowStartHour} disabled={!sendWindowEnabled} onChange={(e) => setSendWindowStartHour(e.target.value.replace(/[^0-9]/g, ""))} placeholder="9" />
+                  </Field>
+                  <Field label="Send window end (IST)" htmlFor="send-window-end" hint="Sending resumes automatically at this hour (0-23)">
+                    <Input id="send-window-end" inputMode="numeric" value={sendWindowEndHour} disabled={!sendWindowEnabled} onChange={(e) => setSendWindowEndHour(e.target.value.replace(/[^0-9]/g, ""))} placeholder="21" />
+                  </Field>
+                </div>
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-teal-200 bg-teal-50/60 px-3 py-2.5 dark:border-teal-500/30 dark:bg-teal-500/10">
+                  <div className="min-w-0">
+                    <Label htmlFor="send-window" className="text-sm font-medium">Quiet send window</Label>
+                    <p className="text-xs text-muted-foreground">Campaigns, nudges and touches only send between the window hours (IST) - protects deliverability and never wakes a prospect at 3 AM</p>
+                  </div>
+                  <Switch id="send-window" checked={sendWindowEnabled} onCheckedChange={setSendWindowEnabled} />
                 </div>
                 <Field label="Touch WhatsApp body" htmlFor="touch-wa-body">
                   <Textarea id="touch-wa-body" rows={2} value={autoTouchWaBody} onChange={(e) => setAutoTouchWaBody(e.target.value)} placeholder="Hi {{name}}, just checking in on our earlier conversation..." className="scrollbar-slim" />

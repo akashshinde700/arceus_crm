@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import ZAI from "z-ai-web-dev-sdk";
 import { aiChat, extractJson, type AiMessage } from "@/lib/ai-router";
 import { scrapeLeads } from "@/lib/lead-scraper";
+import { noteClientHuntFailure, noteClientHuntSuccess } from "@/lib/autopilot-health";
 
 /**
  * Lead-gen agency engine.
@@ -322,6 +323,7 @@ async function executeHunt(huntId: string, clientId: string, icpTypes: string[],
       },
     });
     await db.clientProfile.update({ where: { id: clientId }, data: { lastHuntAt: new Date() } });
+    await noteClientHuntSuccess(clientId);
     await db.notification.create({
       data: {
         type: "SYSTEM",
@@ -349,6 +351,8 @@ async function executeHunt(huntId: string, clientId: string, icpTypes: string[],
       where: { id: huntId },
       data: { status: "FAILED", error: e instanceof Error ? e.message.slice(0, 300) : "Hunt failed", finishedAt: new Date() },
     });
+    // self-healing: 3 consecutive failed hunts switch the client's auto-hunt off
+    await noteClientHuntFailure(clientId, client?.name || "", e instanceof Error ? e.message : "Hunt failed");
   }
 }
 

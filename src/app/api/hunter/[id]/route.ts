@@ -75,8 +75,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if ("enabled" in body) {
       const enabled = Boolean(body.enabled);
       data.enabled = enabled;
-      // Turning a hunter ON (or re-enabling) => hunt again immediately.
-      if (enabled && !existing.enabled) data.nextRunAt = new Date();
+      // Turning a hunter ON (or re-enabling) => hunt again immediately and
+      // clear any auto-pause bookkeeping (failure streak starts fresh).
+      if (enabled && !existing.enabled) {
+        data.nextRunAt = new Date();
+        data.autoPaused = false;
+        data.consecutiveFailures = 0;
+      }
       if (!enabled) data.nextRunAt = null;
     }
 

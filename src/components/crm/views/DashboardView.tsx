@@ -36,6 +36,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { AutopilotHealthPanel } from "@/components/crm/views/AutopilotHealthPanel";
 import {
   Table,
   TableBody,
@@ -329,6 +330,9 @@ export function DashboardView() {
           )}
         </motion.div>
       )}
+
+      {/* Autopilot health - engine heartbeat, quiet hours, hunts, queue */}
+      <AutopilotHealthPanel />
 
       {/* Stat cards */}
       <div className="grid grid-cols-2 gap-4 sm:gap-6 lg:grid-cols-4">

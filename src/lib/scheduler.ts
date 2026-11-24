@@ -3,6 +3,7 @@ import { resumeCampaigns } from "@/lib/campaign-queue";
 import { tickHunters } from "@/lib/ai-hunter";
 import { tickClientAutomation } from "@/lib/client-automation";
 import { tickEnrichment } from "@/lib/enrichment";
+import { markSchedulerTick, reapStaleRuns } from "@/lib/autopilot-health";
 
 /**
  * Background scheduler for the CRM automation engine.
@@ -24,6 +25,13 @@ export function startScheduler(): void {
   globalScheduler.__crmSchedulerStarted = true;
 
   const tick = async () => {
+    markSchedulerTick();
+    try {
+      const reap = await reapStaleRuns();
+      if (reap.total > 0) console.log(`[scheduler] health check reaped ${reap.total} stuck job(s)`);
+    } catch (e) {
+      console.error("[scheduler] reapStaleRuns failed:", e);
+    }
     try {
       const resumed = await resumeCampaigns();
       if (resumed > 0) console.log(`[scheduler] resumed ${resumed} campaign queue(s)`);
