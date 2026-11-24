@@ -4,12 +4,12 @@ import ZAI from "z-ai-web-dev-sdk";
 /**
  * Multi-provider AI router with automatic fallback.
  *
- * Order (first available wins, next on failure):
- *  1. glm-sdk  - built-in z-ai-web-dev-sdk (works with no key in this environment)
- *  2. glm      - Zhipu BigModel API      (settings.glmApiKey)     model glm-4-flash (free tier)
- *  3. gemini   - Google AI Studio        (settings.geminiApiKey)  model gemini-2.0-flash (free tier)
- *  4. nvidia   - build.nvidia.com        (settings.nvidiaApiKey)  model llama-3.3-70b-instruct (free tier)
- *  5. claude   - Anthropic               (settings.claudeApiKey)  model claude-3-5-haiku
+ * Order (first available wins, next on failure) - USER KEYS FIRST:
+ *  1. glm      - Zhipu BigModel API      (settings.glmApiKey)    model settings.glmModel (default glm-4-flash)
+ *  2. claude   - Anthropic               (settings.claudeApiKey) model settings.claudeModel (default claude-3-5-haiku)
+ *  3. gemini   - Google AI Studio        (settings.geminiApiKey) model gemini-2.0-flash (free tier)
+ *  4. nvidia   - build.nvidia.com        (settings.nvidiaApiKey) model llama-3.3-70b-instruct (free tier)
+ *  5. glm-sdk  - built-in z-ai-web-dev-sdk (always-on final fallback, no key needed)
  *
  * Every call has a timeout; a failing/dead provider never blocks the chain.
  */
@@ -71,11 +71,11 @@ async function callSdk(messages: AiMessage[]): Promise<string> {
 
 /* ---------------- Provider: Zhipu GLM (open.bigmodel.cn) ---------------- */
 
-async function callGlm(key: string, messages: AiMessage[]): Promise<string> {
+async function callGlm(key: string, model: string, messages: AiMessage[], maxTokens: number): Promise<string> {
   const res = await postJson(
     "https://open.bigmodel.cn/api/paas/v4/chat/completions",
     { Authorization: `Bearer ${key}` },
-    { model: "glm-4-flash", messages, temperature: 0.4, max_tokens: 2048 }
+    { model, messages, temperature: 0.4, max_tokens: maxTokens }
   );
   const content = (res.json as never as { choices?: { message?: { content?: string } }[] })?.choices?.[0]?.message?.content;
   if (!res.ok || !content) throw new Error(`GLM HTTP ${res.status}: ${res.text.slice(0, 140)}`);
@@ -92,7 +92,7 @@ function toGeminiContents(messages: AiMessage[]) {
   return { system, contents };
 }
 
-async function callGemini(key: string, messages: AiMessage[]): Promise<string> {
+async function callGemini(key: string, messages: AiMessage[], maxTokens: number): Promise<string> {
   const { system, contents } = toGeminiContents(messages);
   const res = await postJson(
     `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(key)}`,
@@ -100,7 +100,7 @@ async function callGemini(key: string, messages: AiMessage[]): Promise<string> {
     {
       contents,
       ...(system ? { system_instruction: { parts: [{ text: system }] } } : {}),
-      generationConfig: { temperature: 0.4, maxOutputTokens: 2048 },
+      generationConfig: { temperature: 0.4, maxOutputTokens: maxTokens },
     }
   );
   const content = (res.json as never as { candidates?: { content?: { parts?: { text?: string }[] } }[] })?.candidates?.[0]?.content?.parts
@@ -112,11 +112,11 @@ async function callGemini(key: string, messages: AiMessage[]): Promise<string> {
 
 /* ---------------- Provider: NVIDIA NIM (OpenAI compatible) ---------------- */
 
-async function callNvidia(key: string, messages: AiMessage[]): Promise<string> {
+async function callNvidia(key: string, messages: AiMessage[], maxTokens: number): Promise<string> {
   const res = await postJson(
     "https://integrate.api.nvidia.com/v1/chat/completions",
     { Authorization: `Bearer ${key}` },
-    { model: "meta/llama-3.3-70b-instruct", messages, temperature: 0.4, max_tokens: 2048 }
+    { model: "meta/llama-3.3-70b-instruct", messages, temperature: 0.4, max_tokens: maxTokens }
   );
   const content = (res.json as never as { choices?: { message?: { content?: string } }[] })?.choices?.[0]?.message?.content;
   if (!res.ok || !content) throw new Error(`NVIDIA HTTP ${res.status}: ${res.text.slice(0, 140)}`);
@@ -125,7 +125,7 @@ async function callNvidia(key: string, messages: AiMessage[]): Promise<string> {
 
 /* ---------------- Provider: Anthropic Claude ---------------- */
 
-async function callClaude(key: string, messages: AiMessage[]): Promise<string> {
+async function callClaude(key: string, model: string, messages: AiMessage[], maxTokens: number): Promise<string> {
   const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n") || undefined;
   const rest = messages
     .filter((m) => m.role !== "system")
@@ -133,7 +133,7 @@ async function callClaude(key: string, messages: AiMessage[]): Promise<string> {
   const res = await postJson(
     "https://api.anthropic.com/v1/messages",
     { "x-api-key": key, "anthropic-version": "2023-06-01" },
-    { model: "claude-3-5-haiku-20241022", max_tokens: 2048, ...(system ? { system } : {}), messages: rest }
+    { model, max_tokens: maxTokens, ...(system ? { system } : {}), messages: rest }
   );
   const content = (res.json as never as { content?: { type?: string; text?: string }[] })?.content
     ?.filter((b) => b.type === "text")
@@ -154,22 +154,24 @@ interface ProviderCandidate {
 
 export async function aiChat(messages: AiMessage[], opts?: { temperature?: number; maxTokens?: number }): Promise<AiRouteResult> {
   const settings = await db.settings.findUnique({ where: { id: "default" } });
-  void opts;
+  const maxTokens = Math.max(256, Math.min(8192, Number(opts?.maxTokens) || 2048));
+  const glmModel = settings?.glmModel?.trim() || "glm-4-flash";
+  const claudeModel = settings?.claudeModel?.trim() || "claude-3-5-haiku-20241022";
 
   const candidates: ProviderCandidate[] = [
-    { id: "glm-sdk", label: "Built-in GLM (SDK)", available: true, run: () => callSdk(messages) },
     ...(settings?.glmApiKey
-      ? [{ id: "glm", label: "GLM glm-4-flash", available: true, run: () => callGlm(settings.glmApiKey, messages) }]
-      : []),
-    ...(settings?.geminiApiKey
-      ? [{ id: "gemini", label: "Gemini 2.0 Flash", available: true, run: () => callGemini(settings.geminiApiKey, messages) }]
-      : []),
-    ...(settings?.nvidiaApiKey
-      ? [{ id: "nvidia", label: "NVIDIA llama-3.3-70b", available: true, run: () => callNvidia(settings.nvidiaApiKey, messages) }]
+      ? [{ id: "glm", label: `GLM ${glmModel}`, available: true, run: () => callGlm(settings.glmApiKey, glmModel, messages, maxTokens) }]
       : []),
     ...(settings?.claudeApiKey
-      ? [{ id: "claude", label: "Claude 3.5 Haiku", available: true, run: () => callClaude(settings.claudeApiKey, messages) }]
+      ? [{ id: "claude", label: `Claude ${claudeModel.replace(/-\d{8}$/, "")}`, available: true, run: () => callClaude(settings.claudeApiKey, claudeModel, messages, maxTokens) }]
       : []),
+    ...(settings?.geminiApiKey
+      ? [{ id: "gemini", label: "Gemini 2.0 Flash", available: true, run: () => callGemini(settings.geminiApiKey, messages, maxTokens) }]
+      : []),
+    ...(settings?.nvidiaApiKey
+      ? [{ id: "nvidia", label: "NVIDIA llama-3.3-70b", available: true, run: () => callNvidia(settings.nvidiaApiKey, messages, maxTokens) }]
+      : []),
+    { id: "glm-sdk", label: "Built-in GLM (SDK)", available: true, run: () => callSdk(messages) },
   ];
 
   const tried: string[] = [];

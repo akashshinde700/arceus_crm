@@ -203,9 +203,11 @@ export function SettingsView() {
 
   // AI lead generation providers
   const [glmApiKey, setGlmApiKey] = useState("");
+  const [glmModel, setGlmModel] = useState("");
   const [geminiApiKey, setGeminiApiKey] = useState("");
   const [nvidiaApiKey, setNvidiaApiKey] = useState("");
   const [claudeApiKey, setClaudeApiKey] = useState("");
+  const [claudeModel, setClaudeModel] = useState("");
 
   // Auto-reply engine (unified inbox)
   const [autoReplyEnabled, setAutoReplyEnabled] = useState(true);
@@ -266,9 +268,11 @@ export function SettingsView() {
     setMetaVerifyToken(settings.metaVerifyToken || "");
     setAppBaseUrl(settings.appBaseUrl || "");
     setGlmApiKey(settings.glmApiKey || "");
+    setGlmModel(settings.glmModel || "glm-4-flash");
     setGeminiApiKey(settings.geminiApiKey || "");
     setNvidiaApiKey(settings.nvidiaApiKey || "");
     setClaudeApiKey(settings.claudeApiKey || "");
+    setClaudeModel(settings.claudeModel || "claude-3-5-haiku-20241022");
     setAutoReplyEnabled(Boolean(settings.autoReplyEnabled));
     setAutoReplyAiEnabled(Boolean(settings.autoReplyAiEnabled));
     setAutoReplyGreeting(settings.autoReplyGreeting || "");
@@ -440,9 +444,11 @@ export function SettingsView() {
     setSavingAi(true);
     await putSettings({
       glmApiKey: glmApiKey.trim(),
+      glmModel: glmModel.trim() || "glm-4-flash",
       geminiApiKey: geminiApiKey.trim(),
       nvidiaApiKey: nvidiaApiKey.trim(),
       claudeApiKey: claudeApiKey.trim(),
+      claudeModel: claudeModel.trim() || "claude-3-5-haiku-20241022",
     });
     setSavingAi(false);
   };
@@ -763,7 +769,7 @@ export function SettingsView() {
                 <Field
                   label="GLM API key (Zhipu BigModel)"
                   htmlFor="glm-key"
-                  hint="Free tier key from open.bigmodel.cn - model glm-4-flash"
+                  hint="Free tier key from open.bigmodel.cn - used FIRST for all AI (hunting, scoring, auto-replies)"
                 >
                   <Input
                     id="glm-key"
@@ -772,6 +778,19 @@ export function SettingsView() {
                     value={glmApiKey}
                     onChange={(e) => setGlmApiKey(e.target.value)}
                     placeholder="Paste your BigModel key"
+                  />
+                </Field>
+                <Field
+                  label="GLM model"
+                  htmlFor="glm-model"
+                  hint="glm-4-flash (free) | glm-4.6 | glm-4-plus ..."
+                >
+                  <Input
+                    id="glm-model"
+                    aria-label="GLM model"
+                    value={glmModel}
+                    onChange={(e) => setGlmModel(e.target.value)}
+                    placeholder="glm-4-flash"
                   />
                 </Field>
                 <Field
@@ -805,7 +824,7 @@ export function SettingsView() {
                 <Field
                   label="Claude API key (Anthropic)"
                   htmlFor="claude-key"
-                  hint="From console.anthropic.com - model claude-3-5-haiku"
+                  hint="From console.anthropic.com - used after GLM in the chain"
                 >
                   <Input
                     id="claude-key"
@@ -816,13 +835,26 @@ export function SettingsView() {
                     placeholder="Paste your Claude key"
                   />
                 </Field>
+                <Field
+                  label="Claude model"
+                  htmlFor="claude-model"
+                  hint="claude-3-5-haiku-20241022 | claude-sonnet-4-20250514 | claude-opus-4-20250514"
+                >
+                  <Input
+                    id="claude-model"
+                    aria-label="Claude model"
+                    value={claudeModel}
+                    onChange={(e) => setClaudeModel(e.target.value)}
+                    placeholder="claude-3-5-haiku-20241022"
+                  />
+                </Field>
               </div>
               <Alert>
                 <Info className="h-4 w-4" />
                 <AlertTitle>Fallback chain</AlertTitle>
                 <AlertDescription>
                   {
-                    "AI runs on a fallback chain: 1) Built-in GLM SDK (free, always on) -> 2) your GLM key -> 3) Gemini -> 4) NVIDIA -> 5) Claude. If one provider is down or rate-limited, the next one answers automatically. Keys are optional - the built-in SDK already works."
+                    "AI runs on a fallback chain - YOUR keys first: 1) your GLM key -> 2) your Claude key -> 3) Gemini -> 4) NVIDIA -> 5) Built-in GLM SDK (free, always on). The first provider that answers wins, so a dead or rate-limited key never blocks anything (lead hunting, scoring, auto-replies, drafts). Keys are optional - without them the built-in SDK keeps everything running."
                   }
                 </AlertDescription>
               </Alert>

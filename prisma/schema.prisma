@@ -339,6 +339,65 @@ model ScrapeJob {
   @@index([scrapedById, createdAt])
 }
 
+// Sellbird-style autonomous AI Hunter agent - hunts leads on its own schedule.
+// Each config is a "hunter": business types x location x filters + how often to run.
+model HunterConfig {
+  id               String       @id @default(cuid())
+  name             String
+  enabled          Boolean      @default(false)
+  // targeting
+  businessTypes    String       @default("") // comma separated
+  country          String       @default("India")
+  state            String?
+  city             String?
+  area             String?
+  pincode          String?
+  // deep filters (JSON: {leadType, businessSize, hasPhone, hasEmail, hasWebsite, hint})
+  filters          String?
+  // behavior
+  intervalMinutes  Int          @default(360) // hunt every N minutes
+  maxLeadsPerRun   Int          @default(10)
+  minScore         Int          @default(60)
+  autoImport       Boolean      @default(true) // import qualifying leads into CRM
+  autoEnroll       Boolean      @default(true) // auto outreach (intro email + WhatsApp)
+  assignedMemberId String? // plain reference (no FK cascade needed)
+  // run bookkeeping
+  lastRunAt        DateTime?
+  nextRunAt        DateTime? // due when <= now (scheduler picks it up)
+  lastFound        Int          @default(0)
+  lastImported     Int          @default(0)
+  totalFound       Int          @default(0)
+  totalImported    Int          @default(0)
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  runs             HunterRun[]
+
+  @@index([enabled, nextRunAt])
+}
+
+// One execution of a HunterConfig (scheduled or manual)
+model HunterRun {
+  id             String       @id @default(cuid())
+  configId       String
+  config         HunterConfig @relation(fields: [configId], references: [id], onDelete: Cascade)
+  trigger        String       @default("SCHEDULED") // SCHEDULED | MANUAL
+  status         String       @default("RUNNING") // RUNNING | DONE | FAILED
+  leadsFound     Int          @default(0)
+  leadsImported  Int          @default(0)
+  leadsEnrolled  Int          @default(0)
+  provider       String? // live-web-search | ai-knowledge
+  usedSearch     Boolean      @default(false)
+  queries        String? // JSON string[]
+  importedNames  String? // JSON string[] - names of imported companies
+  note           String?
+  error          String?
+  startedAt      DateTime     @default(now())
+  finishedAt     DateTime?
+
+  @@index([configId, startedAt])
+  @@index([status, startedAt])
+}
+
 // Machinery catalog (Arceus India product lineup)
 model Machine {
   id          String   @id @default(cuid())
@@ -390,11 +449,13 @@ model Settings {
   // Imports
   indiamartApiKey           String  @default("")
   metaVerifyToken           String  @default("arceus-crm")
-  // AI providers (fallback chain: built-in SDK -> GLM -> Gemini -> NVIDIA -> Claude)
+  // AI providers (fallback chain: GLM -> Claude -> Gemini -> NVIDIA -> built-in SDK)
   glmApiKey                 String  @default("") // Zhipu GLM open.bigmodel.cn (glm-4-flash is free tier)
+  glmModel                  String  @default("glm-4-flash") // model used with the GLM key
   geminiApiKey              String  @default("") // Google AI Studio (gemini-2.0-flash free tier)
   nvidiaApiKey              String  @default("") // build.nvidia.com (llama-3.3-70b free tier)
   claudeApiKey              String  @default("") // Anthropic console (claude-3-5-haiku)
+  claudeModel               String  @default("claude-3-5-haiku-20241022") // model used with the Claude key
   // --- Auto-reply engine (unified inbox) ---
   autoReplyEnabled          Boolean @default(true) // master switch for all auto replies
   autoReplyAiEnabled        Boolean @default(true) // AI answers when no keyword rule matches

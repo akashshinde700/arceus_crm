@@ -290,9 +290,11 @@ export interface Settings {
   indiamartApiKey: string;
   metaVerifyToken: string;
   glmApiKey: string;
+  glmModel: string;
   geminiApiKey: string;
   nvidiaApiKey: string;
   claudeApiKey: string;
+  claudeModel: string;
   // Auto-reply engine
   autoReplyEnabled: boolean;
   autoReplyAiEnabled: boolean;
@@ -390,7 +392,7 @@ export interface DashboardStats {
 export const DEAL_STAGES = ["NEW_ENQUIRY", "REQUIREMENT", "QUOTATION", "NEGOTIATION", "PO_ADVANCE", "MANUFACTURING", "DISPATCH_INSTALL", "WON", "LOST"] as const;
 export const MACHINE_CATEGORIES = ["PACKING", "FILLING", "HANDLING", "PROCESS", "ACCESSORY"] as const;
 export const CONTACT_STATUSES = ["NEW", "CONTACTED", "QUALIFIED", "CUSTOMER", "LOST"] as const;
-export const LEAD_SOURCES = ["MANUAL", "GOOGLE_MAPS", "INDIA_MART", "TRADE_FAIR", "REFERRAL", "WEBSITE", "WHATSAPP", "CAMPAIGN", "IMPORT", "SCRAPER"] as const;
+export const LEAD_SOURCES = ["MANUAL", "GOOGLE_MAPS", "INDIA_MART", "TRADE_FAIR", "REFERRAL", "WEBSITE", "WHATSAPP", "CAMPAIGN", "IMPORT", "SCRAPER", "AI_HUNTER"] as const;
 
 /** Friendly labels for lead sources (single source of truth for dropdowns). */
 export const SOURCE_LABELS: Record<string, string> = {
@@ -404,6 +406,7 @@ export const SOURCE_LABELS: Record<string, string> = {
   CAMPAIGN: "Campaign",
   IMPORT: "Imported",
   SCRAPER: "Web Scraper",
+  AI_HUNTER: "AI Hunter",
 };
 export const FOLLOWUP_TYPES = ["CALL", "EMAIL", "WHATSAPP", "MEETING", "SITE_VISIT", "TASK"] as const;
 export const PRIORITIES = ["LOW", "MEDIUM", "HIGH"] as const;
@@ -418,6 +421,72 @@ export type ViewId =
   | "email"
   | "whatsapp"
   | "campaigns"
+  | "aihunter"
   | "aiteam"
   | "team"
   | "settings";
+
+// Sellbird-style autonomous AI Hunter agent
+export interface HunterFilters {
+  leadType?: string;
+  businessSize?: string;
+  hasPhone?: boolean;
+  hasEmail?: boolean;
+  hasWebsite?: boolean;
+  hint?: string;
+}
+
+export interface HunterRun {
+  id: string;
+  configId: string;
+  trigger: string; // SCHEDULED | MANUAL
+  status: string; // RUNNING | DONE | FAILED
+  leadsFound: number;
+  leadsImported: number;
+  leadsEnrolled: number;
+  provider?: string | null;
+  usedSearch: boolean;
+  queries?: string | null; // JSON string[]
+  importedNames?: string | null; // JSON string[]
+  note?: string | null;
+  error?: string | null;
+  startedAt: string;
+  finishedAt?: string | null;
+}
+
+export interface HunterConfig {
+  id: string;
+  name: string;
+  enabled: boolean;
+  businessTypes: string; // comma separated
+  country: string;
+  state?: string | null;
+  city?: string | null;
+  area?: string | null;
+  pincode?: string | null;
+  filters?: string | null; // JSON HunterFilters
+  intervalMinutes: number;
+  maxLeadsPerRun: number;
+  minScore: number;
+  autoImport: boolean;
+  autoEnroll: boolean;
+  assignedMemberId?: string | null;
+  lastRunAt?: string | null;
+  nextRunAt?: string | null;
+  lastFound: number;
+  lastImported: number;
+  totalFound: number;
+  totalImported: number;
+  createdAt: string;
+  runs?: HunterRun[]; // last 5 runs (from GET /api/hunter)
+}
+
+export interface HunterProviders {
+  glm: boolean;
+  claude: boolean;
+  gemini: boolean;
+  nvidia: boolean;
+  sdk: boolean;
+  glmModel: string;
+  claudeModel: string;
+}

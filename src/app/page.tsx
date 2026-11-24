@@ -29,6 +29,7 @@ import {
   Inbox as InboxIcon,
   Megaphone,
   Bot,
+  Bird,
   UsersRound,
   Settings,
   Menu,
@@ -57,6 +58,7 @@ const TeamView = dynamic(() => import("@/components/crm/views/TeamView").then((m
 const SettingsView = dynamic(() => import("@/components/crm/views/SettingsView").then((m) => m.SettingsView), { loading: () => <ViewSkeleton /> });
 const CampaignsView = dynamic(() => import("@/components/crm/views/CampaignsView").then((m) => m.CampaignsView), { loading: () => <ViewSkeleton /> });
 const AiTeamView = dynamic(() => import("@/components/crm/views/AiTeamView").then((m) => m.AiTeamView), { loading: () => <ViewSkeleton /> });
+const AiHunterView = dynamic(() => import("@/components/crm/views/AiHunterView").then((m) => m.AiHunterView), { loading: () => <ViewSkeleton /> });
 const InboxView = dynamic(() => import("@/components/crm/views/InboxView").then((m) => m.InboxView), { loading: () => <ViewSkeleton /> });
 
 function ViewSkeleton() {
@@ -97,7 +99,10 @@ const NAV: { group: string; items: { id: ViewId; label: string; icon: React.Comp
   },
   {
     group: "Intelligence",
-    items: [{ id: "aiteam", label: "AI Team", icon: Bot }],
+    items: [
+      { id: "aihunter", label: "AI Hunter", icon: Bird },
+      { id: "aiteam", label: "AI Team", icon: Bot },
+    ],
   },
   {
     group: "Manage",
@@ -118,6 +123,7 @@ const VIEW_TITLES: Record<ViewId, string> = {
   whatsapp: "WhatsApp Outreach",
   campaigns: "Bulk Campaigns",
   aiteam: "AI Team",
+  aihunter: "AI Hunter",
   team: "Team",
   settings: "Settings",
 };
@@ -479,6 +485,7 @@ export function CrmApp() {
             {view === "whatsapp" && <WhatsAppCenterView />}
             {view === "campaigns" && <CampaignsView />}
             {view === "aiteam" && <AiTeamView />}
+            {view === "aihunter" && <AiHunterView />}
             {view === "team" && <TeamView />}
             {view === "settings" && <SettingsView />}
           </div>
