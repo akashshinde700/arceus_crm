@@ -451,6 +451,17 @@ export interface ClientProfile {
   scrapeNote?: string | null;
   lastHuntAt?: string | null;
   active: boolean;
+  // autopilot
+  autoHuntEnabled: boolean;
+  huntIntervalHours: number;
+  maxProspectsPerHunt: number;
+  minScore: number;
+  autoOutreachEnabled: boolean;
+  outreachChannel: string; // EMAIL | WHATSAPP | BOTH
+  maxOutreachPerDay: number;
+  outreachSentToday: number;
+  outreachDayStamp?: string | null;
+  nextHuntAt?: string | null;
   createdAt: string;
   updatedAt: string;
   _count?: { contacts: number; hunts: number };

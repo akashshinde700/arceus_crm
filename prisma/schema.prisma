@@ -430,10 +430,23 @@ model ClientProfile {
   scrapeNote       String?
   lastHuntAt       DateTime?
   active           Boolean      @default(true)
+  // --- Autopilot: the software hunts + reaches out on its own, zero manual work ---
+  autoHuntEnabled      Boolean  @default(false) // hunt new prospects automatically
+  huntIntervalHours    Int      @default(24) // one hunt every N hours
+  maxProspectsPerHunt  Int      @default(10)
+  minScore             Int      @default(75) // only auto-outreach to prospects scoring >= this
+  autoOutreachEnabled  Boolean  @default(false) // enroll fresh prospects into outreach automatically
+  outreachChannel      String   @default("BOTH") // EMAIL | WHATSAPP | BOTH
+  maxOutreachPerDay    Int      @default(10) // safety cap - messages sent per day for this client
+  outreachSentToday    Int      @default(0)
+  outreachDayStamp     String? // "2026-11-24" style stamp - counter resets when the day changes
+  nextHuntAt           DateTime? // due when <= now (scheduler picks it up)
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
   hunts            ClientHunt[]
   contacts         Contact[]
+
+  @@index([autoHuntEnabled, nextHuntAt])
 }
 
 // One "find customers" run for a client (ICP business types x location)

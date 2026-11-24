@@ -45,10 +45,28 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       "waBody",
       "mediaUrl",
       "scrapeNote",
+      // autopilot
+      "outreachChannel",
     ]) {
       if (key in body) data[key] = body[key] === "" ? null : body[key];
     }
     if ("active" in body) data.active = Boolean(body.active);
+    // autopilot numeric + boolean fields
+    if ("autoHuntEnabled" in body) data.autoHuntEnabled = Boolean(body.autoHuntEnabled);
+    if ("autoOutreachEnabled" in body) data.autoOutreachEnabled = Boolean(body.autoOutreachEnabled);
+    for (const key of ["huntIntervalHours", "maxProspectsPerHunt", "minScore", "maxOutreachPerDay"]) {
+      if (key in body) {
+        const n = Number(body[key]);
+        if (Number.isFinite(n) && n >= 0) data[key] = Math.round(n);
+      }
+    }
+    // When autopilot hunt is switched on, run the first hunt right away.
+    if (data.autoHuntEnabled === true) {
+      const existing = await db.clientProfile.findUnique({ where: { id } });
+      if (existing && !existing.nextHuntAt) data.nextHuntAt = new Date();
+    }
+    // When autopilot hunt is switched off, clear the pending slot.
+    if (data.autoHuntEnabled === false) data.nextHuntAt = null;
 
     const client = await db.clientProfile.update({ where: { id }, data });
     return NextResponse.json(client);

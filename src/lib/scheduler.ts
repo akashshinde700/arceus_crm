@@ -1,12 +1,14 @@
 import { runAutomations } from "@/lib/automations";
 import { resumeCampaigns } from "@/lib/campaign-queue";
 import { tickHunters } from "@/lib/ai-hunter";
+import { tickClientAutomation } from "@/lib/client-automation";
 
 /**
  * Background scheduler for the CRM automation engine.
  * - Resumes any RUNNING campaign queues (survives restarts)
  * - Runs follow-up / cool-down automations every 60s
  * - Starts due AI Hunter runs (autonomous lead hunting) every 60s
+ * - Starts due Client Autopilot hunts + auto outreach every 60s
  * Started once from src/instrumentation.ts (Node runtime only).
  */
 
@@ -39,6 +41,11 @@ export function startScheduler(): void {
       await tickHunters();
     } catch (e) {
       console.error("[scheduler] tickHunters failed:", e);
+    }
+    try {
+      await tickClientAutomation();
+    } catch (e) {
+      console.error("[scheduler] tickClientAutomation failed:", e);
     }
   };
 

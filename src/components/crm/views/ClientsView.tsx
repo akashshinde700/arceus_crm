@@ -12,6 +12,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Switch } from "@/components/ui/switch";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -46,6 +48,7 @@ import {
   Target,
   Save,
   PhoneCall,
+  Zap,
 } from "lucide-react";
 
 interface ClientListItem extends ClientProfile {
@@ -94,6 +97,17 @@ export function ClientsView() {
   const [savingTpl, setSavingTpl] = useState(false);
   const [rescraping, setRescraping] = useState(false);
   const [enriching, setEnriching] = useState(false);
+  const [autoForm, setAutoForm] = useState({
+    autoHuntEnabled: false,
+    huntIntervalHours: 24,
+    maxProspectsPerHunt: 10,
+    minScore: 75,
+    autoOutreachEnabled: false,
+    outreachChannel: "BOTH",
+    maxOutreachPerDay: 10,
+  });
+  const [savingAuto, setSavingAuto] = useState(false);
+  const [channelReadiness, setChannelReadiness] = useState({ emailReady: false, waReady: false });
 
   const loadClients = useCallback(async () => {
     try {
@@ -109,6 +123,13 @@ export function ClientsView() {
   useEffect(() => {
     loadClients();
   }, [loadClients, dataVersion]);
+
+  // how are the sending channels configured? (autopilot needs this to warn)
+  useEffect(() => {
+    apiFetch<{ emailReady: boolean; waReady: boolean }>("/api/clients/autopilot")
+      .then((r) => setChannelReadiness({ emailReady: Boolean(r.emailReady), waReady: Boolean(r.waReady) }))
+      .catch(() => {});
+  }, []);
 
   // Poll while any client is being understood or a hunt is running
   useEffect(() => {
@@ -241,6 +262,27 @@ export function ClientsView() {
     }
   };
 
+  const saveAutomation = async () => {
+    if (!detail) return;
+    setSavingAuto(true);
+    try {
+      await apiFetch(`/api/clients/${detail.id}`, { method: "PATCH", body: JSON.stringify(autoForm) });
+      toast({
+        title: "Autopilot settings saved",
+        description:
+          autoForm.autoHuntEnabled || autoForm.autoOutreachEnabled
+            ? "The scheduler runs every 60s - hunts and outreach will now happen on their own."
+            : "Autopilot turned off for this client.",
+      });
+      refreshDetail(detail.id);
+      loadClients();
+    } catch (e) {
+      toast({ title: "Save failed", description: e instanceof Error ? e.message : "Try again", variant: "destructive" });
+    } finally {
+      setSavingAuto(false);
+    }
+  };
+
   const deleteClient = async (c: ClientListItem) => {
     if (!confirm(`Remove client "${c.name}"? Hunted prospects stay in Leads but get unlinked.`)) return;
     try {
@@ -269,6 +311,15 @@ export function ClientsView() {
       emailBody: c.emailBody || "",
       waBody: c.waBody || "",
       mediaUrl: c.mediaUrl || "",
+    });
+    setAutoForm({
+      autoHuntEnabled: Boolean(c.autoHuntEnabled),
+      huntIntervalHours: c.huntIntervalHours || 24,
+      maxProspectsPerHunt: c.maxProspectsPerHunt || 10,
+      minScore: c.minScore || 75,
+      autoOutreachEnabled: Boolean(c.autoOutreachEnabled),
+      outreachChannel: c.outreachChannel || "BOTH",
+      maxOutreachPerDay: c.maxOutreachPerDay || 10,
     });
     if (!huntLocation) setHuntLocation(c.icpLocations.split(",")[0]?.trim() || "");
   };
@@ -384,6 +435,11 @@ export function ClientsView() {
                 </div>
 
                 {statusBadge(c.scrapeStatus)}
+                {(c.autoHuntEnabled || c.autoOutreachEnabled) && (
+                  <Badge className="w-fit gap-1 border-emerald-200 bg-emerald-50 text-emerald-700">
+                    <Zap className="h-3 w-3" /> Autopilot ON
+                  </Badge>
+                )}
                 {c.scrapeNote && c.scrapeStatus !== "READY" && (
                   <p className="line-clamp-2 text-xs text-muted-foreground">{c.scrapeNote}</p>
                 )}
@@ -476,6 +532,12 @@ export function ClientsView() {
                   <TabsTrigger value="prospects">Prospects ({detail.contacts.length})</TabsTrigger>
                   <TabsTrigger value="hunt">Find Customers</TabsTrigger>
                   <TabsTrigger value="outreach">Outreach</TabsTrigger>
+                  <TabsTrigger value="autopilot" className="gap-1">
+                    <Zap className="h-3.5 w-3.5" /> Autopilot
+                    {(detail.autoHuntEnabled || detail.autoOutreachEnabled) && (
+                      <span className="ml-1 inline-block h-2 w-2 rounded-full bg-emerald-500" />
+                    )}
+                  </TabsTrigger>
                 </TabsList>
 
                 {/* OVERVIEW */}
@@ -687,6 +749,159 @@ export function ClientsView() {
                   <Button onClick={saveTemplates} disabled={savingTpl} className="gap-1.5">
                     {savingTpl ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Save templates
                   </Button>
+                </TabsContent>
+
+                {/* AUTOPILOT */}
+                <TabsContent value="autopilot" className="space-y-4 pt-2">
+                  <p className="text-xs text-muted-foreground">
+                    Turn on Autopilot and this client runs itself - the software hunts new prospects every few hours, fills in their contact details and sends the outreach. You only watch the results. A 60s scheduler drives everything; safe caps keep sending slow and human.
+                  </p>
+
+                  {/* Auto Hunt */}
+                  <div className="rounded-lg border p-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="flex items-center gap-1.5 text-sm font-medium"><Radar className="h-4 w-4 text-primary" /> Auto hunt</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          Automatically finds new prospects in the least-covered ICP location (rotates between cities).
+                        </p>
+                      </div>
+                      <Switch
+                        checked={autoForm.autoHuntEnabled}
+                        onCheckedChange={(v) => setAutoForm({ ...autoForm, autoHuntEnabled: v })}
+                        aria-label="Toggle auto hunt"
+                      />
+                    </div>
+                    {autoForm.autoHuntEnabled && (
+                      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <div className="space-y-1.5">
+                          <Label htmlFor="ainterval">Hunt every</Label>
+                          <Select value={String(autoForm.huntIntervalHours)} onValueChange={(v) => setAutoForm({ ...autoForm, huntIntervalHours: Number(v) })}>
+                            <SelectTrigger id="ainterval" className="h-9"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="6">6 hours</SelectItem>
+                              <SelectItem value="12">12 hours</SelectItem>
+                              <SelectItem value="24">1 day</SelectItem>
+                              <SelectItem value="48">2 days</SelectItem>
+                              <SelectItem value="72">3 days</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor="acount">Prospects / hunt</Label>
+                          <Select value={String(autoForm.maxProspectsPerHunt)} onValueChange={(v) => setAutoForm({ ...autoForm, maxProspectsPerHunt: Number(v) })}>
+                            <SelectTrigger id="acount" className="h-9"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              {[5, 10, 15, 20, 30].map((n) => (
+                                <SelectItem key={n} value={String(n)}>{n}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor="ascore">Min score</Label>
+                          <Select value={String(autoForm.minScore)} onValueChange={(v) => setAutoForm({ ...autoForm, minScore: Number(v) })}>
+                            <SelectTrigger id="ascore" className="h-9"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              {[50, 60, 70, 75, 80, 85, 90].map((n) => (
+                                <SelectItem key={n} value={String(n)}>{n}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+                    )}
+                    {detail.autoHuntEnabled && detail.nextHuntAt && (
+                      <p className="mt-2 flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-400">
+                        <CircleCheck className="h-3.5 w-3.5" />
+                        Next auto hunt: {formatDateTime(detail.nextHuntAt)}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Auto Outreach */}
+                  <div className="rounded-lg border p-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="flex items-center gap-1.5 text-sm font-medium"><Zap className="h-4 w-4 text-primary" /> Auto outreach</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          Fresh prospects scoring above the minimum get the pitch automatically - never the same prospect twice, daily cap keeps it safe.
+                        </p>
+                      </div>
+                      <Switch
+                        checked={autoForm.autoOutreachEnabled}
+                        onCheckedChange={(v) => setAutoForm({ ...autoForm, autoOutreachEnabled: v })}
+                        aria-label="Toggle auto outreach"
+                      />
+                    </div>
+                    {autoForm.autoOutreachEnabled && (
+                      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <div className="space-y-1.5">
+                          <Label htmlFor="achannel">Channel</Label>
+                          <Select value={autoForm.outreachChannel} onValueChange={(v) => setAutoForm({ ...autoForm, outreachChannel: v })}>
+                            <SelectTrigger id="achannel" className="h-9"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="EMAIL">Email only</SelectItem>
+                              <SelectItem value="WHATSAPP">WhatsApp only</SelectItem>
+                              <SelectItem value="BOTH">Email + WhatsApp</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor="acap">Max per day</Label>
+                          <Select value={String(autoForm.maxOutreachPerDay)} onValueChange={(v) => setAutoForm({ ...autoForm, maxOutreachPerDay: Number(v) })}>
+                            <SelectTrigger id="acap" className="h-9"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              {[5, 10, 20, 30, 50].map((n) => (
+                                <SelectItem key={n} value={String(n)}>{n}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor="amin">Only score &ge;</Label>
+                          <Select value={String(autoForm.minScore)} onValueChange={(v) => setAutoForm({ ...autoForm, minScore: Number(v) })}>
+                            <SelectTrigger id="amin" className="h-9"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              {[50, 60, 70, 75, 80, 85, 90].map((n) => (
+                                <SelectItem key={n} value={String(n)}>{n}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+                    )}
+                    {detail.autoOutreachEnabled && (
+                      <p className="mt-2 text-xs text-emerald-700 dark:text-emerald-400">
+                        Today: {detail.outreachSentToday || 0} sent / {detail.maxOutreachPerDay} cap
+                        {" \u00b7 "}uses the Outreach tab templates in the client&apos;s name.
+                      </p>
+                    )}
+                    {autoForm.autoOutreachEnabled &&
+                      ((autoForm.outreachChannel === "EMAIL" || autoForm.outreachChannel === "BOTH") && !channelReadiness.emailReady || (autoForm.outreachChannel === "WHATSAPP" || autoForm.outreachChannel === "BOTH") && !channelReadiness.waReady) && (
+                      <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300">
+                        {autoForm.outreachChannel === "EMAIL" && !channelReadiness.emailReady &&
+                          "SMTP email is not configured yet - autopilot will wait. Add SMTP credentials in Settings and sending starts automatically."}
+                        {autoForm.outreachChannel === "WHATSAPP" && !channelReadiness.waReady &&
+                          "WhatsApp (Evolution API) is not configured yet - autopilot will wait. Add Evolution API credentials in Settings and sending starts automatically."}
+                        {autoForm.outreachChannel === "BOTH" && !channelReadiness.emailReady && !channelReadiness.waReady &&
+                          "Neither SMTP nor WhatsApp (Evolution API) is configured yet - autopilot will wait. Add credentials in Settings and sending starts automatically."}
+                        {autoForm.outreachChannel === "BOTH" && channelReadiness.emailReady && !channelReadiness.waReady &&
+                          "WhatsApp (Evolution API) is not configured - autopilot will send emails only. Add Evolution API credentials in Settings to enable WhatsApp too."}
+                        {autoForm.outreachChannel === "BOTH" && !channelReadiness.emailReady && channelReadiness.waReady &&
+                          "SMTP email is not configured - autopilot will send WhatsApp only. Add SMTP credentials in Settings to enable email too."}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-muted-foreground">
+                      Safety: never messages prospects marked Not-Interested / Do-Not-Contact, never repeats a prospect, caps reset at midnight IST.
+                    </p>
+                    <Button onClick={saveAutomation} disabled={savingAuto} className="gap-1.5">
+                      {savingAuto ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Save autopilot
+                    </Button>
+                  </div>
                 </TabsContent>
               </Tabs>
             </>
