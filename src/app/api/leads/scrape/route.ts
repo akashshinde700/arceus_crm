@@ -67,7 +67,7 @@ export async function POST(req: NextRequest) {
     );
     if (businessTypes.length === 0 && !hasLocation && !body.hint?.trim()) {
       return NextResponse.json(
-        { error: "Pick at least one business type, ya country/state/district/city/area/pin code mein se kuch bhi daalo." },
+        { error: "Pick at least one business type, or enter any of country / state / district / city / area / pin code." },
         { status: 400 }
       );
     }

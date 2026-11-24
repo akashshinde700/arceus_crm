@@ -457,8 +457,8 @@ export function LeadScraperDialog({
     if (businessTypes.length === 0 && !hasLocation) {
       toast({
         variant: "destructive",
-        title: "Kuch toh chuno",
-        description: "Business type chip select karo, ya country/state/district/city/area/pin code mein se kuch daalo.",
+        title: "Nothing selected",
+        description: "Pick at least one business type chip, or fill in any of country / state / district / city / area / pin code.",
       });
       return;
     }
@@ -490,8 +490,8 @@ export function LeadScraperDialog({
         // friendly message when everything was dropped by the user's own filters
         throw new Error(
           res.droppedCount
-            ? `${res.droppedCount} results mile but aapke filters/duplicates ne sab drop kar diye. Filters relax karo (Phone/Email/Website ho hatao), score kam karo ya count badhao.`
-            : res.error || "No leads found - try a wider area, different business type, ya filters thoda relax karo."
+            ? `${res.droppedCount} results were found but your filters/duplicates removed them all. Relax the filters (uncheck phone/email/website), lower the score or increase the count.`
+            : res.error || "No leads found - try a wider area, a different business type, or relax the filters."
         );
       }
       setLeads(res.leads);
@@ -542,7 +542,7 @@ export function LeadScraperDialog({
         if (member) bits.push(`Assigned to ${member.name}.`);
       }
       toast({
-        title: `${created} lead${created === 1 ? "" : "s"} CRM mein add ho gaye`,
+        title: `${created} lead${created === 1 ? "" : "s"} added to the CRM`,
         description: bits.join(" ") || undefined,
       });
       onImported({ created, autoOutreach: res.autoOutreach ?? 0 });
@@ -584,8 +584,8 @@ export function LeadScraperDialog({
       if (parsed.length === 0) {
         toast({
           variant: "destructive",
-          title: "Is job mein 0 results save the",
-          description: "Filters ke wajah se sab drop ho gaya tha. Re-run laga ke dobara try karo.",
+          title: "No results saved in this job",
+          description: "Everything was dropped by your filters last time. Run the search again to retry.",
         });
         return;
       }
@@ -694,7 +694,7 @@ export function LeadScraperDialog({
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    toast({ title: `CSV download ho gayi`, description: `${leads.length} leads exported.` });
+    toast({ title: "CSV downloaded", description: `${leads.length} leads exported.` });
   }
 
   return (
@@ -706,8 +706,8 @@ export function LeadScraperDialog({
             Team Lead Scraper
           </DialogTitle>
           <DialogDescription>
-            Business type, area ya pin code daalo - scraper web se businesses ka data nikal ke CRM mein
-            laata hai. Koi bhi team member apna scrape chala sakta hai, leads seedha member ko assign ho jaati hain.
+            Enter a business type, area or pin code - the scraper searches the web for matching businesses and pulls
+            them straight into the CRM. Any team member can run their own scrape; leads are assigned to a member directly.
           </DialogDescription>
         </DialogHeader>
 
@@ -727,7 +727,7 @@ export function LeadScraperDialog({
           <TabsContent value="scrape" className="mt-3 space-y-4">
             {/* Business types */}
             <div className="space-y-2">
-              <Label className="text-sm font-semibold">1. Kaunse business ke leads chahiye?</Label>
+              <Label className="text-sm font-semibold">1. Which businesses do you want leads from?</Label>
               <div className="flex flex-wrap gap-1.5">
                 {BT_PRESETS.map((bt) => (
                   <BusinessChip key={bt} label={bt} active={businessTypes.includes(bt)} onClick={() => toggleBusinessType(bt)} />
@@ -748,7 +748,7 @@ export function LeadScraperDialog({
                       addCustomBusinessType();
                     }
                   }}
-                  placeholder="Custom business type likho (e.g. rice exporters) + Enter"
+                  placeholder="Type a custom business type (e.g. rice exporters) + Enter"
                   aria-label="Custom business type"
                   className="h-9"
                 />
@@ -760,7 +760,7 @@ export function LeadScraperDialog({
 
             {/* Location hierarchy: Country -> State -> District -> City -> Area -> Pin */}
             <div className="space-y-2">
-              <Label className="text-sm font-semibold">2. Kahan se scrape karna hai?</Label>
+              <Label className="text-sm font-semibold">2. Where should we scrape?</Label>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="ls-country" className="text-xs text-muted-foreground">
@@ -848,7 +848,7 @@ export function LeadScraperDialog({
                 </div>
               </div>
               <p className="text-xs text-muted-foreground">
-                Jitna specific location doge utna precise results - sab fields optional hain, jo chahiye bas wahi bharo.
+                The more specific the location, the more precise the results - all fields are optional; fill in only what you need.
               </p>
             </div>
 
@@ -929,21 +929,21 @@ export function LeadScraperDialog({
                 <label className="flex cursor-pointer items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm has-[[data-state=checked]]:border-emerald-300 has-[[data-state=checked]]:bg-emerald-50 dark:has-[[data-state=checked]]:bg-emerald-500/10">
                   <Checkbox checked={hasPhone} onCheckedChange={(v) => setHasPhone(Boolean(v))} aria-label="Only leads with phone" />
                   <Phone className="h-3.5 w-3.5 text-muted-foreground" />
-                  Phone ho
+                  Phone
                 </label>
                 <label className="flex cursor-pointer items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm has-[[data-state=checked]]:border-emerald-300 has-[[data-state=checked]]:bg-emerald-50 dark:has-[[data-state=checked]]:bg-emerald-500/10">
                   <Checkbox checked={hasEmail} onCheckedChange={(v) => setHasEmail(Boolean(v))} aria-label="Only leads with email" />
                   <Mail className="h-3.5 w-3.5 text-muted-foreground" />
-                  Email ho
+                  Email
                 </label>
                 <label className="flex cursor-pointer items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm has-[[data-state=checked]]:border-emerald-300 has-[[data-state=checked]]:bg-emerald-50 dark:has-[[data-state=checked]]:bg-emerald-500/10">
                   <Checkbox checked={hasWebsite} onCheckedChange={(v) => setHasWebsite(Boolean(v))} aria-label="Only leads with website" />
                   <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" />
-                  Website ho
+                  Website
                 </label>
               </div>
               <p className="text-xs text-muted-foreground">
-                Duplicates aur already-in-CRM leads automatically skip ho jaate hain. Contact filters (phone/email/website) ke saath hi wo leads aati hain jinke paas wo details mile hain.
+                Duplicates and leads already in the CRM are skipped automatically. Contact filters (phone/email/website) return only the leads that actually have those details.
               </p>
             </div>
 
@@ -953,7 +953,7 @@ export function LeadScraperDialog({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label htmlFor="ls-scrapedby" className="text-xs text-muted-foreground">
-                    Kaun scrape kar raha hai
+                    Scraping member
                   </Label>
                   <Select value={scrapedById} onValueChange={(v) => { setScrapedById(v); setAssignId(v); }}>
                     <SelectTrigger id="ls-scrapedby" className="h-9 w-full">
@@ -973,7 +973,7 @@ export function LeadScraperDialog({
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="ls-assign" className="text-xs text-muted-foreground">
-                    Leads kis ko assign hon
+                    Assign leads to
                   </Label>
                   <Select value={assignId} onValueChange={setAssignId}>
                     <SelectTrigger id="ls-assign" className="h-9 w-full">
@@ -1006,7 +1006,7 @@ export function LeadScraperDialog({
               aria-label="Start scraping leads"
             >
               {scraping ? <Loader2 className="h-4 w-4 animate-spin" /> : <Radar className="h-4 w-4" />}
-              {scraping ? STATUS_STEPS[statusIdx] : "Scrape karo"}
+              {scraping ? STATUS_STEPS[statusIdx] : "Start scraping"}
             </Button>
 
             {/* Results */}
@@ -1114,7 +1114,7 @@ export function LeadScraperDialog({
             ) : history.length === 0 ? (
               <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
                 <Radar className="mx-auto mb-2 h-8 w-8 opacity-40" />
-                Abhi tak koi scrape nahi hua. Pehla scrape team ke kisi member se chalao!
+                No scrapes yet. Run the first scrape with any team member!
               </div>
             ) : (
               <div className="max-h-[520px] space-y-2 overflow-y-auto scrollbar-slim pr-1">
@@ -1184,7 +1184,7 @@ export function LeadScraperDialog({
                               setTab("scrape");
                             }}
                           >
-                            Results dekho
+                            View results
                           </Button>
                           <Button
                             type="button"

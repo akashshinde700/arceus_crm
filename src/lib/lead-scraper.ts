@@ -14,7 +14,7 @@ import { aiChat, extractJson, type AiMessage } from "@/lib/ai-router";
  *   - must have phone / email / website
  *   - min score + count
  *
- * RELIABILITY CONTRACT ("data scrape karte time issue nahi aana chahiye"):
+ * RELIABILITY CONTRACT ("scraping must never fail unexpectedly"):
  *   1. Every web search is retried (2 retries, backoff) and searches run in
  *      small chunks (2 at a time with a gap) so search rate-limits (429)
  *      never kill the job.
@@ -394,11 +394,11 @@ Respond with JSON only: {"leads": [ ... ]}`,
   let note: string | undefined;
   if (!usedSearch) {
     note =
-      "Live web search is temporarily unavailable (rate limits / network) - leads are AI-generated directory-style prospects. Verify contact details before outreach. Thodi der baad dobara scrape karo toh live data milega.";
+      "Live web search is temporarily unavailable (rate limits / network) - leads are AI-generated directory-style prospects. Verify contact details before outreach. Try again in a few minutes for live data.";
   } else if (usedFallback) {
-    note = `Live search ne ${succeeded}/${queries.length} queries se kaafi data diya but usable leads kam the - AI knowledge se directory-style prospects add kiye. In details ko verify karo.`;
+    note = `Live search delivered enough data for ${succeeded}/${queries.length} queries but too few usable leads - directory-style prospects were added from AI knowledge. Verify these details.`;
   } else if (succeeded < queries.length) {
-    note = `${succeeded}/${queries.length} searches succeed hue (baaki retry ke baad bhi rate-limited the) - results incomplete ho sakte hain.`;
+    note = `${succeeded}/${queries.length} searches succeeded (the rest stayed rate-limited even after retries) - results may be incomplete.`;
   }
 
   return {

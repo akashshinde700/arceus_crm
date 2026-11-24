@@ -116,8 +116,8 @@ test.describe("Team Lead Scraper", () => {
     await page.getByLabel("Scrape leads by business type, area or pin code").click();
     const dlg = page.getByRole("dialog", { name: "Team Lead Scraper" });
     await expect(dlg).toBeVisible();
-    await expect(dlg.getByText("1. Kaunse business ke leads chahiye?")).toBeVisible();
-    await expect(dlg.getByText("2. Kahan se scrape karna hai?")).toBeVisible();
+    await expect(dlg.getByText("1. Which businesses do you want leads from?")).toBeVisible();
+    await expect(dlg.getByText("2. Where should we scrape?")).toBeVisible();
     await expect(dlg.getByText("3. Filters")).toBeVisible();
     await expect(dlg.getByText("4. Team")).toBeVisible();
 
@@ -141,8 +141,8 @@ test.describe("Team Lead Scraper", () => {
     await chip.click();
 
     // team selects default to the signed-in member (not "Owner")
-    await expect(dlg.getByLabel("Kaun scrape kar raha hai")).toBeVisible();
-    await expect(dlg.getByLabel("Leads kis ko assign hon")).toBeVisible();
+    await expect(dlg.getByLabel("Scraping member")).toBeVisible();
+    await expect(dlg.getByLabel("Assign leads to")).toBeVisible();
 
     // close (footer Close; the dialog also has a built-in X labelled "Close")
     await dlg.getByRole("button", { name: "Close", exact: true }).last().click();
@@ -155,7 +155,7 @@ test.describe("Team Lead Scraper", () => {
     const dlg = page.getByRole("dialog", { name: "Team Lead Scraper" });
     await dlg.getByLabel("Start scraping leads").click();
     // toast renders in the page-level viewport; exact:true keeps strict mode happy
-    await expect(page.getByText("Kuch toh chuno", { exact: true })).toBeVisible();
+    await expect(page.getByText("Nothing selected", { exact: true })).toBeVisible();
     await dlg.getByRole("button", { name: "Close", exact: true }).last().click();
   });
 
@@ -170,7 +170,7 @@ test.describe("Team Lead Scraper", () => {
     // the history list loads asynchronously - give it a moment before deciding
     let hasJobs = false;
     try {
-      await dlg.getByRole("button", { name: "Results dekho" }).first().waitFor({ state: "visible", timeout: 5000 });
+      await dlg.getByRole("button", { name: "View results" }).first().waitFor({ state: "visible", timeout: 5000 });
       hasJobs = true;
     } catch {
       hasJobs = false;
@@ -179,7 +179,7 @@ test.describe("Team Lead Scraper", () => {
     test.skip(!hasJobs, "No scrape history in DB yet - seed one manually to run this test.");
 
     // load the newest saved results back into the scrape tab
-    await dlg.getByRole("button", { name: "Results dekho" }).first().click();
+    await dlg.getByRole("button", { name: "View results" }).first().click();
     await expect(dlg.getByText(/Saved results/)).toBeVisible();
 
     // CSV export of the loaded saved results
