@@ -1,0 +1,674 @@
+     1→"use client";
+     2→
+     3→import { useCallback, useEffect, useMemo, useState } from "react";
+     4→import { apiFetch, formatDateTime } from "@/lib/crm-client";
+     5→import { useToast } from "@/hooks/use-toast";
+     6→import { useCrmStore } from "@/lib/store";
+     7→import type { ClientProfile, ClientHunt, Contact } from "@/lib/types";
+     8→import { Button } from "@/components/ui/button";
+     9→import { Card, CardContent } from "@/components/ui/card";
+    10→import { Badge } from "@/components/ui/badge";
+    11→import { Input } from "@/components/ui/input";
+    12→import { Label } from "@/components/ui/label";
+    13→import { Textarea } from "@/components/ui/textarea";
+    14→import { Checkbox } from "@/components/ui/checkbox";
+    15→import {
+    16→  Dialog,
+    17→  DialogContent,
+    18→  DialogDescription,
+    19→  DialogFooter,
+    20→  DialogHeader,
+    21→  DialogTitle,
+    22→} from "@/components/ui/dialog";
+    23→import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+    24→import {
+    25→  DropdownMenu,
+    26→  DropdownMenuContent,
+    27→  DropdownMenuItem,
+    28→  DropdownMenuTrigger,
+    29→} from "@/components/ui/dropdown-menu";
+    30→import {
+    31→  Building2,
+    32→  Globe,
+    33→  Plus,
+    34→  Sparkles,
+    35→  Radar,
+    36→  Mail,
+    37→  MessageCircle,
+    38→  MoreVertical,
+    39→  RefreshCw,
+    40→  Trash2,
+    41→  Users,
+    42→  ExternalLink,
+    43→  Loader2,
+    44→  CircleAlert,
+    45→  CircleCheck,
+    46→  Target,
+    47→  Save,
+    48→} from "lucide-react";
+    49→
+    50→interface ClientListItem extends ClientProfile {
+    51→  _count: { contacts: number; hunts: number };
+    52→  hunts: ClientHunt[];
+    53→}
+    54→
+    55→interface ClientDetail extends ClientProfile {
+    56→  contacts: Contact[];
+    57→  hunts: ClientHunt[];
+    58→}
+    59→
+    60→const EMPTY_ADD = { website: "", name: "", contactName: "", contactEmail: "", contactPhone: "" };
+    61→
+    62→function statusBadge(status: string) {
+    63→  switch (status) {
+    64→    case "READY":
+    65→      return <Badge className="gap-1 border-emerald-200 bg-emerald-50 text-emerald-700"><CircleCheck className="h-3 w-3" /> Ready</Badge>;
+    66→    case "RUNNING":
+    67→      return <Badge className="gap-1 border-amber-200 bg-amber-50 text-amber-700"><Loader2 className="h-3 w-3 animate-spin" /> Understanding website</Badge>;
+    68→    case "FAILED":
+    69→      return <Badge className="gap-1 border-red-200 bg-red-50 text-red-700"><CircleAlert className="h-3 w-3" /> Failed</Badge>;
+    70→    default:
+    71→      return <Badge variant="outline" className="text-muted-foreground">Pending</Badge>;
+    72→  }
+    73→}
+    74→
+    75→export function ClientsView() {
+    76→  const { toast } = useToast();
+    77→  const dataVersion = useCrmStore((s) => s.dataVersion);
+    78→  const [clients, setClients] = useState<ClientListItem[]>([]);
+    79→  const [loading, setLoading] = useState(true);
+    80→
+    81→  const [addOpen, setAddOpen] = useState(false);
+    82→  const [addForm, setAddForm] = useState({ ...EMPTY_ADD });
+    83→  const [adding, setAdding] = useState(false);
+    84→
+    85→  const [detail, setDetail] = useState<ClientDetail | null>(null);
+    86→  const [detailOpen, setDetailOpen] = useState(false);
+    87→  const [hunting, setHunting] = useState(false);
+    88→  const [huntLocation, setHuntLocation] = useState("");
+    89→  const [huntCount, setHuntCount] = useState(10);
+    90→  const [selectedProspects, setSelectedProspects] = useState<Set<string>>(new Set());
+    91→  const [sending, setSending] = useState<"EMAIL" | "WHATSAPP" | null>(null);
+    92→  const [tpl, setTpl] = useState({ senderName: "", emailSubject: "", emailBody: "", waBody: "", mediaUrl: "" });
+    93→  const [savingTpl, setSavingTpl] = useState(false);
+    94→  const [rescraping, setRescraping] = useState(false);
+    95→
+    96→  const loadClients = useCallback(async () => {
+    97→    try {
+    98→      const list = await apiFetch<ClientListItem[]>("/api/clients");
+    99→      setClients(list);
+   100→    } catch {
+   101→      /* keep previous list */
+   102→    } finally {
+   103→      setLoading(false);
+   104→    }
+   105→  }, []);
+   106→
+   107→  useEffect(() => {
+   108→    loadClients();
+   109→  }, [loadClients, dataVersion]);
+   110→
+   111→  // Poll while any client is being understood or a hunt is running
+   112→  useEffect(() => {
+   113→    const busy =
+   114→      clients.some((c) => c.scrapeStatus === "RUNNING" || c.scrapeStatus === "PENDING") ||
+   115→      (detailOpen && detail?.hunts?.some((h) => h.status === "RUNNING"));
+   116→    if (!busy) return;
+   117→    const t = setInterval(() => {
+   118→      loadClients();
+   119→      if (detailOpen && detail) refreshDetail(detail.id);
+   120→    }, 4000);
+   121→    return () => clearInterval(t);
+   122→     
+   123→  }, [clients, detailOpen, detail?.hunts?.some((h) => h.status === "RUNNING"), loadClients]);
+   124→
+   125→  const refreshDetail = useCallback(async (id: string) => {
+   126→    try {
+   127→      const fresh = await apiFetch<ClientDetail>(`/api/clients/${id}`);
+   128→      setDetail(fresh);
+   129→    } catch {
+   130→      /* ignore */
+   131→    }
+   132→  }, []);
+   133→
+   134→  const openDetail = useCallback(
+   135→    async (id: string) => {
+   136→      setDetailOpen(true);
+   137→      await refreshDetail(id);
+   138→    },
+   139→    [refreshDetail]
+   140→  );
+   141→
+   142→  const addClient = async () => {
+   143→    if (!addForm.website.trim()) {
+   144→      toast({ title: "Website required", description: "Enter the client's website URL.", variant: "destructive" });
+   145→      return;
+   146→    }
+   147→    setAdding(true);
+   148→    try {
+   149→      await apiFetch<ClientProfile>("/api/clients", { method: "POST", body: JSON.stringify(addForm) });
+   150→      toast({ title: "Client added", description: "AI is reading their website and building the ICP. This takes under a minute." });
+   151→      setAddForm({ ...EMPTY_ADD });
+   152→      setAddOpen(false);
+   153→      loadClients();
+   154→    } catch (e) {
+   155→      toast({ title: "Could not add client", description: e instanceof Error ? e.message : "Try again", variant: "destructive" });
+   156→    } finally {
+   157→      setAdding(false);
+   158→    }
+   159→  };
+   160→
+   161→  const startHunt = async () => {
+   162→    if (!detail) return;
+   163→    setHunting(true);
+   164→    try {
+   165→      await apiFetch(`/api/clients/${detail.id}/hunt`, {
+   166→        method: "POST",
+   167→        body: JSON.stringify({ location: huntLocation || detail.icpLocations.split(",")[0]?.trim(), count: huntCount }),
+   168→      });
+   169→      toast({ title: "Hunt started", description: `AI is finding ${huntCount} prospects. Results land here automatically.` });
+   170→      refreshDetail(detail.id);
+   171→      loadClients();
+   172→    } catch (e) {
+   173→      toast({ title: "Hunt failed to start", description: e instanceof Error ? e.message : "Try again", variant: "destructive" });
+   174→    } finally {
+   175→      setHunting(false);
+   176→    }
+   177→  };
+   178→
+   179→  const rescrape = async () => {
+   180→    if (!detail) return;
+   181→    setRescraping(true);
+   182→    try {
+   183→      await apiFetch(`/api/clients/${detail.id}/scrape`, { method: "POST" });
+   184→      toast({ title: "Re-reading website", description: "AI is re-analyzing the client's business model." });
+   185→      refreshDetail(detail.id);
+   186→      loadClients();
+   187→    } catch (e) {
+   188→      toast({ title: "Failed", description: e instanceof Error ? e.message : "Try again", variant: "destructive" });
+   189→    } finally {
+   190→      setTimeout(() => setRescraping(false), 1500);
+   191→    }
+   192→  };
+   193→
+   194→  const sendOutreach = async (channel: "EMAIL" | "WHATSAPP", contactIds?: string[]) => {
+   195→    if (!detail) return;
+   196→    setSending(channel);
+   197→    try {
+   198→      const res = await apiFetch<{ total: number; note?: string }>(`/api/clients/${detail.id}/outreach`, {
+   199→        method: "POST",
+   200→        body: JSON.stringify({ channel, contactIds }),
+   201→      });
+   202→      toast({ title: `${channel === "EMAIL" ? "Email" : "WhatsApp"} outreach started`, description: `${res.total} prospects queued. ${res.note || ""}` });
+   203→      setSelectedProspects(new Set());
+   204→    } catch (e) {
+   205→      toast({ title: "Outreach failed", description: e instanceof Error ? e.message : "Try again", variant: "destructive" });
+   206→    } finally {
+   207→      setSending(null);
+   208→    }
+   209→  };
+   210→
+   211→  const saveTemplates = async () => {
+   212→    if (!detail) return;
+   213→    setSavingTpl(true);
+   214→    try {
+   215→      await apiFetch(`/api/clients/${detail.id}`, { method: "PATCH", body: JSON.stringify(tpl) });
+   216→      toast({ title: "Templates saved" });
+   217→      refreshDetail(detail.id);
+   218→    } catch (e) {
+   219→      toast({ title: "Save failed", description: e instanceof Error ? e.message : "Try again", variant: "destructive" });
+   220→    } finally {
+   221→      setSavingTpl(false);
+   222→    }
+   223→  };
+   224→
+   225→  const deleteClient = async (c: ClientListItem) => {
+   226→    if (!confirm(`Remove client "${c.name}"? Hunted prospects stay in Leads but get unlinked.`)) return;
+   227→    try {
+   228→      await apiFetch(`/api/clients/${c.id}`, { method: "DELETE" });
+   229→      toast({ title: "Client removed" });
+   230→      if (detail?.id === c.id) setDetailOpen(false);
+   231→      loadClients();
+   232→    } catch (e) {
+   233→      toast({ title: "Delete failed", description: e instanceof Error ? e.message : "Try again", variant: "destructive" });
+   234→    }
+   235→  };
+   236→
+   237→  const totals = useMemo(
+   238→    () => ({
+   239→      clients: clients.length,
+   240→      prospects: clients.reduce((a, c) => a + (c._count?.contacts || 0), 0),
+   241→      ready: clients.filter((c) => c.scrapeStatus === "READY").length,
+   242→    }),
+   243→    [clients]
+   244→  );
+   245→
+   246→  const onDetailLoaded = (c: ClientDetail) => {
+   247→    setTpl({
+   248→      senderName: c.senderName || "",
+   249→      emailSubject: c.emailSubject || "",
+   250→      emailBody: c.emailBody || "",
+   251→      waBody: c.waBody || "",
+   252→      mediaUrl: c.mediaUrl || "",
+   253→    });
+   254→    if (!huntLocation) setHuntLocation(c.icpLocations.split(",")[0]?.trim() || "");
+   255→  };
+   256→
+   257→  useEffect(() => {
+   258→    if (detail) onDetailLoaded(detail);
+   259→     
+   260→  }, [detail?.id]);
+   261→
+   262→  const toggleProspect = (id: string) => {
+   263→    setSelectedProspects((prev) => {
+   264→      const next = new Set(prev);
+   265→      if (next.has(id)) next.delete(id);
+   266→      else next.add(id);
+   267→      return next;
+   268→    });
+   269→  };
+   270→
+   271→  return (
+   272→    <div className="space-y-4">
+   273→      {/* Header */}
+   274→      <div className="flex flex-wrap items-center justify-between gap-3">
+   275→        <div>
+   276→          <h2 className="text-lg font-semibold sm:text-xl">Clients</h2>
+   277→          <p className="text-xs text-muted-foreground sm:text-sm">
+   278→            Add any business&apos;s website - the AI reads it, understands their product and hunts customers for them. Outreach goes out in the client&apos;s name.
+   279→          </p>
+   280→        </div>
+   281→        <Button onClick={() => setAddOpen(true)} className="gap-1.5">
+   282→          <Plus className="h-4 w-4" /> Add Client
+   283→        </Button>
+   284→      </div>
+   285→
+   286→      {/* Mini stats */}
+   287→      <div className="grid grid-cols-3 gap-3">
+   288→        {[
+   289→          { label: "Clients", value: totals.clients, icon: Building2 },
+   290→          { label: "Understood", value: totals.ready, icon: Sparkles },
+   291→          { label: "Prospects hunted", value: totals.prospects, icon: Users },
+   292→        ].map((s) => (
+   293→          <Card key={s.label}>
+   294→            <CardContent className="flex items-center gap-3 p-4">
+   295→              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+   296→                <s.icon className="h-4.5 w-4.5" />
+   297→              </div>
+   298→              <div className="min-w-0">
+   299→                <p className="truncate text-xs text-muted-foreground">{s.label}</p>
+   300→                <p className="text-lg font-semibold leading-tight">{s.value}</p>
+   301→              </div>
+   302→            </CardContent>
+   303→          </Card>
+   304→        ))}
+   305→      </div>
+   306→
+   307→      {/* Client cards */}
+   308→      {loading ? (
+   309→        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+   310→          {[0, 1, 2].map((i) => (
+   311→            <Card key={i} className="h-44 animate-pulse bg-muted/40" />
+   312→          ))}
+   313→        </div>
+   314→      ) : clients.length === 0 ? (
+   315→        <Card>
+   316→          <CardContent className="flex flex-col items-center gap-3 py-12 text-center">
+   317→            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+   318→              <Target className="h-6 w-6" />
+   319→            </div>
+   320→            <div>
+   321→              <p className="font-medium">Add your first client</p>
+   322→              <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
+   323→                Paste a company website (e.g. aetherdevsolutions.in). The AI scrapes it, understands the business model and finds their future customers - then emails/WhatsApp them on the client&apos;s behalf.
+   324→              </p>
+   325→            </div>
+   326→            <Button onClick={() => setAddOpen(true)} className="gap-1.5">
+   327→              <Plus className="h-4 w-4" /> Add Client
+   328→            </Button>
+   329→          </CardContent>
+   330→        </Card>
+   331→      ) : (
+   332→        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+   333→          {clients.map((c) => {
+   334→            const lastHunt = c.hunts?.[0];
+   335→            return (
+   336→              <Card key={c.id} className="flex flex-col gap-3 p-4">
+   337→                <div className="flex items-start justify-between gap-2">
+   338→                  <div className="flex min-w-0 items-start gap-2.5">
+   339→                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+   340→                      <Building2 className="h-4.5 w-4.5" />
+   341→                    </div>
+   342→                    <div className="min-w-0">
+   343→                      <p className="truncate text-sm font-semibold">{c.name}</p>
+   344→                      <a href={c.website} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs text-muted-foreground hover:text-primary hover:underline">
+   345→                        <Globe className="h-3 w-3" />
+   346→                        <span className="truncate">{c.website.replace(/^https?:\/\//, "")}</span>
+   347→                        <ExternalLink className="h-3 w-3 shrink-0" />
+   348→                      </a>
+   349→                    </div>
+   350→                  </div>
+   351→                  <DropdownMenu>
+   352→                    <DropdownMenuTrigger asChild>
+   353→                      <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label={`Client actions for ${c.name}`}>
+   354→                        <MoreVertical className="h-4 w-4" />
+   355→                      </Button>
+   356→                    </DropdownMenuTrigger>
+   357→                    <DropdownMenuContent align="end">
+   358→                      <DropdownMenuItem onClick={() => openDetail(c.id)}><Sparkles className="mr-2 h-4 w-4" /> Business model</DropdownMenuItem>
+   359→                      <DropdownMenuItem onClick={rescraping ? undefined : (() => { apiFetch(`/api/clients/${c.id}/scrape`, { method: "POST" }).then(() => { toast({ title: "Re-reading website" }); loadClients(); }).catch(() => {}); })}>
+   360→                        <RefreshCw className="mr-2 h-4 w-4" /> Re-scrape website
+   361→                      </DropdownMenuItem>
+   362→                      <DropdownMenuItem onClick={() => deleteClient(c)} className="text-destructive"><Trash2 className="mr-2 h-4 w-4" /> Remove client</DropdownMenuItem>
+   363→                    </DropdownMenuContent>
+   364→                  </DropdownMenu>
+   365→                </div>
+   366→
+   367→                {statusBadge(c.scrapeStatus)}
+   368→                {c.scrapeNote && c.scrapeStatus !== "READY" && (
+   369→                  <p className="line-clamp-2 text-xs text-muted-foreground">{c.scrapeNote}</p>
+   370→                )}
+   371→                {c.contactName && <p className="text-xs text-muted-foreground">Contact: {c.contactName}</p>}
+   372→
+   373→                <div className="mt-auto space-y-2">
+   374→                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+   375→                    <span className="flex items-center gap-1"><Users className="h-3.5 w-3.5" /> {c._count?.contacts || 0} prospects</span>
+   376→                    {lastHunt && <span>· last hunt {lastHunt.imported} imported</span>}
+   377→                  </div>
+   378→                  <div className="flex gap-2">
+   379→                    <Button size="sm" className="h-8 flex-1 gap-1" onClick={() => { setHuntLocation(c.icpLocations.split(",")[0]?.trim() || ""); openDetail(c.id); }}>
+   380→                      <Radar className="h-3.5 w-3.5" /> Find Customers
+   381→                    </Button>
+   382→                    <Button size="sm" variant="outline" className="h-8" onClick={() => openDetail(c.id)}>Manage</Button>
+   383→                  </div>
+   384→                </div>
+   385→              </Card>
+   386→            );
+   387→          })}
+   388→        </div>
+   389→      )}
+   390→
+   391→      {/* Add client dialog */}
+   392→      <Dialog open={addOpen} onOpenChange={setAddOpen}>
+   393→        <DialogContent className="sm:max-w-md">
+   394→          <DialogHeader>
+   395→            <DialogTitle>Add client</DialogTitle>
+   396→            <DialogDescription>
+   397→              The AI will read their website, understand the business model and build a customer profile.
+   398→            </DialogDescription>
+   399→          </DialogHeader>
+   400→          <div className="space-y-3">
+   401→            <div className="space-y-1.5">
+   402→              <Label htmlFor="cwebsite">Website URL *</Label>
+   403→              <Input id="cwebsite" placeholder="https://www.aetherdevsolutions.in" value={addForm.website} onChange={(e) => setAddForm({ ...addForm, website: e.target.value })} />
+   404→            </div>
+   405→            <div className="space-y-1.5">
+   406→              <Label htmlFor="cname">Company name (optional)</Label>
+   407→              <Input id="cname" placeholder="Auto-detected from the website" value={addForm.name} onChange={(e) => setAddForm({ ...addForm, name: e.target.value })} />
+   408→            </div>
+   409→            <div className="grid grid-cols-2 gap-3">
+   410→              <div className="space-y-1.5">
+   411→                <Label htmlFor="cperson">Contact person</Label>
+   412→                <Input id="cperson" placeholder="Founder / owner" value={addForm.contactName} onChange={(e) => setAddForm({ ...addForm, contactName: e.target.value })} />
+   413→              </div>
+   414→              <div className="space-y-1.5">
+   415→                <Label htmlFor="cphone">Contact phone</Label>
+   416→                <Input id="cphone" placeholder="+91 ..." value={addForm.contactPhone} onChange={(e) => setAddForm({ ...addForm, contactPhone: e.target.value })} />
+   417→              </div>
+   418→            </div>
+   419→            <div className="space-y-1.5">
+   420→              <Label htmlFor="cemail">Contact email</Label>
+   421→              <Input id="cemail" placeholder="info@company.com" value={addForm.contactEmail} onChange={(e) => setAddForm({ ...addForm, contactEmail: e.target.value })} />
+   422→            </div>
+   423→          </div>
+   424→          <DialogFooter>
+   425→            <Button variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button>
+   426→            <Button onClick={addClient} disabled={adding} className="gap-1.5">
+   427→              {adding ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+   428→              {adding ? "Adding..." : "Add & Understand"}
+   429→            </Button>
+   430→          </DialogFooter>
+   431→        </DialogContent>
+   432→      </Dialog>
+   433→
+   434→      {/* Client detail dialog */}
+   435→      <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
+   436→        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+   437→          {detail ? (
+   438→            <>
+   439→              <DialogHeader>
+   440→                <DialogTitle className="flex flex-wrap items-center gap-2">
+   441→                  <Building2 className="h-5 w-5 text-primary" />
+   442→                  {detail.name}
+   443→                  {statusBadge(detail.scrapeStatus)}
+   444→                </DialogTitle>
+   445→                <DialogDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
+   446→                  <a href={detail.website} target="_blank" rel="noreferrer" className="flex items-center gap-1 hover:text-primary hover:underline">
+   447→                    <Globe className="h-3 w-3" /> {detail.website.replace(/^https?:\/\//, "")}
+   448→                  </a>
+   449→                  {detail.contactName && <span>· {detail.contactName}</span>}
+   450→                  {detail.contactPhone && <span>· {detail.contactPhone}</span>}
+   451→                </DialogDescription>
+   452→              </DialogHeader>
+   453→
+   454→              <Tabs defaultValue="overview">
+   455→                <TabsList className="w-full justify-start overflow-x-auto">
+   456→                  <TabsTrigger value="overview">Overview</TabsTrigger>
+   457→                  <TabsTrigger value="prospects">Prospects ({detail.contacts.length})</TabsTrigger>
+   458→                  <TabsTrigger value="hunt">Find Customers</TabsTrigger>
+   459→                  <TabsTrigger value="outreach">Outreach</TabsTrigger>
+   460→                </TabsList>
+   461→
+   462→                {/* OVERVIEW */}
+   463→                <TabsContent value="overview" className="space-y-3 pt-2">
+   464→                  {detail.scrapeStatus === "RUNNING" && (
+   465→                    <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300">
+   466→                      <Loader2 className="h-4 w-4 animate-spin" /> AI is reading the website and building the customer profile...
+   467→                    </div>
+   468→                  )}
+   469→                  {detail.scrapeStatus === "FAILED" && (
+   470→                    <div className="flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
+   471→                      <span className="flex items-center gap-2"><CircleAlert className="h-4 w-4" /> {detail.scrapeNote || "Scrape failed"}</span>
+   472→                      <Button size="sm" variant="outline" className="h-7" onClick={rescrape}><RefreshCw className="mr-1 h-3 w-3" /> Retry</Button>
+   473→                    </div>
+   474→                  )}
+   475→                  {detail.about && (
+   476→                    <div>
+   477→                      <p className="mb-1 text-xs font-medium text-muted-foreground">What they do</p>
+   478→                      <p className="text-sm">{detail.about}</p>
+   479→                    </div>
+   480→                  )}
+   481→                  {detail.businessModel && (
+   482→                    <div>
+   483→                      <p className="mb-1 text-xs font-medium text-muted-foreground">Business model</p>
+   484→                      <p className="text-sm">{detail.businessModel}</p>
+   485→                    </div>
+   486→                  )}
+   487→                  {detail.targetAudience && (
+   488→                    <div>
+   489→                      <p className="mb-1 text-xs font-medium text-muted-foreground">Their customers</p>
+   490→                      <p className="text-sm">{detail.targetAudience}</p>
+   491→                    </div>
+   492→                  )}
+   493→                  {detail.icpBusinessTypes && (
+   494→                    <div>
+   495→                      <p className="mb-1.5 text-xs font-medium text-muted-foreground">Ideal customers to hunt (ICP)</p>
+   496→                      <div className="flex flex-wrap gap-1.5">
+   497→                        {detail.icpBusinessTypes.split(",").map((t) => t.trim()).filter(Boolean).map((t) => (
+   498→                          <Badge key={t} variant="outline" className="gap-1 text-xs"><Target className="h-3 w-3" /> {t}</Badge>
+   499→                        ))}
+   500→                      </div>
+   501→                    </div>
+   502→                  )}
+   503→                  {detail.icpLocations && (
+   504→                    <div>
+   505→                      <p className="mb-1.5 text-xs font-medium text-muted-foreground">Suggested locations</p>
+   506→                      <div className="flex flex-wrap gap-1.5">
+   507→                        {detail.icpLocations.split(",").map((t) => t.trim()).filter(Boolean).map((t) => (
+   508→                          <Badge key={t} variant="outline" className="text-xs"><Globe className="h-3 w-3" /> {t}</Badge>
+   509→                        ))}
+   510→                      </div>
+   511→                    </div>
+   512→                  )}
+   513→                  {detail.pitchAngle && (
+   514→                    <div>
+   515→                      <p className="mb-1 text-xs font-medium text-muted-foreground">Pitch angle</p>
+   516→                      <p className="text-sm">{detail.pitchAngle}</p>
+   517→                    </div>
+   518→                  )}
+   519→                  <div className="flex items-center justify-between pt-1">
+   520→                    <p className="text-xs text-muted-foreground">{detail.scrapeNote}</p>
+   521→                    <Button size="sm" variant="outline" className="h-7 gap-1" onClick={rescrape} disabled={rescraping || detail.scrapeStatus === "RUNNING"}>
+   522→                      <RefreshCw className={`h-3 w-3 ${rescraping ? "animate-spin" : ""}`} /> Re-scrape
+   523→                    </Button>
+   524→                  </div>
+   525→                </TabsContent>
+   526→
+   527→                {/* PROSPECTS */}
+   528→                <TabsContent value="prospects" className="space-y-3 pt-2">
+   529→                  <div className="flex flex-wrap gap-2">
+   530→                    <Button
+   531→                      size="sm"
+   532→                      className="h-8 gap-1"
+   533→                      disabled={sending !== null || (!selectedProspects.size && !detail.contacts.some((c) => c.email))}
+   534→                      onClick={() => sendOutreach("EMAIL", selectedProspects.size ? Array.from(selectedProspects) : undefined)}
+   535→                    >
+   536→                      {sending === "EMAIL" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Mail className="h-3.5 w-3.5" />}
+   537→                      {selectedProspects.size ? `Email selected (${selectedProspects.size})` : "Email all with email"}
+   538→                    </Button>
+   539→                    <Button
+   540→                      size="sm"
+   541→                      variant="outline"
+   542→                      className="h-8 gap-1"
+   543→                      disabled={sending !== null || (!selectedProspects.size && !detail.contacts.some((c) => c.phone))}
+   544→                      onClick={() => sendOutreach("WHATSAPP", selectedProspects.size ? Array.from(selectedProspects) : undefined)}
+   545→                    >
+   546→                      {sending === "WHATSAPP" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <MessageCircle className="h-3.5 w-3.5" />}
+   547→                      {selectedProspects.size ? `WhatsApp selected (${selectedProspects.size})` : "WhatsApp all with phone"}
+   548→                    </Button>
+   549→                  </div>
+   550→                  {detail.contacts.length === 0 ? (
+   551→                    <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+   552→                      No prospects yet. Run &quot;Find Customers&quot; to hunt the client&apos;s future customers.
+   553→                    </p>
+   554→                  ) : (
+   555→                    <div className="max-h-80 space-y-1.5 overflow-y-auto rounded-lg border p-2">
+   556→                      {detail.contacts.map((p) => (
+   557→                        <label key={p.id} className="flex cursor-pointer items-center gap-2.5 rounded-md p-2 text-sm hover:bg-muted/60">
+   558→                          <Checkbox checked={selectedProspects.has(p.id)} onCheckedChange={() => toggleProspect(p.id)} aria-label={`Select ${p.name}`} />
+   559→                          <div className="min-w-0 flex-1">
+   560→                            <p className="truncate font-medium">{p.name}</p>
+   561→                            <p className="truncate text-xs text-muted-foreground">
+   562→                              {p.company}{p.city ? ` · ${p.city}` : ""}{p.email ? ` · ${p.email}` : ""}{p.phone ? ` · ${p.phone}` : ""}
+   563→                            </p>
+   564→                          </div>
+   565→                          <Badge variant="outline" className="shrink-0 text-xs">{p.score}</Badge>
+   566→                        </label>
+   567→                      ))}
+   568→                    </div>
+   569→                  )}
+   570→                </TabsContent>
+   571→
+   572→                {/* HUNT */}
+   573→                <TabsContent value="hunt" className="space-y-3 pt-2">
+   574→                  <div className="rounded-lg border p-3">
+   575→                    <p className="mb-2 text-xs font-medium text-muted-foreground">
+   576→                      The AI searches live directories &amp; the web for businesses matching the client&apos;s ICP, then imports them as prospects.
+   577→                    </p>
+   578→                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_110px]">
+   579→                      <div className="space-y-1.5">
+   580→                        <Label htmlFor="hloc">Location (city / &quot;City, State&quot;)</Label>
+   581→                        <Input id="hloc" value={huntLocation} onChange={(e) => setHuntLocation(e.target.value)} placeholder={detail.icpLocations.split(",")[0]?.trim() || "Pune"} />
+   582→                      </div>
+   583→                      <div className="space-y-1.5">
+   584→                        <Label htmlFor="hcount">How many</Label>
+   585→                        <select
+   586→                          id="hcount"
+   587→                          value={huntCount}
+   588→                          onChange={(e) => setHuntCount(Number(e.target.value))}
+   589→                          className="h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm shadow-xs"
+   590→                        >
+   591→                          {[5, 10, 15, 20, 30].map((n) => (
+   592→                            <option key={n} value={n}>{n}</option>
+   593→                          ))}
+   594→                        </select>
+   595→                      </div>
+   596→                    </div>
+   597→                    <Button className="mt-3 w-full gap-1.5" onClick={startHunt} disabled={hunting || detail.hunts.some((h) => h.status === "RUNNING")}>
+   598→                      {hunting || detail.hunts.some((h) => h.status === "RUNNING") ? <Loader2 className="h-4 w-4 animate-spin" /> : <Radar className="h-4 w-4" />}
+   599→                      {hunting ? "Starting..." : detail.hunts.some((h) => h.status === "RUNNING") ? "Hunt running - results incoming..." : "Hunt now"}
+   600→                    </Button>
+   601→                  </div>
+   602→
+   603→                  <div className="max-h-56 space-y-1.5 overflow-y-auto">
+   604→                    {detail.hunts.length === 0 ? (
+   605→                      <p className="text-sm text-muted-foreground">No hunts yet.</p>
+   606→                    ) : (
+   607→                      detail.hunts.map((h) => (
+   608→                        <div key={h.id} className="flex items-center justify-between gap-2 rounded-md border p-2.5 text-sm">
+   609→                          <div className="min-w-0">
+   610→                            <p className="truncate font-medium">{h.location || "India"}</p>
+   611→                            <p className="text-xs text-muted-foreground">{formatDateTime(h.startedAt)}{h.queries ? ` · ${JSON.parse(h.queries).length} searches` : ""}</p>
+   612→                          </div>
+   613→                          {h.status === "RUNNING" && <Badge variant="outline" className="gap-1"><Loader2 className="h-3 w-3 animate-spin" /> running</Badge>}
+   614→                          {h.status === "DONE" && <Badge className="border-emerald-200 bg-emerald-50 text-emerald-700">+{h.imported} imported</Badge>}
+   615→                          {h.status === "FAILED" && (
+   616→                            <Badge variant="outline" className="max-w-[160px] gap-1 truncate border-red-200 text-red-700" title={h.error || ""}>
+   617→                              <CircleAlert className="h-3 w-3 shrink-0" /> failed
+   618→                            </Badge>
+   619→                          )}
+   620→                        </div>
+   621→                      ))
+   622→                    )}
+   623→                  </div>
+   624→                </TabsContent>
+   625→
+   626→                {/* OUTREACH TEMPLATES */}
+   627→                <TabsContent value="outreach" className="space-y-3 pt-2">
+   628→                  <p className="text-xs text-muted-foreground">
+   629→                    Messages go out AS this client (their sender name + signature). Use {"{{name}}"}, {"{{company}}"}, {"{{city}}"} variables.
+   630→                  </p>
+   631→                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+   632→                    <div className="space-y-1.5">
+   633→                      <Label htmlFor="tsender">Sender name</Label>
+   634→                      <Input id="tsender" value={tpl.senderName} onChange={(e) => setTpl({ ...tpl, senderName: e.target.value })} />
+   635→                    </div>
+   636→                    <div className="space-y-1.5">
+   637→                      <Label htmlFor="tmedia">Catalog / brochure link</Label>
+   638→                      <Input id="tmedia" placeholder="https://..." value={tpl.mediaUrl} onChange={(e) => setTpl({ ...tpl, mediaUrl: e.target.value })} />
+   639→                    </div>
+   640→                  </div>
+   641→                  <div className="space-y-1.5">
+   642→                    <Label htmlFor="tsubject">Email subject</Label>
+   643→                    <Input id="tsubject" value={tpl.emailSubject} onChange={(e) => setTpl({ ...tpl, emailSubject: e.target.value })} />
+   644→                  </div>
+   645→                  <div className="space-y-1.5">
+   646→                    <Label htmlFor="tbody">Email body</Label>
+   647→                    <Textarea id="tbody" rows={6} value={tpl.emailBody} onChange={(e) => setTpl({ ...tpl, emailBody: e.target.value })} className="text-sm" />
+   648→                  </div>
+   649→                  <div className="space-y-1.5">
+   650→                    <Label htmlFor="twa">WhatsApp body</Label>
+   651→                    <Textarea id="twa" rows={4} value={tpl.waBody} onChange={(e) => setTpl({ ...tpl, waBody: e.target.value })} className="text-sm" />
+   652→                  </div>
+   653→                  <Button onClick={saveTemplates} disabled={savingTpl} className="gap-1.5">
+   654→                    {savingTpl ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Save templates
+   655→                  </Button>
+   656→                </TabsContent>
+   657→              </Tabs>
+   658→            </>
+   659→          ) : (
+   660→            <div className="py-16 text-center">
+   661→              <DialogHeader>
+   662→                <DialogTitle className="sr-only">Loading client</DialogTitle>
+   663→              </DialogHeader>
+   664→              <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
+   665→                <Loader2 className="h-4 w-4 animate-spin" /> Loading client...
+   666→              </div>
+   667→            </div>
+   668→          )}
+   669→        </DialogContent>
+   670→      </Dialog>
+   671→    </div>
+   672→  );
+   673→}
+   674→

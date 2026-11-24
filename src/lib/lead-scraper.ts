@@ -278,7 +278,7 @@ export async function scrapeLeads(opts: ScrapeParams): Promise<ScrapeResult> {
       { role: "system", content: systemPrompt },
       {
         role: "user",
-        content: `Below are live web search results. Extract up to ${Math.ceil(count * 1.8)} DISTINCT business leads matching:
+        content: `Below are live web search results. Extract up to ${Math.min(Math.ceil(count * 1.5), 14)} DISTINCT business leads matching:
 - Business types wanted: ${effectiveTypes.join(", ")}
 ${leadType ? `- Lead type: ONLY ${leadType}s (skip anything else)\n` : ""}${businessSize ? `- Business size: ${businessSize}\n` : ""}
 ${locationSpec}
@@ -292,9 +292,12 @@ Respond with JSON only: {"leads": [ ... ]}`,
       },
     ];
 
-    // extraction with 1 retry - provider chain + retry = very unlikely to fail
+    // extraction with 1 retry - provider chain + retry = very unlikely to fail.
+    // maxTokens raised (4096): large digests (up to 48 snippets) produce big JSON
+    // outputs; at the old 2048 limit the JSON got truncated and extraction
+    // silently failed -> fallback prospects polluted real results.
     for (let attempt = 0; attempt < 2 && !extractionOk; attempt++) {
-      const routed = await aiChat(attempt === 0 ? step2 : step2.map((m) => ({ ...m })));
+      const routed = await aiChat(attempt === 0 ? step2 : step2.map((m) => ({ ...m })), { temperature: 0.2, maxTokens: 4096 });
       if (routed.ok) {
         const parsed = extractJson<{ leads?: ScrapedLead[] }>(routed.content);
         if (parsed?.leads?.length) {

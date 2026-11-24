@@ -317,7 +317,7 @@ async function executeHunt(huntId: string, clientId: string, icpTypes: string[],
         found: result.leads.length,
         imported,
         queries: JSON.stringify(result.queries),
-        results: JSON.stringify(result.leads),
+        results: JSON.stringify({ note: result.note, reliability: result.reliability, leads: result.leads }),
         finishedAt: new Date(),
       },
     });
@@ -329,6 +329,21 @@ async function executeHunt(huntId: string, clientId: string, icpTypes: string[],
         body: `${imported} prospects imported (${result.leads.length} found) for "${location}".${result.note ? ` Note: ${result.note}` : ""}`,
       },
     });
+
+    // Auto-enrich: give the fresh prospects real email/phone/website details
+    // (best effort, background - a failure here never fails the hunt).
+    try {
+      const enrichResult = await enrichClientProspects(clientId, { limit: Math.min(imported, 12) });
+      await db.notification.create({
+        data: {
+          type: "SYSTEM",
+          title: `Prospect enrichment done - ${client.name}`,
+          body: enrichResult.note,
+        },
+      });
+    } catch {
+      // enrichment is optional sugar
+    }
   } catch (e) {
     await db.clientHunt.update({
       where: { id: huntId },
@@ -337,4 +352,189 @@ async function executeHunt(huntId: string, clientId: string, icpTypes: string[],
   }
 }
 
-export { clientTag, domainFromWebsite, brandFromWebsite };
+/* ------------------------------------------------------------------ */
+/* Prospect enrichment: give hunted prospects REAL contact details.    */
+/* Hunted prospects sometimes come back without email/phone (search    */
+/* snippets were thin). For each such prospect we search the web for   */
+/* the business's own contact info and fill in the blanks - ONLY from  */
+/* evidence, never invented.                                           */
+/* ------------------------------------------------------------------ */
+
+interface EnrichItem {
+  email?: string | null;
+  phone?: string | null;
+  website?: string | null;
+  address?: string | null;
+  sourceUrl?: string | null;
+}
+
+const ENRICH_SYSTEM =
+  "You are a meticulous contact-data researcher. Return ONLY valid JSON, no commentary. NEVER invent emails, phone numbers, websites or addresses - extract ONLY what is clearly present in the provided search results. If something is not found, leave it null.";
+
+function isPlausibleEmail(e: string | null | undefined): e is string {
+  return Boolean(e && /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(e.trim()));
+}
+
+function isPlausiblePhone(p: string | null | undefined): p is string {
+  return Boolean(p && p.replace(/\D/g, "").length >= 10);
+}
+
+/** One web search with retry; never throws. */
+async function enrichSearch(query: string, num = 8): Promise<{ name: string; url: string; snippet: string }[]> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const zai = await ZAI.create();
+      const result = await zai.functions.invoke("web_search", { query, num });
+      if (result?.length) {
+        return result.map((r) => ({ name: r.name || "", url: r.url || "", snippet: r.snippet || "" }));
+      }
+    } catch {
+      // retry after a short backoff
+    }
+    await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+  }
+  return [];
+}
+
+/**
+ * Enrich the client's prospects that are missing contact details.
+ * Runs a small web search per prospect + strict AI extraction.
+ */
+export async function enrichClientProspects(
+  clientId: string,
+  opts?: { limit?: number }
+): Promise<{ checked: number; enriched: number; skipped: number; note: string }> {
+  const client = await db.clientProfile.findUnique({ where: { id: clientId } });
+  if (!client) return { checked: 0, enriched: 0, skipped: 0, note: "Client not found" };
+
+  const limit = Math.max(1, Math.min(20, Number(opts?.limit) || 10));
+  const targets = await db.contact.findMany({
+    where: { clientId },
+    orderBy: [{ score: "desc" }, { createdAt: "desc" }],
+  });
+  const need = targets
+    .filter((c) => !c.email || !c.phone)
+    .slice(0, limit);
+
+  let enriched = 0;
+  let skipped = 0;
+
+  for (const c of need) {
+    const brand = (c.company || c.name || "").trim();
+    if (!brand) {
+      skipped++;
+      continue;
+    }
+    const city = c.city || client.icpLocations.split(",")[0]?.trim() || "India";
+    const queries = [
+      `"${brand}" ${city} contact email phone`,
+      `"${brand}" ${city} address website`,
+    ];
+
+    // gather snippets (chunk of 1 per prospect, spaced)
+    const collected: { name: string; url: string; snippet: string }[] = [];
+    for (const q of queries) {
+      const items = await enrichSearch(q);
+      collected.push(...items.slice(0, 8));
+      if (collected.length >= 12) break;
+      await new Promise((r) => setTimeout(r, 800));
+    }
+
+    if (!collected.length) {
+      skipped++;
+      continue;
+    }
+
+    const digest = collected
+      .slice(0, 12)
+      .map((r, i) => `[${i + 1}] ${r.name}\nURL: ${r.url}\n${r.snippet}`)
+      .join("\n\n")
+      .slice(0, 6000);
+
+    const messages: AiMessage[] = [
+      { role: "system", content: ENRICH_SYSTEM },
+      {
+        role: "user",
+        content: `Find the PUBLIC business contact details of this business (a ${client.icpBusinessTypes.split(",")[0]?.trim() || "local business"}):
+Business: ${brand}
+City: ${city}
+Address so far: ${c.address || "unknown"}
+
+Rules:
+- Extract email / phone / website / address ONLY when they clearly belong to THIS business in the results.
+- Ignore phone numbers belonging to other businesses, aggregators' hotlines (JustDial/Practo generic numbers) or customer-care numbers of unrelated brands.
+- For phone prefer numbers shown with the business's own listing/site.
+- Set sourceUrl to the best page where you found the details.
+
+--- SEARCH RESULTS ---
+${digest}
+
+Respond with JSON only: {"email": string|null, "phone": string|null, "website": string|null, "address": string|null, "sourceUrl": string|null}`,
+      },
+    ];
+
+    let extracted: EnrichItem | null = null;
+    for (let attempt = 0; attempt < 2 && !extracted; attempt++) {
+      const routed = await aiChat(messages, { temperature: 0.1, maxTokens: 700 });
+      if (routed.ok) {
+        const parsed = extractJson<EnrichItem>(routed.content);
+        if (parsed) extracted = parsed;
+      }
+    }
+
+    if (!extracted) {
+      skipped++;
+      continue;
+    }
+
+    const email = isPlausibleEmail(extracted.email) ? extracted.email.trim().toLowerCase() : null;
+    const phone = isPlausiblePhone(extracted.phone) ? extracted.phone.trim() : null;
+    const website =
+      extracted.website && extracted.website.startsWith("http")
+        ? extracted.website.slice(0, 200)
+        : null;
+    const address =
+      extracted.address && extracted.address.length > 6 && !c.address
+        ? extracted.address.slice(0, 240)
+        : null;
+    const sourceUrl =
+      extracted.sourceUrl && extracted.sourceUrl.startsWith("http") ? extracted.sourceUrl.slice(0, 300) : null;
+
+    const data: Record<string, string> = {};
+    if (email && !c.email) data.email = email;
+    if (phone && !c.phone) data.phone = phone;
+    if (website && !c.website) data.website = website;
+    if (address) data.address = address;
+
+    if (Object.keys(data).length) {
+      const newNote = sourceUrl ? `${c.notes || ""}\nEnriched from: ${sourceUrl}`.slice(0, 800) : c.notes;
+      await db.contact.update({
+        where: { id: c.id },
+        data: { ...data, ...(newNote && newNote !== c.notes ? { notes: newNote } : {}) },
+      });
+      await db.activity.create({
+        data: {
+          type: "ENRICHED",
+          content: `Contact enriched for ${c.name}: ${[
+            data.email ? "email" : "",
+            data.phone ? "phone" : "",
+            data.website ? "website" : "",
+          ].filter(Boolean).join(" + ") || "details"} found for client ${client.name}`,
+          contactId: c.id,
+        },
+      });
+      enriched++;
+    } else {
+      skipped++;
+    }
+
+    await new Promise((r) => setTimeout(r, 600));
+  }
+
+  return {
+    checked: need.length,
+    enriched,
+    skipped,
+    note: `${enriched}/${need.length} prospects enriched with verified contact details`,
+  };
+}

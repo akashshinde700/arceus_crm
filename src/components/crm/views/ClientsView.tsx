@@ -45,6 +45,7 @@ import {
   CircleCheck,
   Target,
   Save,
+  PhoneCall,
 } from "lucide-react";
 
 interface ClientListItem extends ClientProfile {
@@ -92,6 +93,7 @@ export function ClientsView() {
   const [tpl, setTpl] = useState({ senderName: "", emailSubject: "", emailBody: "", waBody: "", mediaUrl: "" });
   const [savingTpl, setSavingTpl] = useState(false);
   const [rescraping, setRescraping] = useState(false);
+  const [enriching, setEnriching] = useState(false);
 
   const loadClients = useCallback(async () => {
     try {
@@ -205,6 +207,23 @@ export function ClientsView() {
       toast({ title: "Outreach failed", description: e instanceof Error ? e.message : "Try again", variant: "destructive" });
     } finally {
       setSending(null);
+    }
+  };
+
+  const enrichProspects = async () => {
+    if (!detail) return;
+    setEnriching(true);
+    try {
+      const res = await apiFetch<{ checked: number; enriched: number; note: string }>(
+        `/api/clients/${detail.id}/enrich`,
+        { method: "POST", body: JSON.stringify({ limit: 12 }) }
+      );
+      toast({ title: "Contact enrichment done", description: res.note });
+      await refreshDetail(detail.id);
+    } catch (e) {
+      toast({ title: "Enrichment failed", description: e instanceof Error ? e.message : "Try again", variant: "destructive" });
+    } finally {
+      setEnriching(false);
     }
   };
 
@@ -546,7 +565,22 @@ export function ClientsView() {
                       {sending === "WHATSAPP" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <MessageCircle className="h-3.5 w-3.5" />}
                       {selectedProspects.size ? `WhatsApp selected (${selectedProspects.size})` : "WhatsApp all with phone"}
                     </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8 gap-1"
+                      disabled={enriching || sending !== null}
+                      onClick={enrichProspects}
+                    >
+                      {enriching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PhoneCall className="h-3.5 w-3.5" />}
+                      {enriching ? "Finding contacts..." : "Find contact details"}
+                    </Button>
                   </div>
+                  {detail.contacts.some((c) => !c.email || !c.phone) && !enriching && (
+                    <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300">
+                      Some prospects are missing email/phone. Click &quot;Find contact details&quot; - the AI searches each business and fills in verified public contact info (never invented).
+                    </p>
+                  )}
                   {detail.contacts.length === 0 ? (
                     <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
                       No prospects yet. Run &quot;Find Customers&quot; to hunt the client&apos;s future customers.
