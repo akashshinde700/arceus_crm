@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "skills": {
+    "@reighlan/lead-gen-crm": {
+      "version": "1.0.0",
+      "installedAt": 1795514522460,
+      "ownerHandle": "reighlan"
+    },
+    "@neo1307/argus-lead-scraper": {
+      "version": "1.0.2",
+      "installedAt": 1795514525342,
+      "ownerHandle": "neo1307"
+    },
+    "@kowl64/n8n-workflow-automation": {
+      "version": "1.0.0",
+      "installedAt": 1795514574507,
+      "ownerHandle": "kowl64"
+    },
+    "@alex-tradequo/whatsapp-automation-a2a": {
+      "version": "2.16.4",
+      "installedAt": 1795514579126,
+      "ownerHandle": "alex-tradequo"
+    },
+    "@upkuajing/b2b-outreach": {
+      "version": "1.0.1",
+      "installedAt": 1795514585018,
+      "ownerHandle": "upkuajing"
+    }
+  }
+}
