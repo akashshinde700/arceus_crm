@@ -213,6 +213,12 @@ export function SettingsView() {
   const [autoTouchEmailBody, setAutoTouchEmailBody] = useState("");
   const [dailyDigestEnabled, setDailyDigestEnabled] = useState(true);
   const [aiAgentsAutoRun, setAiAgentsAutoRun] = useState(true);
+  // reply intent autopilot + auto re-approach
+  const [autoIntentEnabled, setAutoIntentEnabled] = useState(true);
+  const [autoDealEnabled, setAutoDealEnabled] = useState(true);
+  const [autoReapproachEnabled, setAutoReapproachEnabled] = useState(true);
+  const [autoReapproachEmailSubject, setAutoReapproachEmailSubject] = useState("");
+  const [autoReapproachEmailBody, setAutoReapproachEmailBody] = useState("");
   // quiet send window (autopilot politeness)
   const [sendWindowEnabled, setSendWindowEnabled] = useState(true);
   const [sendWindowStartHour, setSendWindowStartHour] = useState("9");
@@ -310,6 +316,11 @@ export function SettingsView() {
     setAutoTouchEmailBody(settings.autoTouchEmailBody || "");
     setDailyDigestEnabled(Boolean(settings.dailyDigestEnabled));
     setAiAgentsAutoRun(Boolean(settings.aiAgentsAutoRun));
+    setAutoIntentEnabled(Boolean(settings.autoIntentEnabled ?? true));
+    setAutoDealEnabled(Boolean(settings.autoDealEnabled ?? true));
+    setAutoReapproachEnabled(Boolean(settings.autoReapproachEnabled ?? true));
+    setAutoReapproachEmailSubject(settings.autoReapproachEmailSubject || "");
+    setAutoReapproachEmailBody(settings.autoReapproachEmailBody || "");
     setSendWindowEnabled(Boolean(settings.sendWindowEnabled ?? true));
     setSendWindowStartHour(String(settings.sendWindowStartHour ?? 9));
     setSendWindowEndHour(String(settings.sendWindowEndHour ?? 21));
@@ -415,6 +426,11 @@ export function SettingsView() {
       autoTouchEmailBody,
       dailyDigestEnabled,
       aiAgentsAutoRun,
+      autoIntentEnabled,
+      autoDealEnabled,
+      autoReapproachEnabled,
+      autoReapproachEmailSubject: autoReapproachEmailSubject.trim(),
+      autoReapproachEmailBody,
       sendWindowEnabled,
       sendWindowStartHour: Math.max(0, Math.min(23, Number(sendWindowStartHour) || 9)),
       sendWindowEndHour: Math.max(0, Math.min(23, Number(sendWindowEndHour) || 21)),
@@ -1184,6 +1200,27 @@ export function SettingsView() {
                     </div>
                     <Switch id="auto-touch" checked={autoTouchEnabled} onCheckedChange={setAutoTouchEnabled} />
                   </div>
+                  <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5">
+                    <div className="min-w-0">
+                      <Label htmlFor="auto-intent" className="text-sm font-medium">Reply intent autopilot</Label>
+                      <p className="text-xs text-muted-foreground">AI reads every reply and moves the pipeline itself: "not interested" becomes LOST + cool-down, buying replies become QUALIFIED</p>
+                    </div>
+                    <Switch id="auto-intent" checked={autoIntentEnabled} onCheckedChange={setAutoIntentEnabled} />
+                  </div>
+                  <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5">
+                    <div className="min-w-0">
+                      <Label htmlFor="auto-deal" className="text-sm font-medium">Auto-create pipeline deals</Label>
+                      <p className="text-xs text-muted-foreground">A buying-intent reply instantly becomes a Deal in the pipeline</p>
+                    </div>
+                    <Switch id="auto-deal" checked={autoDealEnabled} onCheckedChange={setAutoDealEnabled} />
+                  </div>
+                  <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5">
+                    <div className="min-w-0">
+                      <Label htmlFor="auto-reapproach" className="text-sm font-medium">Auto re-approach after cool-down</Label>
+                      <p className="text-xs text-muted-foreground">Not-interested leads get one polite follow-up automatically after the cool-down ends</p>
+                    </div>
+                    <Switch id="auto-reapproach" checked={autoReapproachEnabled} onCheckedChange={setAutoReapproachEnabled} />
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                   <Field label="Enrich leads / pass" htmlFor="enrich-per-tick" hint="Max AI enrichments per minute (1-20)">
@@ -1215,6 +1252,12 @@ export function SettingsView() {
                   </Field>
                   <Field label="Touch email body" htmlFor="touch-email-body">
                     <Textarea id="touch-email-body" rows={2} value={autoTouchEmailBody} onChange={(e) => setAutoTouchEmailBody(e.target.value)} placeholder={"Hi {{name}},\n\nJust floating this back to the top of your inbox..."} className="scrollbar-slim" />
+                  </Field>
+                  <Field label="Re-approach email subject" htmlFor="reapproach-email-subject">
+                    <Input id="reapproach-email-subject" value={autoReapproachEmailSubject} onChange={(e) => setAutoReapproachEmailSubject(e.target.value)} placeholder="Still here if you need us - {{company}}" />
+                  </Field>
+                  <Field label="Re-approach email body" htmlFor="reapproach-email-body">
+                    <Textarea id="reapproach-email-body" rows={2} value={autoReapproachEmailBody} onChange={(e) => setAutoReapproachEmailBody(e.target.value)} placeholder={"Hi {{name}},\n\nA while back we spoke about machinery for {{company}}..."} className="scrollbar-slim" />
                   </Field>
                 </div>
               </section>

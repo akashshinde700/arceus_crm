@@ -34,14 +34,14 @@ export async function PUT(req: NextRequest) {
       if (key in body) data[key] = Boolean(body[key]);
     }
     // Full autopilot switches
-    for (const key of ["autoEnrichEnabled", "autoTouchEnabled", "dailyDigestEnabled", "aiAgentsAutoRun", "sendWindowEnabled"]) {
+    for (const key of ["autoEnrichEnabled", "autoTouchEnabled", "dailyDigestEnabled", "aiAgentsAutoRun", "sendWindowEnabled", "autoIntentEnabled", "autoDealEnabled", "autoReapproachEnabled"]) {
       if (key in body) data[key] = Boolean(body[key]);
     }
     if ("autoEnrichPerTick" in body) data.autoEnrichPerTick = Math.max(1, Math.min(20, Number(body.autoEnrichPerTick) || 8));
     if ("autoTouchDays" in body) data.autoTouchDays = Math.max(1, Math.min(30, Number(body.autoTouchDays) || 4));
     if ("sendWindowStartHour" in body) data.sendWindowStartHour = Math.max(0, Math.min(23, Number(body.sendWindowStartHour) || 9));
     if ("sendWindowEndHour" in body) data.sendWindowEndHour = Math.max(0, Math.min(23, Number(body.sendWindowEndHour) || 21));
-    for (const key of ["autoTouchWaBody", "autoTouchEmailSubject", "autoTouchEmailBody"]) {
+    for (const key of ["autoTouchWaBody", "autoTouchEmailSubject", "autoTouchEmailBody", "autoReapproachEmailSubject", "autoReapproachEmailBody"]) {
       if (key in body) data[key] = body[key] ?? "";
     }
     if ("businessHoursStart" in body) data.businessHoursStart = Math.max(0, Math.min(23, Number(body.businessHoursStart) || 9));

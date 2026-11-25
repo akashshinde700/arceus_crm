@@ -4,6 +4,7 @@ import { tickHunters } from "@/lib/ai-hunter";
 import { tickClientAutomation } from "@/lib/client-automation";
 import { tickEnrichment } from "@/lib/enrichment";
 import { markSchedulerTick, reapStaleRuns } from "@/lib/autopilot-health";
+import { bootstrapAutopilot, runNightlyMaintenance } from "@/lib/maintenance";
 
 /**
  * Background scheduler for the CRM automation engine.
@@ -13,6 +14,9 @@ import { markSchedulerTick, reapStaleRuns } from "@/lib/autopilot-health";
  * - Starts due Client Autopilot hunts + auto outreach every 60s
  * - Enriches leads missing email/phone with AI web research every 60s (capped)
  * - Fires the morning autopilot digest (9 AM IST, once per day)
+ * - Nightly maintenance (1 AM IST): trims notifications, archives stale
+ *   conversations, tags dead-end leads
+ * - Self-starts: bootstraps settings + a starter hunter when none exist
  * Started once from src/instrumentation.ts (Node runtime only).
  */
 
@@ -23,6 +27,10 @@ const globalScheduler = globalThis as unknown as {
 export function startScheduler(): void {
   if (globalScheduler.__crmSchedulerStarted) return;
   globalScheduler.__crmSchedulerStarted = true;
+
+  // self-start: guarantee settings + a starter hunter exist so the autopilot
+  // is never idle on a fresh boot (runs once, guarded inside)
+  void bootstrapAutopilot();
 
   const tick = async () => {
     markSchedulerTick();
@@ -69,6 +77,12 @@ export function startScheduler(): void {
       if (digestFired) console.log("[scheduler] morning autopilot digest fired");
     } catch (e) {
       console.error("[scheduler] maybeDailyDigest failed:", e);
+    }
+    try {
+      const m = await runNightlyMaintenance();
+      if (m.ran) console.log(`[scheduler] nightly maintenance: ${m.note}`);
+    } catch (e) {
+      console.error("[scheduler] nightly maintenance failed:", e);
     }
   };
 

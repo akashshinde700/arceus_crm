@@ -546,6 +546,15 @@ model Settings {
   dailyDigestEnabled        Boolean @default(true) // morning autopilot digest notification (9 AM IST)
   lastDigestDate            String  @default("") // YYYY-MM-DD (IST) of the last digest, prevents duplicates
   aiAgentsAutoRun           Boolean @default(true) // AI agents perform their daily tasks right after the morning digest
+  // --- Reply intent autopilot (the pipeline moves itself) ---
+  autoIntentEnabled         Boolean @default(true) // AI classifies every inbound reply and auto-acts (LOST / QUALIFIED / Deal)
+  autoDealEnabled           Boolean @default(true) // auto-create a pipeline Deal when a reply shows buying intent
+  // --- Auto re-approach after the not-interested cool-down ---
+  autoReapproachEnabled     Boolean @default(true) // auto re-approach campaign when cooled-down leads resurface
+  autoReapproachEmailSubject String @default("Still here if you need us - {{company}}")
+  autoReapproachEmailBody   String  @default("Hi {{name}},\n\nA while back we spoke about machinery for {{company}} and you had put it on hold. No pressure at all - if the requirement has come back (new product line, higher output, replacing an old machine), just reply with the product and pack size and I will send a fresh quotation the same day.\n\nBest regards,\nSales Team")
+  // --- Nightly autopilot maintenance ---
+  lastMaintenanceDate       String  @default("") // YYYY-MM-DD (IST) of the last nightly cleanup
   // --- Auto-reply engine (unified inbox) ---
   autoReplyEnabled          Boolean @default(true) // master switch for all auto replies
   autoReplyAiEnabled        Boolean @default(true) // AI answers when no keyword rule matches

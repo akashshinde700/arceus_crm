@@ -300,6 +300,14 @@ export interface Settings {
   dailyDigestEnabled: boolean;
   lastDigestDate: string;
   aiAgentsAutoRun: boolean;
+  // Reply intent autopilot (the pipeline moves itself)
+  autoIntentEnabled: boolean;
+  autoDealEnabled: boolean;
+  // Auto re-approach after the not-interested cool-down
+  autoReapproachEnabled: boolean;
+  autoReapproachEmailSubject: string;
+  autoReapproachEmailBody: string;
+  lastMaintenanceDate: string;
   // Quiet send window (autopilot politeness)
   sendWindowEnabled: boolean;
   sendWindowStartHour: number;

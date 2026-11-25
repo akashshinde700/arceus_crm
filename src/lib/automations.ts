@@ -98,19 +98,32 @@ export async function runAutomations(): Promise<AutomationRunResult> {
     }
   }
 
-  // ---------- 3: not-interested cool-down ----------
+  // ---------- 3: not-interested cool-down + AUTO RE-APPROACH ----------
   const cooldownCutoff = new Date(now.getTime() - (s.notInterestedCooldownDays || 10) * 86_400_000);
   const ready = await db.contact.findMany({
     where: { status: "LOST", notInterestedAt: { lte: cooldownCutoff }, cooldownNotified: false },
-    select: { id: true, name: true },
+    select: { id: true, name: true, email: true, phone: true, company: true, doNotContact: true },
     take: 200,
   });
   if (ready.length > 0) {
+    // Resurface + auto re-approach: the cool-down is over, the lead comes back
+    // into the pipeline on its own and gets one gentle "requirement wapas aaya?"
+    // email / WhatsApp. Nothing for the owner to do.
+    let reapproachEnrolled = 0;
+    if (s.autoReapproachEnabled) {
+      try {
+        reapproachEnrolled = await enrollReapproach(s, ready);
+      } catch (e) {
+        result.errors.push(e instanceof Error ? e.message : "auto re-approach failed");
+      }
+    }
     await db.notification.create({
       data: {
         type: "COOLDOWN_READY",
         title: `${ready.length} lead${ready.length > 1 ? "s" : ""} ready for re-approach`,
-        body: `${ready.length} Not-Interested lead(s) completed the ${s.notInterestedCooldownDays || 10}-day cool-down. Open Leads -> Not Interested tab to re-approach.`,
+        body: reapproachEnrolled > 0
+          ? `${ready.length} Not-Interested lead(s) completed the ${s.notInterestedCooldownDays || 10}-day cool-down. Auto re-approach started for ${reapproachEnrolled} of them (gentle follow-up email${s.sendWindowEnabled ? " inside the send window" : ""}).`
+          : `${ready.length} Not-Interested lead(s) completed the ${s.notInterestedCooldownDays || 10}-day cool-down. Open Leads -> Not Interested tab to re-approach.`,
       },
     });
     await db.contact.updateMany({
@@ -276,6 +289,92 @@ export async function enrollAutoOutreach(
   if (waCampaignId) kickCampaign(waCampaignId);
 
   return { emailCampaignId, waCampaignId, enrolled };
+}
+
+/**
+ * AUTO RE-APPROACH - one gentle follow-up to leads whose not-interested
+ * cool-down just finished. Resurfaces them (LOST -> CONTACTED) and enrolls
+ * them into a single humanized email / WhatsApp campaign. Respect the quiet
+ * send window and the configured channels; never touches do-not-contact.
+ */
+async function enrollReapproach(
+  s: Awaited<ReturnType<typeof getSettings>>,
+  ready: { id: string; name: string; email: string | null; phone: string | null; company: string | null; doNotContact: boolean }[]
+): Promise<number> {
+  const eligible = ready.filter((r) => !r.doNotContact && (r.email || r.phone));
+  if (!eligible.length) return 0;
+  if (!inSendWindow(s)) return 0; // wait for the window - next tick re-fires (cooldownNotified is set after)
+  const stamp = new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  const days = s.notInterestedCooldownDays || 10;
+  let enrolled = 0;
+  let emailCampaignId: string | null = null;
+  let waCampaignId: string | null = null;
+
+  const emailReady = eligible.filter((r) => r.email && r.email.includes("@"));
+  if (emailReady.length && smtpConfigured(s)) {
+    const camp = await db.campaign.create({
+      data: {
+        name: `Auto Re-approach - Email (${stamp})`,
+        channel: "EMAIL",
+        subject: s.autoReapproachEmailSubject || "Still here if you need us",
+        body: s.autoReapproachEmailBody || "Hi {{name}}, if your machinery requirement is back, just reply and I will send a fresh quotation.",
+        system: true,
+        total: emailReady.length,
+        messages: {
+          create: emailReady.map((c) => ({ contactId: c.id, to: c.email as string, toName: c.name })),
+        },
+      },
+    });
+    emailCampaignId = camp.id;
+    enrolled += emailReady.length;
+  }
+
+  const waReady = eligible.filter((r) => r.phone && !(r.email && emailReady.some((e) => e.id === r.id)));
+  if (waReady.length && waConfigured(s)) {
+    const camp = await db.campaign.create({
+      data: {
+        name: `Auto Re-approach - WhatsApp (${stamp})`,
+        channel: "WHATSAPP",
+        body: `Hi {{name}}, we spoke earlier about machinery for {{company}} and you had put it on hold. If the requirement is back, just reply here and I will share an updated quotation.`,
+        system: true,
+        total: waReady.length,
+        messages: {
+          create: waReady.map((c) => ({ contactId: c.id, to: c.phone as string, toName: c.name })),
+        },
+      },
+    });
+    waCampaignId = camp.id;
+    enrolled += waReady.length;
+  }
+
+  if (emailCampaignId) kickCampaign(emailCampaignId);
+  if (waCampaignId) kickCampaign(waCampaignId);
+
+  if (enrolled > 0) {
+    // resurface the re-approached leads so the campaign queue does not skip them
+    const contactedIds = [...emailReady.map((r) => r.id), ...waReady.map((r) => r.id)];
+    await db.contact.updateMany({
+      where: { id: { in: contactedIds } },
+      data: { status: "CONTACTED" },
+    });
+    for (const c of contactedIds) {
+      await db.activity.create({
+        data: {
+          type: "NOTE",
+          content: `Auto re-approach started after the ${days}-day cool-down - lead resurfaced to CONTACTED and enrolled into the gentle follow-up campaign.`,
+          contactId: c,
+        },
+      });
+    }
+    await db.notification.create({
+      data: {
+        type: "SYSTEM",
+        title: `Auto re-approach started for ${enrolled} lead${enrolled > 1 ? "s" : ""}`,
+        body: `Cooled-down leads resurfaced with one polite follow-up (email${waReady.length ? " + WhatsApp" : ""}). Sending with humanized delays.`,
+      },
+    });
+  }
+  return enrolled;
 }
 
 /* ------------------------------------------------------------------ */

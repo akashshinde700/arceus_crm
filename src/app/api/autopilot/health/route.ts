@@ -26,6 +26,11 @@ export async function GET() {
     strugglingClients,
     scheduledHunters,
     autopilotClients,
+    unreadChats,
+    overdueFollowUps,
+    suppressed7d,
+    deadEndLeads,
+    hotReplies24h,
   ] = await Promise.all([
     Promise.resolve(schedulerHeartbeat()),
     enrichmentStatus().catch(() => null),
@@ -54,6 +59,25 @@ export async function GET() {
       orderBy: { createdAt: "desc" },
       take: 20,
     }),
+    db.conversation.count({ where: { unread: { gt: 0 }, status: "OPEN" } }),
+    db.followUp.count({ where: { status: "PENDING", dueDate: { lt: now } } }),
+    db.contact.count({ where: { doNotContact: true, updatedAt: { gte: new Date(now.getTime() - 7 * 86_400_000) } } }),
+    db.contact.count({
+      where: {
+        status: "NEW",
+        doNotContact: false,
+        enrichAttempts: { gte: 3 },
+        OR: [{ email: null }, { email: "" }],
+        AND: [{ OR: [{ phone: null }, { phone: "" }] }],
+      },
+    }),
+    db.chatMessage.count({
+      where: {
+        direction: "IN",
+        createdAt: { gte: new Date(now.getTime() - 86_400_000) },
+        conversation: { contact: { status: "QUALIFIED" } },
+      },
+    }),
   ]);
 
   const dayStamp = new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
@@ -81,6 +105,13 @@ export async function GET() {
     failures24h: { hunterRuns: failedRuns24h, messages: failedMessages24h },
     pausedHunters,
     strugglingClients,
+    review: {
+      unreadChats,
+      overdueFollowUps,
+      suppressed7d,
+      deadEndLeads,
+      hotReplies24h,
+    },
     clients: autopilotClients.map((c) => ({
       ...c,
       outreachRemainingToday:

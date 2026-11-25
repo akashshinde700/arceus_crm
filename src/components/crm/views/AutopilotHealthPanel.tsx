@@ -12,11 +12,20 @@ import {
   ShieldCheck,
   Zap,
   PauseCircle,
+  Inbox,
+  CalendarClock,
+  Flame,
+  Ban,
+  PackageX,
+  Settings2,
+  ChevronRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiFetch } from "@/lib/crm-client";
+import { useCrmStore } from "@/lib/store";
+import type { ViewId } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /** "in 4h", "in 12m" style label for a future timestamp. */
@@ -53,6 +62,13 @@ interface HealthData {
   failures24h: { hunterRuns: number; messages: number };
   pausedHunters: { id: string; name: string; consecutiveFailures: number }[];
   strugglingClients: { id: string; name: string; consecutiveHuntFailures: number; autoHuntEnabled: boolean }[];
+  review: {
+    unreadChats: number;
+    overdueFollowUps: number;
+    suppressed7d: number;
+    deadEndLeads: number;
+    hotReplies24h: number;
+  };
   clients: HealthClient[];
 }
 
@@ -88,6 +104,7 @@ function MiniStat({
 
 export function AutopilotHealthPanel() {
   const { toast } = useToast();
+  const setView = useCrmStore((s) => s.setView);
   const [health, setHealth] = useState<HealthData | null>(null);
   const [ticking, setTicking] = useState(false);
 
@@ -153,6 +170,18 @@ export function AutopilotHealthPanel() {
   const nextHuntIn = nextHuntMin.length
     ? timeUntil(new Date(Math.min(...nextHuntMin)).toISOString())
     : null;
+
+  /* Review queue - everything that could use the occasional human glance,
+     one tap away. Only non-zero items render; zero = nothing to review. */
+  const reviewItems: { icon: React.ComponentType<{ className?: string }>; label: string; count: number; view: ViewId; tone: "hot" | "warn" | "info" }[] = [
+    { icon: Flame, label: "hot replies to answer", count: health.review.hotReplies24h, view: "inbox", tone: "hot" },
+    { icon: Inbox, label: "unread chats", count: health.review.unreadChats, view: "inbox", tone: "info" },
+    { icon: CalendarClock, label: "overdue follow-ups", count: health.review.overdueFollowUps, view: "followups", tone: "warn" },
+    { icon: PauseCircle, label: "auto-paused hunters", count: health.pausedHunters.length, view: "aihunter", tone: "warn" },
+    { icon: Ban, label: "do-not-contact (7d)", count: health.review.suppressed7d, view: "leads", tone: "info" },
+    { icon: PackageX, label: "dead-end leads", count: health.review.deadEndLeads, view: "leads", tone: "info" },
+    { icon: Settings2, label: "failed sends (24h)", count: health.failures24h.messages, view: "settings", tone: health.failures24h.messages > 10 ? "warn" : "info" },
+  ].filter((i) => i.count > 0);
 
   return (
     <motion.div
@@ -234,6 +263,37 @@ export function AutopilotHealthPanel() {
         {health.enrichment && <span>Enrichment {health.enrichment.enabled ? "ON" : "OFF"} ({health.enrichment.enrichedTotal} enriched total)</span>}
         {health.queue.runningCampaigns > 0 && <span>{health.queue.runningCampaigns} campaign(s) sending with human delays</span>}
       </div>
+
+      {/* review queue - the occasional review, one glance + one tap */}
+      {reviewItems.length > 0 && (
+        <div className="mt-3 rounded-lg border bg-background/60 p-3">
+          <div className="mb-2 flex items-center gap-1.5">
+            <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
+            <p className="text-xs font-semibold text-muted-foreground">NEEDS YOUR ATTENTION</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {reviewItems.map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                onClick={() => setView(item.view)}
+                className={cn(
+                  "group inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium ring-1 transition-colors hover:brightness-95",
+                  item.tone === "hot"
+                    ? "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:ring-rose-500/30"
+                    : item.tone === "warn"
+                      ? "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30"
+                      : "bg-teal-50 text-teal-700 ring-teal-200 dark:bg-teal-500/10 dark:text-teal-300 dark:ring-teal-500/30"
+                )}
+              >
+                <item.icon className="h-3.5 w-3.5" />
+                <span className="tabular-nums font-semibold">{item.count}</span>
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* warnings */}
       {warnings.length > 0 && (

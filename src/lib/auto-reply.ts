@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { aiChat, AiMessage } from "@/lib/ai-router";
 import { sendWaText, sendWaMedia, waConfigured, normalizePhone } from "@/lib/evolution";
+import { classifyReplyIntent, applyReplyIntent } from "@/lib/reply-intent";
 import { sendViaSmtp, smtpConfigured } from "@/lib/mailer";
 import { randomInt } from "@/lib/campaign-queue";
 
@@ -60,6 +61,8 @@ export interface AutoReplySettings {
   businessHoursEnabled: boolean;
   businessHoursStart: number;
   businessHoursEnd: number;
+  autoIntentEnabled: boolean;
+  autoDealEnabled: boolean;
   autoReplyCooldownMin: number;
   aiReplyPersona: string;
   notifyOnAutoReply: boolean;
@@ -510,6 +513,39 @@ export async function handleInboundMessage(params: InboundParams): Promise<Inbou
   // 4b) REPLY DETECTION - was this a reply to an earlier outreach?
   // Runs even for suppressed leads: a reply is valuable human intel.
   void handleReplyDetection(contact.id, contact.name);
+
+  // 4c) REPLY INTENT - AI classifies the reply and the pipeline moves itself:
+  //   "not interested" -> LOST + cool-down (follow-ups cancelled)
+  //   "wrong number"   -> do-not-contact
+  //   buying intent    -> QUALIFIED + auto pipeline Deal
+  // A decline / wrong number never gets an auto-reply back.
+  if (s.autoIntentEnabled) {
+    try {
+      const recent = await db.chatMessage.findMany({
+        where: { conversationId: conversation.id },
+        orderBy: { createdAt: "desc" },
+        take: 8,
+        select: { direction: true, body: true },
+      });
+      const classified = await classifyReplyIntent(contact.id, params.body, {
+        name: contact.name,
+        company: contact.company,
+        machineInterest: contact.machineInterest,
+        recentThread: recent
+          .reverse()
+          .map((m) => `${m.direction === "IN" ? "Customer" : "We"}: ${m.body.slice(0, 200)}`)
+          .join("\n"),
+      });
+      if (classified) {
+        await applyReplyIntent(contact.id, classified, { autoDealEnabled: Boolean(s.autoDealEnabled) });
+        if (classified.intent === "NOT_INTERESTED" || classified.intent === "WRONG_NUMBER") {
+          return fail("SUPPRESSED");
+        }
+      }
+    } catch (e) {
+      console.error("[auto-reply] intent engine failed:", e);
+    }
+  }
 
   // 5) suppression
   if (contact.doNotContact || contact.status === "LOST") return fail("SUPPRESSED");
