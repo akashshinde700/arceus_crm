@@ -380,6 +380,8 @@ model HunterConfig {
   // self-healing: auto-pause after repeated failures so quota is never burned all night
   consecutiveFailures Int       @default(0)
   autoPaused          Boolean   @default(false) // set when consecutiveFailures crossed the limit
+  // zero-touch: auto-rotate the hunting city on every run (filters.cities list)
+  autoRotate          Boolean   @default(false)
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
   runs             HunterRun[]
@@ -570,4 +572,7 @@ model Settings {
   sendWindowEnabled         Boolean @default(true) // only send outreach inside the IST window below
   sendWindowStartHour       Int     @default(9)  // window start hour IST (inclusive)
   sendWindowEndHour         Int     @default(21) // window end hour IST (exclusive)
+  // --- Autopilot v3: zero-touch engine ---
+  autopilotPaused           Boolean @default(false) // master kill-switch: pause ALL hunting/enrichment/outreach
+  lastBackupDate            String  @default("") // YYYY-MM-DD of the last nightly DB backup
 }

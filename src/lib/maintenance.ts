@@ -1,16 +1,28 @@
 import { db } from "@/lib/db";
+import { nightlyDedupeScan } from "@/lib/dedupe";
+import { mkdirSync, copyFileSync, readdirSync, unlinkSync } from "node:fs";
+import path from "node:path";
 
 /**
- * AUTOPILOT SELF-START + NIGHTLY MAINTENANCE.
+ * AUTOPILOT v3 - SELF-START + SELF-HEAL + NIGHTLY MAINTENANCE.
  *
- * bootstrapAutopilot()  - called on every scheduler boot. Guarantees the
+ * bootstrapAutopilot()   - called on every scheduler boot. Guarantees the
  *   autopilot is never idle: if the CRM has ZERO hunter configs, it seeds one
  *   starter hunter (derived from the company settings) so hunting + enrichment
  *   + outreach start working the moment the app boots - zero clicks.
  *
+ * reviveAutopilot()      - runs on EVERY tick (cheap). Full self-healing:
+ *   auto-paused hunters and auto-disabled client auto-hunts are REVIVED
+ *   automatically after 24h with a clean failure counter. Transient API
+ *   glitches heal themselves - the owner never has to re-enable anything.
+ *   If the underlying problem is still there, the next failures simply
+ *   re-pause the engine (the loop is safe by design).
+ *
  * runNightlyMaintenance() - once per IST day (fires on the first tick after
  *   1 AM): trims notification history, archives stale conversations, tags
- *   dead-end leads. Keeps the 24/7 engine lean without anyone cleaning up.
+ *   dead-end leads, merges duplicate contacts, nudges about stale deals and
+ *   takes a rotating SQLite backup (last 7 kept). Keeps the 24/7 engine lean
+ *   without anyone cleaning up.
  */
 
 /* ------------------------- BOOTSTRAP ------------------------- */
@@ -65,14 +77,164 @@ export async function bootstrapAutopilot(): Promise<{ settingsReady: boolean; hu
   return result;
 }
 
+/* --------------------- AUTO-REVIVE (SELF-HEALING) --------------------- */
+
+const REVIVE_AFTER_MS = 24 * 3_600_000; // 24h in the penalty box, then one clean retry
+
+export interface ReviveResult {
+  huntersRevived: number;
+  clientsRevived: number;
+}
+
+/**
+ * Cheap per-tick pass that revives everything the self-protection paused:
+ * - Hunters auto-paused after 5 consecutive failures (revive after 24h)
+ * - Clients whose auto-hunt was switched off after 3 failures (revive after 24h,
+ *   the 24h revive slot is booked in nextHuntAt by noteClientHuntFailure)
+ * A revived engine gets a ZEROED failure counter - the retry is a real retry.
+ */
+export async function reviveAutopilot(): Promise<ReviveResult> {
+  const out: ReviveResult = { huntersRevived: 0, clientsRevived: 0 };
+  const cutoff = new Date(Date.now() - REVIVE_AFTER_MS);
+  try {
+    // 1. auto-paused hunters - updatedAt stopped moving the moment they paused
+    const pausedHunters = await db.hunterConfig.findMany({
+      where: { autoPaused: true, enabled: false, consecutiveFailures: { gte: 5 }, updatedAt: { lt: cutoff } },
+      select: { id: true, name: true },
+      take: 5,
+    });
+    for (const h of pausedHunters) {
+      await db.hunterConfig
+        .update({
+          where: { id: h.id },
+          data: { enabled: true, autoPaused: false, consecutiveFailures: 0, nextRunAt: new Date(Date.now() + 2 * 60_000) },
+        })
+        .catch(() => {});
+      await db.notification
+        .create({
+          data: {
+            type: "SYSTEM",
+            title: `Hunter auto-revived: ${h.name}`,
+            body: "It was auto-paused after repeated failures 24h ago. The autopilot gave it a fresh retry with a clean slate - if the problem persists it will auto-pause again and retry the next day. Nothing needed from you.",
+          },
+        })
+        .catch(() => {});
+      out.huntersRevived++;
+    }
+
+    // 2. clients whose auto-hunt was switched off (revive slot = nextHuntAt)
+    const pausedClients = await db.clientProfile.findMany({
+      where: { active: true, autoHuntEnabled: false, consecutiveHuntFailures: { gte: 3 }, nextHuntAt: { not: null, lte: new Date() } },
+      select: { id: true, name: true },
+      take: 5,
+    });
+    for (const c of pausedClients) {
+      await db.clientProfile
+        .update({
+          where: { id: c.id },
+          data: { autoHuntEnabled: true, consecutiveHuntFailures: 0, nextHuntAt: new Date(Date.now() + 5 * 60_000) },
+        })
+        .catch(() => {});
+      await db.notification
+        .create({
+          data: {
+            type: "SYSTEM",
+            title: `Client auto-hunt revived: ${c.name}`,
+            body: "Auto-hunt was switched off after repeated failures 24h ago. The autopilot re-enabled it with a clean slate - the next hunt starts in minutes. If it keeps failing it will auto-disable again and retry tomorrow.",
+          },
+        })
+        .catch(() => {});
+      out.clientsRevived++;
+    }
+  } catch (e) {
+    console.error("[revive] failed:", e);
+  }
+  if (out.huntersRevived || out.clientsRevived) {
+    console.log(`[revive] hunters=${out.huntersRevived} clients=${out.clientsRevived}`);
+  }
+  return out;
+}
+
 /* --------------------- NIGHTLY MAINTENANCE --------------------- */
 
 const NOTIFICATION_KEEP = 300;
 const CONVO_ARCHIVE_DAYS = 45;
 const DEAD_END_DAYS = 30;
+const STALE_DEAL_DAYS = 7;
+const BACKUP_KEEP = 7;
 
 function istDayStamp(d = new Date()): string {
   return new Date(d.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+}
+
+/* ------------------------- NIGHTLY DB BACKUP ------------------------- */
+
+function dbFilePath(): string {
+  // db/custom.db relative to the project root (matches DATABASE_URL)
+  return path.join(process.cwd(), "db", "custom.db");
+}
+
+/** Rotating SQLite backup - VACUUM INTO gives a consistent snapshot; falls
+ *  back to a plain file copy when the SQLite build lacks VACUUM INTO. */
+async function takeBackup(): Promise<boolean> {
+  try {
+    const dir = path.join(process.cwd(), "db", "backups");
+    mkdirSync(dir, { recursive: true });
+    const stamp = istDayStamp();
+    const target = path.join(dir, `custom-${stamp}.db`);
+
+    try {
+      // consistent snapshot (also compacts the file)
+      await db.$executeRawUnsafe(`VACUUM INTO '${target.replace(/'/g, "")}'`);
+    } catch {
+      copyFileSync(dbFilePath(), target);
+    }
+
+    // rotate: keep the newest BACKUP_KEEP files
+    try {
+      const files = readdirSync(dir)
+        .filter((f) => f.startsWith("custom-") && f.endsWith(".db"))
+        .sort();
+      while (files.length > BACKUP_KEEP) {
+        unlinkSync(path.join(dir, files.shift() as string));
+      }
+    } catch {
+      // rotation is best-effort
+    }
+    console.log(`[maintenance] backup taken: ${target}`);
+    return true;
+  } catch (e) {
+    console.error("[maintenance] backup failed:", e);
+    return false;
+  }
+}
+
+/* ------------------------- STALE DEAL NUDGES ------------------------- */
+
+/** Deals stuck in the same stage for > STALE_DEAL_DAYS get one batched nudge. */
+async function staleDealNudges(): Promise<number> {
+  try {
+    const cutoff = new Date(Date.now() - STALE_DEAL_DAYS * 86_400_000);
+    const stuck = await db.deal.findMany({
+      where: { stage: { notIn: ["WON", "LOST"] }, updatedAt: { lt: cutoff } },
+      select: { id: true, title: true, stage: true, updatedAt: true },
+      orderBy: { updatedAt: "asc" },
+      take: 8,
+    });
+    if (!stuck.length) return 0;
+    await db.notification
+      .create({
+        data: {
+          type: "SYSTEM",
+          title: `${stuck.length} deal${stuck.length > 1 ? "s" : ""} stuck in the pipeline (7+ days)`,
+          body: stuck.map((d) => `${d.title} (${d.stage.toLowerCase()}, idle since ${d.updatedAt.toLocaleDateString("en-IN", { day: "numeric", month: "short" })})`).join(" | ") + ". A quick call or a fresh quotation usually unsticks these - open the Pipeline board.",
+        },
+      })
+      .catch(() => {});
+    return stuck.length;
+  } catch {
+    return 0;
+  }
 }
 
 export interface MaintenanceResult {
@@ -80,6 +242,9 @@ export interface MaintenanceResult {
   notificationsTrimmed: number;
   conversationsArchived: number;
   deadEndsTagged: number;
+  duplicatesFlagged: number;
+  staleDealsNotified: number;
+  backupTaken: boolean;
   note: string;
 }
 
@@ -93,6 +258,9 @@ export async function runNightlyMaintenance(): Promise<MaintenanceResult> {
     notificationsTrimmed: 0,
     conversationsArchived: 0,
     deadEndsTagged: 0,
+    duplicatesFlagged: 0,
+    staleDealsNotified: 0,
+    backupTaken: false,
     note: "",
   };
   try {
@@ -154,11 +322,29 @@ export async function runNightlyMaintenance(): Promise<MaintenanceResult> {
       out.deadEndsTagged++;
     }
 
-    await db.settings.update({ where: { id: "default" }, data: { lastMaintenanceDate: today } });
-    out.ran = true;
-    out.note = `${out.notificationsTrimmed} notification(s) trimmed, ${out.conversationsArchived} conversation(s) archived, ${out.deadEndsTagged} dead-end lead(s) tagged`;
+    // 4. auto-dedup: merge/flag duplicate contacts so outreach never double-touches
+    const dedupe = await nightlyDedupeScan();
+    out.duplicatesFlagged = dedupe.suppressed;
 
-    if (out.notificationsTrimmed || out.conversationsArchived || out.deadEndsTagged) {
+    // 5. stale deal nudges (one batched notification)
+    out.staleDealsNotified = await staleDealNudges();
+
+    // 6. rotating DB backup (VACUUM INTO snapshot, keep last 7)
+    out.backupTaken = await takeBackup();
+    await db.settings.update({ where: { id: "default" }, data: { lastMaintenanceDate: today, lastBackupDate: out.backupTaken ? today : s.lastBackupDate } });
+    out.ran = true;
+    out.note = [
+      `${out.notificationsTrimmed} notification(s) trimmed`,
+      `${out.conversationsArchived} conversation(s) archived`,
+      `${out.deadEndsTagged} dead-end lead(s) tagged`,
+      dedupe.suppressed ? `${out.duplicatesFlagged} duplicate(s) merged` : null,
+      out.staleDealsNotified ? `${out.staleDealsNotified} stale deal(s) flagged` : null,
+      out.backupTaken ? "backup taken" : null,
+    ]
+      .filter(Boolean)
+      .join(", ");
+
+    if (out.notificationsTrimmed || out.conversationsArchived || out.deadEndsTagged || out.duplicatesFlagged || out.staleDealsNotified) {
       await db.notification
         .create({
           data: {

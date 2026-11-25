@@ -1,21 +1,27 @@
+import { db } from "@/lib/db";
 import { runAutomations, maybeDailyDigest } from "@/lib/automations";
 import { resumeCampaigns } from "@/lib/campaign-queue";
 import { tickHunters } from "@/lib/ai-hunter";
 import { tickClientAutomation } from "@/lib/client-automation";
 import { tickEnrichment } from "@/lib/enrichment";
 import { markSchedulerTick, reapStaleRuns } from "@/lib/autopilot-health";
-import { bootstrapAutopilot, runNightlyMaintenance } from "@/lib/maintenance";
+import { bootstrapAutopilot, reviveAutopilot, runNightlyMaintenance } from "@/lib/maintenance";
 
 /**
- * Background scheduler for the CRM automation engine.
- * - Resumes any RUNNING campaign queues (survives restarts)
- * - Runs follow-up / cool-down / auto-touch automations every 60s
- * - Starts due AI Hunter runs (autonomous lead hunting) every 60s
- * - Starts due Client Autopilot hunts + auto outreach every 60s
- * - Enriches leads missing email/phone with AI web research every 60s (capped)
- * - Fires the morning autopilot digest (9 AM IST, once per day)
- * - Nightly maintenance (1 AM IST): trims notifications, archives stale
- *   conversations, tags dead-end leads
+ * Background scheduler for the CRM automation engine (AUTOPILOT v3).
+ *
+ * ALWAYS ON (even when the master pause is on - these keep the machine honest):
+ * - heartbeat + stale-run reaper
+ * - auto-revive: paused hunters / client hunts come back after 24h with a
+ *   clean slate (full self-healing, zero owner intervention)
+ *
+ * MASTER PAUSE (Settings.autopilotPaused) gates every OUTBOUND engine:
+ * - campaign queue resume, follow-up automations (nudges / touches /
+ *   re-approach), AI hunter ticks, client autopilot hunts + outreach,
+ *   enrichment, daily digest + AI agents, nightly maintenance.
+ * Inbound auto-replies keep answering customers - pausing hunting/sending
+ * never leaves a customer's question hanging.
+ *
  * - Self-starts: bootstraps settings + a starter hunter when none exist
  * Started once from src/instrumentation.ts (Node runtime only).
  */
@@ -23,6 +29,23 @@ import { bootstrapAutopilot, runNightlyMaintenance } from "@/lib/maintenance";
 const globalScheduler = globalThis as unknown as {
   __crmSchedulerStarted?: boolean;
 };
+
+/** Master pause check - tiny read, cached in-memory for 15s to keep ticks cheap. */
+const globalPause = globalThis as unknown as {
+  __crmPauseCache?: { value: boolean; at: number };
+};
+async function autopilotPaused(): Promise<boolean> {
+  const cache = globalPause.__crmPauseCache;
+  if (cache && Date.now() - cache.at < 15_000) return cache.value;
+  try {
+    const s = await db.settings.findUnique({ where: { id: "default" }, select: { autopilotPaused: true } });
+    const value = Boolean(s?.autopilotPaused);
+    globalPause.__crmPauseCache = { value, at: Date.now() };
+    return value;
+  } catch {
+    return false; // DB hiccup - never silence the autopilot because of a read error
+  }
+}
 
 export function startScheduler(): void {
   if (globalScheduler.__crmSchedulerStarted) return;
@@ -34,12 +57,26 @@ export function startScheduler(): void {
 
   const tick = async () => {
     markSchedulerTick();
+
+    // always-on self-healing (not gated by the master pause)
     try {
       const reap = await reapStaleRuns();
       if (reap.total > 0) console.log(`[scheduler] health check reaped ${reap.total} stuck job(s)`);
     } catch (e) {
       console.error("[scheduler] reapStaleRuns failed:", e);
     }
+    try {
+      await reviveAutopilot();
+    } catch (e) {
+      console.error("[scheduler] reviveAutopilot failed:", e);
+    }
+
+    // master pause: everything below is OUTBOUND automation
+    if (await autopilotPaused()) {
+      console.log("[scheduler] autopilot paused - outbound engines idle (inbound auto-replies stay on)");
+      return;
+    }
+
     try {
       const resumed = await resumeCampaigns();
       if (resumed > 0) console.log(`[scheduler] resumed ${resumed} campaign queue(s)`);
@@ -89,5 +126,5 @@ export function startScheduler(): void {
   // first tick shortly after boot, then every 60 seconds
   setTimeout(tick, 5000);
   setInterval(tick, 60_000);
-  console.log("[scheduler] CRM automation scheduler started (60s tick)");
+  console.log("[scheduler] CRM autopilot v3 started (60s tick, self-healing on)");
 }

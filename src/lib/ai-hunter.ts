@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { scrapeLeads, type ScrapeParams } from "@/lib/lead-scraper";
 import { enrollAutoOutreach } from "@/lib/automations";
 import { noteHunterFailure, noteHunterSuccess } from "@/lib/autopilot-health";
+import { findExistingDuplicate, dedupeIdentity } from "@/lib/dedupe";
 
 /**
  * Sellbird-style AUTONOMOUS AI HUNTER.
@@ -26,6 +27,7 @@ export interface HunterFilters {
   hasEmail?: boolean;
   hasWebsite?: boolean;
   hint?: string;
+  cities?: string[]; // auto-rotate: the hunter walks this list one city per run
 }
 
 const globalHunter = globalThis as unknown as { __hunterTicking?: boolean };
@@ -117,18 +119,40 @@ async function executeHunterRun(runId: string): Promise<void> {
       minScore: Math.max(0, Math.min(100, config.minScore)),
     };
 
+    // ZERO-TOUCH: auto-rotate the hunting city on every run so one hunter
+    // covers a whole list of cities without anyone editing the brief.
+    const cities = (filters.cities || []).map((c) => c.trim()).filter(Boolean).slice(0, 12);
+    let rotatedCity: string | null = null;
+    if (config.autoRotate && cities.length > 0) {
+      const pastRuns = await db.hunterRun.count({ where: { configId: config.id } });
+      rotatedCity = cities[pastRuns % cities.length];
+      params.city = rotatedCity;
+    }
+
     // 1. Hunt (scrapeLeads never throws - worst case returns calm empty result)
     const result = await scrapeLeads(params);
 
-    // 2. Auto-import qualifying leads into the CRM
+    // 2. Auto-import qualifying leads into the CRM (dedup-aware: a business
+    //    already in the CRM is never imported twice)
     const createdIds: string[] = [];
     const importedNames: string[] = [];
+    let duplicatesSkipped = 0;
     if (config.autoImport && result.leads.length > 0) {
       const existing = await db.teamMember.findUnique({ where: { id: config.assignedMemberId || "" } });
       const assignedToId = existing ? config.assignedMemberId : null;
 
       for (const l of result.leads) {
         if (!l?.name?.trim()) continue;
+
+        // AUTO-DEDUP: skip leads the CRM already has (same phone / email / company+city)
+        const dup = await findExistingDuplicate(
+          dedupeIdentity({ phone: l.phone || l.whatsapp, email: l.email, company: l.company, city: l.city, name: l.name })
+        ).catch(() => null);
+        if (dup) {
+          duplicatesSkipped++;
+          continue;
+        }
+
         const tags = [
           "ai-hunter",
           config.name ? `hunter:${config.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40)}` : "",
@@ -194,6 +218,8 @@ async function executeHunterRun(runId: string): Promise<void> {
 
     // 4. Close the run + update config stats
     const foundNames = result.leads.map((l) => l.company || l.name).slice(0, 30);
+    const rotationNote = rotatedCity ? ` (auto-rotate city ${cities.indexOf(rotatedCity) + 1}/${cities.length}: ${rotatedCity})` : "";
+    const dedupeNote = duplicatesSkipped > 0 ? ` ${duplicatesSkipped} duplicate(s) skipped by auto-dedup.` : "";
     await db.hunterRun.update({
       where: { id: runId },
       data: {
@@ -205,7 +231,7 @@ async function executeHunterRun(runId: string): Promise<void> {
         usedSearch: result.usedSearch,
         queries: JSON.stringify(result.queries),
         importedNames: JSON.stringify(config.autoImport ? importedNames : foundNames),
-        note: result.note || null,
+        note: `${result.note || ""}${rotationNote}${dedupeNote}`.trim() || null,
         finishedAt: new Date(),
       },
     });
@@ -240,7 +266,7 @@ async function executeHunterRun(runId: string): Promise<void> {
     }
 
     console.log(
-      `[hunter] "${config.name}" done: found=${result.leads.length} imported=${createdIds.length} enrolled=${enrolled} provider=${result.provider}`
+      `[hunter] "${config.name}" done: found=${result.leads.length} imported=${createdIds.length} enrolled=${enrolled} dupSkipped=${duplicatesSkipped} provider=${result.provider}${rotatedCity ? ` city=${rotatedCity}` : ""}`
     );
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Hunter run failed";

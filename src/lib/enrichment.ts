@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { aiChat, AiMessage, extractJson } from "@/lib/ai-router";
 import ZAI from "z-ai-web-dev-sdk";
 import { enrollAutoOutreach } from "@/lib/automations";
+import { normalizeEmail, normalizePhone } from "@/lib/dedupe";
 
 /**
  * Universal Autopilot Enrichment Engine.
@@ -61,6 +62,57 @@ async function enrichSearch(query: string, num = 8): Promise<{ name: string; url
     await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
   }
   return [];
+}
+
+/* ------------------- WEBSITE SCRAPE FALLBACK -------------------
+ * Search-based enrichment sometimes finds nothing. When the lead has its
+ * own website, we fetch the HTML directly and regex out the contact
+ * details (mailto:, tel:, plain emails, IN phone formats). Zero AI cost,
+ * eight-second timeout, never throws.
+ */
+
+const EMAIL_RE = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
+const IN_PHONE_RE = /(?:\+91[-\s]?|91[-\s]?|0)?[6-9]\d{4}[-\s]?\d{5}/g;
+
+export async function scrapeContactWebsite(url: string): Promise<{ email: string | null; phone: string | null }> {
+  const out: { email: string | null; phone: string | null } = { email: null, phone: null };
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; CRM-Autopilot/1.0; contact-enrichment)" },
+    });
+    clearTimeout(timer);
+    if (!res.ok) return out;
+    const html = (await res.text()).slice(0, 400_000);
+
+    // emails: mailto first, then plain text; skip junk (image filenames, sentry-like)
+    const mailtos = [...html.matchAll(/mailto:([^"'?\s>]+)/gi)].map((m) => m[1]);
+    const plain = html.match(EMAIL_RE) || [];
+    const emails = [...mailtos, ...plain]
+      .map((e) => normalizeEmail(e))
+      .filter((e): e is string => Boolean(e))
+      .filter((e) => !/\.(png|jpg|jpeg|gif|webp|svg|css|js)$/i.test(e))
+      .filter((e) => !/(example\.com|sentry\.io|domain\.com|yourdomain|email\.com)$/i.test(e));
+    // prefer role-free addresses lightly: first found wins, ownership is
+    // already implied because it is the company's own website
+    if (emails.length) out.email = emails[0];
+
+    const phones = [...html.matchAll(IN_PHONE_RE)].map((m) => m[0]);
+    // tel: links are the strongest signal
+    const tels = [...html.matchAll(/tel:([+\d\s-]{10,20})/gi)].map((m) => m[1]);
+    for (const t of [...tels, ...phones]) {
+      const norm = normalizePhone(t);
+      if (norm && norm.length === 10) {
+        out.phone = t.trim();
+        break;
+      }
+    }
+  } catch {
+    // site unreachable - silently skip, search results remain the fallback
+  }
+  return out;
 }
 
 async function getSettings() {
@@ -178,6 +230,7 @@ Respond with JSON only: {"email": string|null, "phone": string|null, "website": 
       }
 
       const data: Record<string, string> = {};
+      let websiteFallbackUsed = false;
       if (extracted) {
         const email = isPlausibleEmail(extracted.email) ? extracted.email.trim().toLowerCase() : null;
         const phone = isPlausiblePhone(extracted.phone) ? extracted.phone.trim() : null;
@@ -191,6 +244,21 @@ Respond with JSON only: {"email": string|null, "phone": string|null, "website": 
         if (address) data.address = address;
       }
 
+      // WEBSITE FALLBACK: search + AI found nothing but the lead has a site -
+      // fetch the site directly and pull email/phone out of the HTML.
+      const site = (c.website || (extracted?.website?.startsWith("http") ? extracted.website : "") || "").trim();
+      if (!data.email && !data.phone && site) {
+        const scraped = await scrapeContactWebsite(site);
+        if (scraped.email && !c.email) {
+          data.email = scraped.email;
+          websiteFallbackUsed = true;
+        }
+        if (scraped.phone && !c.phone) {
+          data.phone = scraped.phone;
+          websiteFallbackUsed = true;
+        }
+      }
+
       await db.contact.update({
         where: { id: c.id },
         data: { enrichAttempts: { increment: 1 }, enrichedAt: new Date() },
@@ -198,21 +266,25 @@ Respond with JSON only: {"email": string|null, "phone": string|null, "website": 
 
       if (Object.keys(data).length) {
         const found = Object.keys(data).join(" + ");
-        const sourceUrl = extracted?.sourceUrl?.startsWith("http") ? extracted.sourceUrl.slice(0, 300) : null;
+        const sourceUrl = websiteFallbackUsed
+          ? site
+          : extracted?.sourceUrl?.startsWith("http")
+            ? extracted.sourceUrl.slice(0, 300)
+            : null;
         await db.contact.update({
           where: { id: c.id },
           data: {
             ...data,
             score: Math.min(100, c.score + 5),
             notes: sourceUrl
-              ? `${c.notes || ""}\nAutopilot enrichment: ${found} (from ${sourceUrl})`.slice(0, 800)
+              ? `${c.notes || ""}\nAutopilot enrichment: ${found}${websiteFallbackUsed ? " (from their website)" : ` (from ${sourceUrl})`}`.slice(0, 800)
               : c.notes,
           },
         });
         await db.activity.create({
           data: {
             type: "ENRICHED",
-            content: `Autopilot enrichment found: ${found}${sourceUrl ? ` (source: ${sourceUrl})` : ""}`,
+            content: `Autopilot enrichment found: ${found}${websiteFallbackUsed ? " (from their own website)" : sourceUrl ? ` (source: ${sourceUrl})` : ""}`,
             contactId: c.id,
           },
         });

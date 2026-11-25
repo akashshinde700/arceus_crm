@@ -76,6 +76,13 @@ export async function POST(req: NextRequest) {
     }
 
     const enabled = Boolean(body.enabled);
+    const cities: string[] = Array.isArray(body.cities)
+      ? body.cities.map((c: unknown) => String(c).trim()).filter(Boolean).slice(0, 12)
+      : String(body.cities || "")
+          .split(",")
+          .map((c: string) => c.trim())
+          .filter(Boolean)
+          .slice(0, 12);
     const filters = {
       leadType: String(body.leadType || "").trim(),
       businessSize: String(body.businessSize || "").trim(),
@@ -83,6 +90,7 @@ export async function POST(req: NextRequest) {
       hasEmail: Boolean(body.hasEmail),
       hasWebsite: Boolean(body.hasWebsite),
       hint: String(body.hint || "").trim().slice(0, 200),
+      cities, // auto-rotate list - the hunter walks one city per run
     };
 
     const config = await db.hunterConfig.create({
@@ -101,6 +109,7 @@ export async function POST(req: NextRequest) {
         minScore: Math.max(0, Math.min(100, Number(body.minScore) || 60)),
         autoImport: body.autoImport === undefined ? true : Boolean(body.autoImport),
         autoEnroll: body.autoEnroll === undefined ? true : Boolean(body.autoEnroll),
+        autoRotate: Boolean(body.autoRotate) && cities.length > 0,
         assignedMemberId: String(body.assignedMemberId || "").trim() || null,
         // enabled hunters start their first hunt within 60s (scheduler tick)
         nextRunAt: enabled ? new Date() : null,

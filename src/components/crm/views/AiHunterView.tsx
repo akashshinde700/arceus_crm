@@ -46,6 +46,7 @@ import {
   Plus,
   Radar,
   RefreshCw,
+  RotateCcw,
   Settings2,
   Sparkles,
   Trash2,
@@ -112,6 +113,8 @@ interface FormState {
   city: string;
   area: string;
   pincode: string;
+  cities: string; // comma separated rotation list
+  autoRotate: boolean;
   leadType: string;
   businessSize: string;
   minScore: number;
@@ -134,6 +137,8 @@ const EMPTY_FORM: FormState = {
   city: "",
   area: "",
   pincode: "",
+  cities: "",
+  autoRotate: false,
   leadType: "",
   businessSize: "",
   minScore: 60,
@@ -247,6 +252,8 @@ export function AiHunterView() {
       city: c.city || "",
       area: c.area || "",
       pincode: c.pincode || "",
+      cities: (filters.cities || []).join(", "),
+      autoRotate: Boolean(c.autoRotate),
       leadType: filters.leadType || "",
       businessSize: filters.businessSize || "",
       minScore: c.minScore,
@@ -524,6 +531,11 @@ export function AiHunterView() {
                         <Mail className="h-3 w-3" /> outreach
                       </Badge>
                     )}
+                    {c.autoRotate && (
+                      <Badge variant="outline" className="gap-1 border-emerald-300 text-[10px] text-emerald-700 dark:border-emerald-500/40 dark:text-emerald-300">
+                        <RotateCcw className="h-3 w-3" /> rotating
+                      </Badge>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 rounded-lg bg-muted/60 p-2.5 text-center">
@@ -741,6 +753,36 @@ export function AiHunterView() {
                 <Label htmlFor="hunter-pin">Pin code</Label>
                 <Input id="hunter-pin" inputMode="numeric" placeholder="382445" value={form.pincode} onChange={(e) => setForm((f) => ({ ...f, pincode: e.target.value.replace(/\D/g, "").slice(0, 6) }))} />
               </div>
+            </div>
+
+            <div className="space-y-2 rounded-lg border border-emerald-200 bg-emerald-50/50 p-3 dark:border-emerald-500/30 dark:bg-emerald-500/5">
+              <label className="flex items-center justify-between gap-3 text-sm">
+                <span>
+                  <span className="font-medium">Auto-rotate cities (zero-touch)</span>
+                  <span className="block text-xs text-muted-foreground">
+                    Har hunt agla city khud lega - ek hunter se poora region cover, koi editing nahi
+                  </span>
+                </span>
+                <Switch
+                  checked={form.autoRotate}
+                  onCheckedChange={(v) => setForm((f) => ({ ...f, autoRotate: v }))}
+                  aria-label="Auto rotate cities"
+                />
+              </label>
+              {form.autoRotate && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="hunter-cities">Cities (comma separated, max 12)</Label>
+                  <Input
+                    id="hunter-cities"
+                    placeholder="Ahmedabad, Surat, Vadodara, Rajkot, Bhavnagar"
+                    value={form.cities}
+                    onChange={(e) => setForm((f) => ({ ...f, cities: e.target.value }))}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Run 1 pehla city, run 2 doosra... list khatam hone par firse pehle se start.
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">

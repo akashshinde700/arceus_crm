@@ -37,6 +37,8 @@ export async function PUT(req: NextRequest) {
     for (const key of ["autoEnrichEnabled", "autoTouchEnabled", "dailyDigestEnabled", "aiAgentsAutoRun", "sendWindowEnabled", "autoIntentEnabled", "autoDealEnabled", "autoReapproachEnabled"]) {
       if (key in body) data[key] = Boolean(body[key]);
     }
+    // Master autopilot kill-switch (also exposed via /api/autopilot/control)
+    if ("autopilotPaused" in body) data.autopilotPaused = Boolean(body.autopilotPaused);
     if ("autoEnrichPerTick" in body) data.autoEnrichPerTick = Math.max(1, Math.min(20, Number(body.autoEnrichPerTick) || 8));
     if ("autoTouchDays" in body) data.autoTouchDays = Math.max(1, Math.min(30, Number(body.autoTouchDays) || 4));
     if ("sendWindowStartHour" in body) data.sendWindowStartHour = Math.max(0, Math.min(23, Number(body.sendWindowStartHour) || 9));

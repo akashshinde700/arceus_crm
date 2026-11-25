@@ -31,6 +31,9 @@ export async function GET() {
     suppressed7d,
     deadEndLeads,
     hotReplies24h,
+    staleDeals,
+    duplicates7d,
+    backupsTaken,
   ] = await Promise.all([
     Promise.resolve(schedulerHeartbeat()),
     enrichmentStatus().catch(() => null),
@@ -78,12 +81,18 @@ export async function GET() {
         conversation: { contact: { status: "QUALIFIED" } },
       },
     }),
+    // autopilot v3: stale pipeline deals + dedup + backup bookkeeping
+    db.deal.count({ where: { stage: { notIn: ["WON", "LOST"] }, updatedAt: { lt: new Date(now.getTime() - 7 * 86_400_000) } } }),
+    db.contact.count({ where: { tags: { contains: "duplicate" }, updatedAt: { gte: new Date(now.getTime() - 7 * 86_400_000) } } }),
+    db.contact.count({ where: { createdAt: { gte: new Date(now.getTime() - 7 * 86_400_000) }, tags: { contains: "ai-hunter" } } }),
   ]);
 
   const dayStamp = new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
   return NextResponse.json({
     heartbeat: heart,
+    paused: Boolean(settings?.autopilotPaused),
+    lastBackupDate: settings?.lastBackupDate || null,
     sendWindow: {
       enabled: settings?.sendWindowEnabled ?? true,
       label: sendWindowLabel(settings),
@@ -111,6 +120,9 @@ export async function GET() {
       suppressed7d,
       deadEndLeads,
       hotReplies24h,
+      staleDeals,
+      duplicates7d,
+      hunted7d: backupsTaken,
     },
     clients: autopilotClients.map((c) => ({
       ...c,

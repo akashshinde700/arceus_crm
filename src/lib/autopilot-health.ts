@@ -105,7 +105,7 @@ export async function noteHunterFailure(configId: string, configName: string, re
         data: {
           type: "SYSTEM",
           title: `Hunter auto-paused: ${configName || cfg.name}`,
-          body: `${fails} consecutive runs failed, so the autopilot paused this hunter to protect quota. Last error: ${reason.slice(0, 180)}. Fix the brief and re-enable it from the AI Hunter page - counters reset on re-enable.`,
+          body: `${fails} consecutive runs failed, so the autopilot paused this hunter to protect quota. Last error: ${reason.slice(0, 160)}. It auto-revives with a clean slate after 24h - or re-enable it now from the AI Hunter page.`,
         },
       });
     } else {
@@ -141,15 +141,17 @@ export async function noteClientHuntFailure(clientId: string, clientName: string
     if (!client) return;
     const fails = (client.consecutiveHuntFailures || 0) + 1;
     if (fails >= CLIENT_DISABLE_AFTER && client.autoHuntEnabled) {
+      // nextHuntAt doubles as the 24h REVIVE SLOT - reviveAutopilot()
+      // re-enables auto-hunt with a clean slate when the slot arrives.
       await db.clientProfile.update({
         where: { id: clientId },
-        data: { consecutiveHuntFailures: fails, autoHuntEnabled: false, nextHuntAt: null },
+        data: { consecutiveHuntFailures: fails, autoHuntEnabled: false, nextHuntAt: new Date(Date.now() + 24 * 3_600_000) },
       });
       await db.notification.create({
         data: {
           type: "SYSTEM",
           title: `Auto-hunt paused: ${clientName || client.name}`,
-          body: `${fails} consecutive hunts failed, so auto-hunt was switched off for this client. Last error: ${reason.slice(0, 180)}. Check the ICP/website and turn Auto Hunt back on from the client's Autopilot tab.`,
+          body: `${fails} consecutive hunts failed, so auto-hunt was paused for 24h. Last error: ${reason.slice(0, 160)}. The autopilot auto-revives it with a clean slate tomorrow - or turn Auto Hunt back on sooner from the client's Autopilot tab.`,
         },
       });
     } else {

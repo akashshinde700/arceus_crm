@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Zap,
   PauseCircle,
+  PlayCircle,
   Inbox,
   CalendarClock,
   Flame,
@@ -19,6 +20,10 @@ import {
   PackageX,
   Settings2,
   ChevronRight,
+  KanbanSquare,
+  CopyX,
+  DatabaseBackup,
+  UsersRound,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -55,6 +60,8 @@ interface HealthClient {
 
 interface HealthData {
   heartbeat: { lastTickAt: number | null; ageSec: number | null; alive: boolean };
+  paused: boolean;
+  lastBackupDate: string | null;
   sendWindow: { enabled: boolean; label: string; open: boolean; currentIstHour: number };
   hunts: { runningHunterRuns: number; runningClientHunts: number; scheduledHunters: number };
   queue: { runningCampaigns: number; pendingMessages: number };
@@ -68,6 +75,9 @@ interface HealthData {
     suppressed7d: number;
     deadEndLeads: number;
     hotReplies24h: number;
+    staleDeals: number;
+    duplicates7d: number;
+    hunted7d: number;
   };
   clients: HealthClient[];
 }
@@ -107,6 +117,7 @@ export function AutopilotHealthPanel() {
   const setView = useCrmStore((s) => s.setView);
   const [health, setHealth] = useState<HealthData | null>(null);
   const [ticking, setTicking] = useState(false);
+  const [togglingPause, setTogglingPause] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -137,6 +148,30 @@ export function AutopilotHealthPanel() {
       });
     } finally {
       setTicking(false);
+    }
+  }
+
+  async function toggleAutopilot() {
+    if (!health) return;
+    setTogglingPause(true);
+    const nextPaused = !health.paused;
+    try {
+      await apiFetch("/api/autopilot/control", { method: "POST", body: JSON.stringify({ paused: nextPaused }) });
+      toast({
+        title: nextPaused ? "Autopilot paused" : "Autopilot resumed",
+        description: nextPaused
+          ? "Hunting, enrichment aur outreach ruk gaye. Customer auto-replies chalte rahenge."
+          : "Full engine 60 second ke andar wapas start ho jayega.",
+      });
+      await load();
+    } catch (e) {
+      toast({
+        title: "Could not toggle autopilot",
+        description: e instanceof Error ? e.message : "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setTogglingPause(false);
     }
   }
 
@@ -178,6 +213,8 @@ export function AutopilotHealthPanel() {
     { icon: Inbox, label: "unread chats", count: health.review.unreadChats, view: "inbox", tone: "info" },
     { icon: CalendarClock, label: "overdue follow-ups", count: health.review.overdueFollowUps, view: "followups", tone: "warn" },
     { icon: PauseCircle, label: "auto-paused hunters", count: health.pausedHunters.length, view: "aihunter", tone: "warn" },
+    { icon: KanbanSquare, label: "stale deals (7d+)", count: health.review.staleDeals, view: "pipeline", tone: "warn" },
+    { icon: CopyX, label: "duplicates auto-flagged (7d)", count: health.review.duplicates7d, view: "leads", tone: "info" },
     { icon: Ban, label: "do-not-contact (7d)", count: health.review.suppressed7d, view: "leads", tone: "info" },
     { icon: PackageX, label: "dead-end leads", count: health.review.deadEndLeads, view: "leads", tone: "info" },
     { icon: Settings2, label: "failed sends (24h)", count: health.failures24h.messages, view: "settings", tone: health.failures24h.messages > 10 ? "warn" : "info" },
@@ -206,6 +243,11 @@ export function AutopilotHealthPanel() {
             <span className={cn("h-1.5 w-1.5 rounded-full", health.heartbeat.alive ? "animate-pulse bg-emerald-500" : "bg-rose-500")} />
             {health.heartbeat.alive ? "Engine running" : "Engine stopped"}
           </span>
+          {health.paused && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30">
+              <PauseCircle className="h-3 w-3" /> MASTER PAUSE
+            </span>
+          )}
           <span
             className={cn(
               "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium",
@@ -218,11 +260,35 @@ export function AutopilotHealthPanel() {
             {health.sendWindow.open ? `Sending ${health.sendWindow.label}` : `Quiet hours (${health.sendWindow.label})`}
           </span>
         </div>
-        <Button size="sm" variant="outline" onClick={forceTick} disabled={ticking}>
-          <Zap className={cn("h-3.5 w-3.5", ticking && "animate-pulse")} />
-          {ticking ? "Running..." : "Force tick"}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant={health.paused ? "default" : "outline"}
+            onClick={toggleAutopilot}
+            disabled={togglingPause}
+            className={health.paused ? "bg-emerald-600 hover:bg-emerald-700 text-white" : undefined}
+          >
+            {health.paused ? <PlayCircle className="h-3.5 w-3.5" /> : <PauseCircle className="h-3.5 w-3.5" />}
+            {health.paused ? "Resume autopilot" : "Pause autopilot"}
+          </Button>
+          <Button size="sm" variant="outline" onClick={forceTick} disabled={ticking}>
+            <Zap className={cn("h-3.5 w-3.5", ticking && "animate-pulse")} />
+            {ticking ? "Running..." : "Force tick"}
+          </Button>
+        </div>
       </div>
+
+      {/* master pause banner */}
+      {health.paused && (
+        <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          <p className="flex items-start gap-2">
+            <PauseCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>
+              <strong>Autopilot paused.</strong> Hunting, enrichment aur outreach engines idle hain - koi naya message nahi jayega. Customer auto-replies aur self-healing (reaper + auto-revive) chalte rahenge. Resume dabaate hi 60 second ke andar poora engine wapas shuru ho jayega.
+            </span>
+          </p>
+        </div>
+      )}
 
       {/* mini stats */}
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
@@ -256,12 +322,20 @@ export function AutopilotHealthPanel() {
 
       {/* footer line */}
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <span>
+        <span className="inline-flex items-center gap-1">
+          <UsersRound className="h-3 w-3" />
           {activeClients} client{activeClients === 1 ? "" : "s"} on autopilot
           {nextHuntIn ? ` - next hunt ${nextHuntIn}` : ""}
         </span>
         {health.enrichment && <span>Enrichment {health.enrichment.enabled ? "ON" : "OFF"} ({health.enrichment.enrichedTotal} enriched total)</span>}
         {health.queue.runningCampaigns > 0 && <span>{health.queue.runningCampaigns} campaign(s) sending with human delays</span>}
+        <span className="inline-flex items-center gap-1">
+          <DatabaseBackup className="h-3 w-3" />
+          {health.lastBackupDate
+            ? `DB backup: ${health.lastBackupDate === new Date().toLocaleDateString("en-CA") ? "today" : health.lastBackupDate}`
+            : "DB backup: first one tonight"}
+        </span>
+        {health.review.hunted7d > 0 && <span>{health.review.hunted7d} hunter leads (7d)</span>}
       </div>
 
       {/* review queue - the occasional review, one glance + one tap */}

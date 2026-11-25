@@ -516,6 +516,7 @@ export interface HunterFilters {
   hasEmail?: boolean;
   hasWebsite?: boolean;
   hint?: string;
+  cities?: string[]; // auto-rotate list - hunter walks one city per run
 }
 
 export interface HunterRun {
@@ -552,6 +553,7 @@ export interface HunterConfig {
   minScore: number;
   autoImport: boolean;
   autoEnroll: boolean;
+  autoRotate?: boolean; // walks the filters.cities list one city per run
   assignedMemberId?: string | null;
   lastRunAt?: string | null;
   nextRunAt?: string | null;

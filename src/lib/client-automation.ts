@@ -3,7 +3,6 @@ import { kickCampaign } from "@/lib/campaign-queue";
 import { startClientHunt } from "@/lib/client-scraper";
 import { smtpConfigured } from "@/lib/mailer";
 import { waConfigured } from "@/lib/evolution";
-
 /**
  * CLIENT AUTOPILOT - the software runs itself, the owner does nothing.
  *
@@ -94,6 +93,9 @@ export async function tickClientAutomation(): Promise<void> {
   if (globalClientAuto.__clientAutoTicking) return;
   globalClientAuto.__clientAutoTicking = true;
   try {
+    // master pause (autopilot control) gates the outbound engines
+    const s = await db.settings.findUnique({ where: { id: "default" }, select: { autopilotPaused: true } });
+    if (s?.autopilotPaused) return;
     await tickAutoHunt();
     await tickAutoOutreach();
   } catch (e) {

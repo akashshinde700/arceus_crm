@@ -41,7 +41,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
     // Deep filters (partial update - merge with existing)
     if (
-      ["leadType", "businessSize", "hasPhone", "hasEmail", "hasWebsite", "hint"].some((k) => k in body)
+      ["leadType", "businessSize", "hasPhone", "hasEmail", "hasWebsite", "hint", "cities"].some((k) => k in body)
     ) {
       let current: Record<string, unknown> = {};
       try {
@@ -55,7 +55,30 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if ("hasEmail" in body) current.hasEmail = Boolean(body.hasEmail);
       if ("hasWebsite" in body) current.hasWebsite = Boolean(body.hasWebsite);
       if ("hint" in body) current.hint = String(body.hint || "").trim().slice(0, 200);
+      if ("cities" in body) {
+        const cities: string[] = Array.isArray(body.cities)
+          ? body.cities.map((c: unknown) => String(c).trim()).filter(Boolean).slice(0, 12)
+          : String(body.cities || "")
+              .split(",")
+              .map((c: string) => c.trim())
+              .filter(Boolean)
+              .slice(0, 12);
+        current.cities = cities;
+        // rotation needs a list; switching it on without cities silently stays off
+        if ("autoRotate" in body) data.autoRotate = Boolean(body.autoRotate) && cities.length > 0;
+      }
       data.filters = JSON.stringify(current);
+    }
+
+    if ("autoRotate" in body && !("cities" in body)) {
+      let current: Record<string, unknown> = {};
+      try {
+        current = JSON.parse(existing.filters || "{}") as Record<string, unknown>;
+      } catch {
+        current = {};
+      }
+      const hasCities = Array.isArray(current.cities) && current.cities.length > 0;
+      data.autoRotate = Boolean(body.autoRotate) && hasCities;
     }
 
     if ("intervalMinutes" in body) data.intervalMinutes = Math.max(30, Math.min(10080, Number(body.intervalMinutes) || 360));
