@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { aiChat, AiMessage } from "@/lib/ai-router";
+import { aiChat, type AiMessage } from "@/lib/ai-router";
 import { getAutoReplySettings } from "@/lib/auto-reply";
 
 /**

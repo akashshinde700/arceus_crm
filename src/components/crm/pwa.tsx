@@ -22,27 +22,37 @@ const onlineStore = {
   getServerSnapshot: () => true,
 };
 
-const IOS_HINT_KEY = "pulsecrm-ios-install-dismissed";
+const IOS_HINT_KEY = "arceus-ios-install-dismissed";
+const MAC_HINT_KEY = "arceus-mac-install-dismissed";
 
 function isIos() {
   return /iphone|ipad|ipod/i.test(navigator.userAgent);
 }
-function isStandalone() {
+
+function isMacSafari() {
+  const ua = navigator.userAgent;
+  return /Macintosh/i.test(ua) && /Safari/i.test(ua) && !/Chrome|Chromium|Edg|Firefox/i.test(ua) && !isIos();
+}
+
+export function isStandaloneMode() {
+  if (typeof window === "undefined") return false;
   return (
     window.matchMedia("(display-mode: standalone)").matches ||
-    // iOS Safari proprietary
-    (typeof navigator !== "undefined" && navigator.standalone === true)
+    window.matchMedia("(display-mode: window-controls-overlay)").matches ||
+    (typeof navigator !== "undefined" && (navigator as Navigator & { standalone?: boolean }).standalone === true)
   );
 }
 
 /**
  * Registers the service worker, drives the update lifecycle (banner + reload),
- * offers install (Android/desktop) and Add-to-Home-Screen instructions (iOS).
+ * offers install (Windows/macOS/Linux Chrome/Edge & Android) and platform-specific
+ * install instructions (iOS Add to Home Screen, macOS Safari Add to Dock).
  */
 export function PwaProvider() {
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [updateReady, setUpdateReady] = useState(false);
   const [showIosHint, setShowIosHint] = useState(false);
+  const [showMacHint, setShowMacHint] = useState(false);
   const online = useSyncExternalStore(onlineStore.subscribe, onlineStore.getSnapshot, onlineStore.getServerSnapshot);
   const offline = !online;
 
@@ -51,13 +61,10 @@ export function PwaProvider() {
     // Track whether this page was already controlled by an SW before we
     // register - the first install (claim) must NOT force a page reload.
     let hadController = !!navigator.serviceWorker.controller;
-    let reg: ServiceWorkerRegistration | null = null;
 
     navigator.serviceWorker
       .register("/sw.js")
       .then((r) => {
-        reg = r;
-        // A waiting worker may exist if the user closed the tab before reloading
         if (r.waiting && navigator.serviceWorker.controller) setUpdateReady(true);
         r.addEventListener("updatefound", () => {
           const next = r.installing;
@@ -71,7 +78,6 @@ export function PwaProvider() {
       })
       .catch(() => {});
 
-    // The waiting SW itself announces updates to every open tab
     const onMessage = (e: MessageEvent) => {
       if (e.data?.type === "SW_UPDATE_READY") setUpdateReady(true);
     };
@@ -91,10 +97,13 @@ export function PwaProvider() {
     window.addEventListener("beforeinstallprompt", onPrompt);
     window.addEventListener("appinstalled", onInstalled);
 
-    // iOS has no install prompt event - show A2HS instructions once
-    const iosTimer = setTimeout(() => {
-      if (isIos() && !isStandalone() && !localStorage.getItem(IOS_HINT_KEY)) {
+    // Platform-specific install tips when browser has no beforeinstallprompt event
+    const hintTimer = setTimeout(() => {
+      if (isStandaloneMode()) return;
+      if (isIos() && !localStorage.getItem(IOS_HINT_KEY)) {
         setShowIosHint(true);
+      } else if (isMacSafari() && !localStorage.getItem(MAC_HINT_KEY)) {
+        setShowMacHint(true);
       }
     }, 3500);
 
@@ -103,8 +112,7 @@ export function PwaProvider() {
       navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
       window.removeEventListener("beforeinstallprompt", onPrompt);
       window.removeEventListener("appinstalled", onInstalled);
-      clearTimeout(iosTimer);
-      reg?.removeEventListener?.("updatefound", () => {});
+      clearTimeout(hintTimer);
     };
   }, []);
 
@@ -126,10 +134,15 @@ export function PwaProvider() {
     localStorage.setItem(IOS_HINT_KEY, "1");
   };
 
+  const dismissMacHint = () => {
+    setShowMacHint(false);
+    localStorage.setItem(MAC_HINT_KEY, "1");
+  };
+
   return (
     <>
       {offline && (
-        <div className="pointer-events-none fixed inset-x-0 top-0 z-[100] flex justify-center p-2">
+        <div className="pointer-events-none fixed inset-x-0 top-0 z-[100] flex justify-center p-2 pt-safe">
           <span className="inline-flex items-center gap-2 rounded-full bg-amber-500 px-3 py-1.5 text-xs font-medium text-white shadow-lg">
             <WifiOff className="h-3.5 w-3.5" /> Offline - showing cached data
           </span>
@@ -141,7 +154,7 @@ export function PwaProvider() {
           variant="outline"
           size="sm"
           onClick={install}
-          className="h-9 gap-1.5 px-2 sm:px-3"
+          className="h-9 min-h-[36px] gap-1.5 px-2.5 sm:px-3"
           title="Install Arceus CRM as an app"
           aria-label="Install Arceus CRM as an app"
         >
@@ -151,7 +164,7 @@ export function PwaProvider() {
       )}
 
       {updateReady && (
-        <div className="fixed bottom-3 left-1/2 z-[99] w-[min(26rem,calc(100vw-1.5rem))] -translate-x-1/2">
+        <div className="fixed bottom-3 left-1/2 z-[99] w-[min(26rem,calc(100vw-1.5rem))] -translate-x-1/2 pb-safe">
           <div className="flex items-center gap-2 rounded-xl border bg-background/95 p-2 pl-3 shadow-lg backdrop-blur">
             <RefreshCw className="h-4 w-4 shrink-0 text-primary" />
             <p className="min-w-0 flex-1 text-xs font-medium">
@@ -171,19 +184,44 @@ export function PwaProvider() {
             <div className="flex items-start gap-2.5">
               <PlusSquare className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
               <div className="min-w-0 flex-1 text-xs">
-                <p className="font-semibold">Install Arceus CRM on your iPhone</p>
+                <p className="font-semibold">Install Arceus CRM on your iPhone / iPad</p>
                 <p className="mt-0.5 text-muted-foreground">
                   Tap <Share className="mx-0.5 inline h-3.5 w-3.5 align-[-2px]" aria-hidden /> Share
                   <span className="mx-0.5">&rarr;</span>
-                  <span className="font-medium">Add to Home Screen</span> for the full app experience.
+                  <span className="font-medium">Add to Home Screen</span> for the full standalone app.
+                </p>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 shrink-0"
+                onClick={dismissIosHint}
+                aria-label="Dismiss install hint"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showMacHint && (
+        <div className="fixed bottom-3 right-3 z-[98] max-w-sm">
+          <div className="rounded-xl border bg-background/95 p-3 shadow-lg backdrop-blur">
+            <div className="flex items-start gap-2.5">
+              <Download className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+              <div className="min-w-0 flex-1 text-xs">
+                <p className="font-semibold">Install Arceus CRM on macOS</p>
+                <p className="mt-0.5 text-muted-foreground">
+                  In Safari, open <span className="font-medium">File &rarr; Add to Dock</span> to launch Arceus CRM as a standalone desktop app.
                 </p>
               </div>
               <Button
                 variant="ghost"
                 size="icon"
                 className="h-7 w-7 shrink-0"
-                onClick={dismissIosHint}
-                aria-label="Dismiss install hint"
+                onClick={dismissMacHint}
+                aria-label="Dismiss macOS install hint"
               >
                 <X className="h-4 w-4" />
               </Button>
@@ -205,10 +243,10 @@ export async function requestNotificationPermission(): Promise<boolean> {
 }
 
 /** Fires a reminder notification through the service worker (falls back to in-page) */
-export function pushReminderNotification(title: string, body: string) {
+export function pushReminderNotification(title: string, body: string, url = "/?view=followups") {
   if ("Notification" in window && Notification.permission === "granted") {
     navigator.serviceWorker?.ready
-      .then((reg) => reg.active?.postMessage({ type: "SHOW_NOTIFICATION", title, body }))
+      .then((reg) => reg.active?.postMessage({ type: "SHOW_NOTIFICATION", title, body, url }))
       .catch(() => {
         new Notification(title, { body, icon: "/icon-192.png" });
       });

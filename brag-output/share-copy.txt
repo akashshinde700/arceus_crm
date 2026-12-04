@@ -1,0 +1,15 @@
+🚀 Arceus CRM — Complete Zero-to-End System Walkthrough (9-Min Hinglish Masterclass + Full Written Handbook)
+
+Is walkthrough mein humne poore Arceus CRM ko zero se end tak cover kiya hai:
+• 20-Model MySQL + Prisma architecture aur 60-second background scheduler
+• Dashboard + Autopilot Health Engine + Force Tick
+• Leads Directory, Round-Robin Split, CSV/IndiaMART Import, AI Scraper (Obscura), Dedupe & Enrichment
+• Clients B2B Lead-Gen Agency Portal, city rotation, daily caps & 3-failure circuit breaker
+• AI Hunter + 4 Autonomous AI Team Agents (Riya SDR, Arjun Follow-up, Meera Analyst, Dev Support)
+• Unified WhatsApp + Email Inbox, Auto-Reply Rules (Regex/Keywords) & Intent Classifier (doNotContact lock)
+• Bulk Campaigns with humanized jitter queue, bounce suppression & Quiet Hours (09:00–21:00 IST) auto-resume
+• 9-Stage Manufacturing Pipeline + Machine Catalog + Follow-up escalation
+• Security hardening: Secret masking in GET /api/settings, HMAC session auth, SSRF guard & 5-provider Multi-AI fallback
+• Unified Desktop + Tablet + Mobile PWA (Ctrl/Cmd+K, Alt+1..6, Alt+B, manifest shortcuts, SW v3)
+
+Watch the full 9m02s walkthrough video (brag-output/brag.mp4) and read the complete module-by-module guide in docs/COMPLETE-SYSTEM-GUIDE.md & docs/PWA-SUPPORT.md.

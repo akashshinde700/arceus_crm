@@ -52,7 +52,8 @@ export function createTransport(s: SmtpSettings) {
     // secure=true -> implicit TLS (usually port 465); false -> STARTTLS when offered (587)
     secure: Boolean(s.smtpSecure),
     auth: { user: s.smtpUser.trim(), pass: s.smtpPass },
-    tls: { rejectUnauthorized: false }, // accept self-signed certs on self-hosted relays
+    // Verify TLS certs by default; set SMTP_ALLOW_SELF_SIGNED=true only for trusted self-hosted relays
+    tls: { rejectUnauthorized: process.env.SMTP_ALLOW_SELF_SIGNED !== "true" },
     connectionTimeout: 15000,
     greetingTimeout: 15000,
     socketTimeout: 20000,

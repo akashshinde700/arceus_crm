@@ -38,6 +38,7 @@ const VIEWPORTS = [
   { name: "1024x768 tablet landscape", width: 1024, height: 768, full: true },
   { name: "1366x768 laptop", width: 1366, height: 768, full: false },
   { name: "1920x1080 desktop", width: 1920, height: 1080, full: true },
+  { name: "2560x1440 ultrawide", width: 2560, height: 1440, full: false },
 ];
 
 async function expectNoHorizontalScroll(page: import("playwright/test").Page, label: string) {
@@ -139,6 +140,17 @@ test.describe("Navigation chrome per breakpoint", () => {
     await expect(footer).toBeVisible();
     const box = await footer.boundingBox();
     expect(box?.y).toBeGreaterThanOrEqual(700); // near the viewport bottom
+  });
+
+  test("desktop keyboard shortcuts (Alt+1..6 and Alt+B) navigate and toggle sidebar", async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto("/");
+    await page.keyboard.press("Alt+3");
+    await expect(page.getByRole("heading", { level: 1, name: "Pipeline" })).toBeVisible();
+    await page.keyboard.press("Alt+b");
+    await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
+    await page.keyboard.press("Alt+b");
+    await expect(page.getByRole("button", { name: "Collapse" })).toBeVisible();
   });
 });
 

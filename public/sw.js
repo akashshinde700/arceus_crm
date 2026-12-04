@@ -1,18 +1,19 @@
-/* PulseCRM Service Worker - offline-first PWA (v2)
+/* Arceus CRM Service Worker - offline-first PWA (v3)
  * - Static assets: cache-first
  * - API GETs: network-first, cached for offline peek
- *   EXCEPT /api/settings (contains SMTP creds + API keys - never cached)
+ *   EXCEPT sensitive endpoints (/api/settings, /api/auth, /api/webhooks/*)
  * - Pages: network-first with offline fallback to the cached shell
  * - Update lifecycle: new SW waits, notifies open tabs, activates only
  *   when the user accepts the reload (SKIP_WAITING message)
  */
-const VERSION = "v2";
-const CACHE = `pulsecrm-${VERSION}`;
-const RUNTIME = `pulsecrm-runtime-${VERSION}`;
+const VERSION = "v3";
+const CACHE = `arceus-crm-${VERSION}`;
+const RUNTIME = `arceus-crm-runtime-${VERSION}`;
 
 const PRECACHE = [
   "/",
   "/manifest.json",
+  "/icon-96.png",
   "/icon-192.png",
   "/icon-512.png",
   "/icon-maskable-512.png",
@@ -20,8 +21,12 @@ const PRECACHE = [
   "/apple-touch-icon.png",
 ];
 
-/* URLs that must never be read from or written to cache (secrets / volatile) */
-const NEVER_CACHE = ["/api/settings"];
+/* URLs that must never be read from or written to cache (secrets / auth / volatile) */
+const NEVER_CACHE = ["/api/settings", "/api/auth"];
+
+function shouldNeverCache(pathname) {
+  return NEVER_CACHE.includes(pathname) || pathname.startsWith("/api/webhooks/");
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -62,7 +67,7 @@ self.addEventListener("fetch", (event) => {
 
   // API requests: network-first, cache successful GETs for offline peek
   if (url.pathname.startsWith("/api/")) {
-    if (NEVER_CACHE.includes(url.pathname)) {
+    if (shouldNeverCache(url.pathname)) {
       // Sensitive endpoint: network only, never cached
       event.respondWith(fetch(request).catch(() => offlineJson({ error: "offline" })));
       return;
@@ -70,7 +75,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .then((res) => {
-          if (res.ok && !url.searchParams.has("meta")) {
+          if (res.status === 200 && !url.searchParams.has("meta")) {
             const clone = res.clone();
             caches.open(RUNTIME).then((cache) => cache.put(request, clone));
           }
@@ -86,13 +91,17 @@ self.addEventListener("fetch", (event) => {
   }
 
   // Static assets: cache-first
-  if (url.pathname.startsWith("/_next/static") || /\.(png|svg|jpg|jpeg|webp|ico|woff2?)$/.test(url.pathname) || url.pathname.startsWith("/uploads/")) {
+  if (
+    url.pathname.startsWith("/_next/static") ||
+    /\.(png|svg|jpg|jpeg|webp|ico|woff2?)$/.test(url.pathname) ||
+    url.pathname.startsWith("/uploads/")
+  ) {
     event.respondWith(
       caches.match(request).then(
         (cached) =>
           cached ||
           fetch(request).then((res) => {
-            if (res.ok) {
+            if (res.status === 200) {
               const clone = res.clone();
               caches.open(CACHE).then((cache) => cache.put(request, clone));
             }
@@ -107,7 +116,7 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     fetch(request)
       .then((res) => {
-        if (res.ok && request.mode === "navigate") {
+        if (res.status === 200 && request.mode === "navigate") {
           const clone = res.clone();
           caches.open(RUNTIME).then((cache) => cache.put(request, clone));
         }
@@ -122,24 +131,31 @@ self.addEventListener("message", (event) => {
     self.skipWaiting();
   }
   if (event.data && event.data.type === "SHOW_NOTIFICATION") {
-    const { title, body } = event.data;
+    const { title, body, url } = event.data;
     self.registration.showNotification(title, {
       body,
       icon: "/icon-192.png",
       badge: "/icon-192.png",
-      tag: "pulsecrm-reminder",
+      tag: "arceus-crm-reminder",
+      data: { url: url || "/?view=followups" },
     });
   }
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || "/";
   event.waitUntil(
-    self.clients.matchAll({ type: "window" }).then((clientList) => {
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
-        if ("focus" in client) return client.focus();
+        if ("focus" in client) {
+          if ("navigate" in client && targetUrl) {
+            client.navigate(targetUrl).catch(() => {});
+          }
+          return client.focus();
+        }
       }
-      return self.clients.openWindow("/");
+      return self.clients.openWindow(targetUrl);
     })
   );
 });

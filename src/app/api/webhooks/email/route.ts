@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { handleInboundMessage } from "@/lib/auto-reply";
+import { verifyWebhookToken } from "@/lib/auth";
+import { isSafeExternalUrl } from "@/lib/security";
 
 /**
  * Inbound email webhook - turns any inbound-mail bridge into a conversation.
@@ -62,6 +64,9 @@ function extractEmail(raw: string | undefined | null): string | null {
 
 export async function POST(req: NextRequest) {
   try {
+    if (process.env.EMAIL_WEBHOOK_SECRET && !verifyWebhookToken(req, process.env.EMAIL_WEBHOOK_SECRET)) {
+      return NextResponse.json({ error: "Unauthorized webhook caller" }, { status: 401 });
+    }
     const payload = (await req.json().catch(() => null)) as EmailWebhookPayload | null;
     if (!payload) return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
 
@@ -74,7 +79,7 @@ export async function POST(req: NextRequest) {
 
     const text =
       (payload.text || payload.body || (payload.html ? stripHtml(payload.html) : "") || "").trim();
-    const attachments = (payload.attachments || []).filter((a) => a?.url);
+    const attachments = (payload.attachments || []).filter((a) => a?.url && isSafeExternalUrl(a.url));
     const firstMedia = attachments[0] || null;
 
     if (!text && !firstMedia) {

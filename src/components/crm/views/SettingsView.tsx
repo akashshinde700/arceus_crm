@@ -263,67 +263,70 @@ export function SettingsView() {
   // Hydrate local form state once settings arrive (and after each save refetch)
   useEffect(() => {
     if (!settings) return;
-    setCompanyName(settings.companyName || "");
-    setCurrency(settings.currency || "INR");
-    setEmailSignature(settings.emailSignature || "");
-    setSmtpHost(settings.smtpHost || "");
-    setSmtpPort(String(settings.smtpPort || 587));
-    setSmtpSecure(Boolean(settings.smtpSecure));
-    setSmtpUser(settings.smtpUser || "");
-    setSmtpPass(settings.smtpPass || "");
-    setWaUrl(settings.evolutionApiUrl || "");
-    setWaKey(settings.evolutionApiKey || "");
-    setWaInstance(settings.evolutionInstance || "");
-    setAutoOutreachEnabled(Boolean(settings.autoOutreachEnabled));
-    setAutoOutreachEmailSubject(settings.autoOutreachEmailSubject || "");
-    setAutoOutreachEmailBody(settings.autoOutreachEmailBody || "");
-    setAutoOutreachWaBody(settings.autoOutreachWaBody || "");
-    setAutoOutreachMediaUrl(settings.autoOutreachMediaUrl || "");
-    setWaDelayMinSec(String(settings.waDelayMinSec ?? 12));
-    setWaDelayMaxSec(String(settings.waDelayMaxSec ?? 60));
-    setEmailDelayMinSec(String(settings.emailDelayMinSec ?? 3));
-    setEmailDelayMaxSec(String(settings.emailDelayMaxSec ?? 10));
-    setMissedFollowUpDays(String(settings.missedFollowUpDays ?? 10));
-    setFollowUpNudgeWaBody(settings.followUpNudgeWaBody || "");
-    setFollowUpNudgeEmailSubject(settings.followUpNudgeEmailSubject || "");
-    setFollowUpNudgeEmailBody(settings.followUpNudgeEmailBody || "");
-    setNotInterestedCooldownDays(String(settings.notInterestedCooldownDays ?? 10));
-    setIndiamartApiKey(settings.indiamartApiKey || "");
-    setMetaVerifyToken(settings.metaVerifyToken || "");
-    setAppBaseUrl(settings.appBaseUrl || "");
-    setGlmApiKey(settings.glmApiKey || "");
-    setGlmModel(settings.glmModel || "glm-4-flash");
-    setGeminiApiKey(settings.geminiApiKey || "");
-    setNvidiaApiKey(settings.nvidiaApiKey || "");
-    setClaudeApiKey(settings.claudeApiKey || "");
-    setClaudeModel(settings.claudeModel || "claude-3-5-haiku-20241022");
-    setAutoReplyEnabled(Boolean(settings.autoReplyEnabled));
-    setAutoReplyAiEnabled(Boolean(settings.autoReplyAiEnabled));
-    setAutoReplyGreeting(settings.autoReplyGreeting || "");
-    setAutoReplyAwayBody(settings.autoReplyAwayBody || "");
-    setBusinessHoursEnabled(Boolean(settings.businessHoursEnabled));
-    setBusinessHoursStart(String(settings.businessHoursStart ?? 9));
-    setBusinessHoursEnd(String(settings.businessHoursEnd ?? 19));
-    setAutoReplyCooldownMin(String(settings.autoReplyCooldownMin ?? 30));
-    setAiReplyPersona(settings.aiReplyPersona || "");
-    setNotifyOnAutoReply(Boolean(settings.notifyOnAutoReply));
-    setAutoEnrichEnabled(Boolean(settings.autoEnrichEnabled));
-    setAutoEnrichPerTick(String(settings.autoEnrichPerTick ?? 8));
-    setAutoTouchEnabled(Boolean(settings.autoTouchEnabled));
-    setAutoTouchDays(String(settings.autoTouchDays ?? 4));
-    setAutoTouchWaBody(settings.autoTouchWaBody || "");
-    setAutoTouchEmailSubject(settings.autoTouchEmailSubject || "");
-    setAutoTouchEmailBody(settings.autoTouchEmailBody || "");
-    setDailyDigestEnabled(Boolean(settings.dailyDigestEnabled));
-    setAiAgentsAutoRun(Boolean(settings.aiAgentsAutoRun));
-    setAutoIntentEnabled(Boolean(settings.autoIntentEnabled ?? true));
-    setAutoDealEnabled(Boolean(settings.autoDealEnabled ?? true));
-    setAutoReapproachEnabled(Boolean(settings.autoReapproachEnabled ?? true));
-    setAutoReapproachEmailSubject(settings.autoReapproachEmailSubject || "");
-    setAutoReapproachEmailBody(settings.autoReapproachEmailBody || "");
-    setSendWindowEnabled(Boolean(settings.sendWindowEnabled ?? true));
-    setSendWindowStartHour(String(settings.sendWindowStartHour ?? 9));
-    setSendWindowEndHour(String(settings.sendWindowEndHour ?? 21));
+    const t = setTimeout(() => {
+      setCompanyName(settings.companyName || "");
+      setCurrency(settings.currency || "INR");
+      setEmailSignature(settings.emailSignature || "");
+      setSmtpHost(settings.smtpHost || "");
+      setSmtpPort(String(settings.smtpPort || 587));
+      setSmtpSecure(Boolean(settings.smtpSecure));
+      setSmtpUser(settings.smtpUser || "");
+      setSmtpPass(settings.smtpPass || "");
+      setWaUrl(settings.evolutionApiUrl || "");
+      setWaKey(settings.evolutionApiKey || "");
+      setWaInstance(settings.evolutionInstance || "");
+      setAutoOutreachEnabled(Boolean(settings.autoOutreachEnabled));
+      setAutoOutreachEmailSubject(settings.autoOutreachEmailSubject || "");
+      setAutoOutreachEmailBody(settings.autoOutreachEmailBody || "");
+      setAutoOutreachWaBody(settings.autoOutreachWaBody || "");
+      setAutoOutreachMediaUrl(settings.autoOutreachMediaUrl || "");
+      setWaDelayMinSec(String(settings.waDelayMinSec ?? 12));
+      setWaDelayMaxSec(String(settings.waDelayMaxSec ?? 60));
+      setEmailDelayMinSec(String(settings.emailDelayMinSec ?? 3));
+      setEmailDelayMaxSec(String(settings.emailDelayMaxSec ?? 10));
+      setMissedFollowUpDays(String(settings.missedFollowUpDays ?? 10));
+      setFollowUpNudgeWaBody(settings.followUpNudgeWaBody || "");
+      setFollowUpNudgeEmailSubject(settings.followUpNudgeEmailSubject || "");
+      setFollowUpNudgeEmailBody(settings.followUpNudgeEmailBody || "");
+      setNotInterestedCooldownDays(String(settings.notInterestedCooldownDays ?? 10));
+      setIndiamartApiKey(settings.indiamartApiKey || "");
+      setMetaVerifyToken(settings.metaVerifyToken || "");
+      setAppBaseUrl(settings.appBaseUrl || "");
+      setGlmApiKey(settings.glmApiKey || "");
+      setGlmModel(settings.glmModel || "glm-4-flash");
+      setGeminiApiKey(settings.geminiApiKey || "");
+      setNvidiaApiKey(settings.nvidiaApiKey || "");
+      setClaudeApiKey(settings.claudeApiKey || "");
+      setClaudeModel(settings.claudeModel || "claude-3-5-haiku-20241022");
+      setAutoReplyEnabled(Boolean(settings.autoReplyEnabled));
+      setAutoReplyAiEnabled(Boolean(settings.autoReplyAiEnabled));
+      setAutoReplyGreeting(settings.autoReplyGreeting || "");
+      setAutoReplyAwayBody(settings.autoReplyAwayBody || "");
+      setBusinessHoursEnabled(Boolean(settings.businessHoursEnabled));
+      setBusinessHoursStart(String(settings.businessHoursStart ?? 9));
+      setBusinessHoursEnd(String(settings.businessHoursEnd ?? 19));
+      setAutoReplyCooldownMin(String(settings.autoReplyCooldownMin ?? 30));
+      setAiReplyPersona(settings.aiReplyPersona || "");
+      setNotifyOnAutoReply(Boolean(settings.notifyOnAutoReply));
+      setAutoEnrichEnabled(Boolean(settings.autoEnrichEnabled));
+      setAutoEnrichPerTick(String(settings.autoEnrichPerTick ?? 8));
+      setAutoTouchEnabled(Boolean(settings.autoTouchEnabled));
+      setAutoTouchDays(String(settings.autoTouchDays ?? 4));
+      setAutoTouchWaBody(settings.autoTouchWaBody || "");
+      setAutoTouchEmailSubject(settings.autoTouchEmailSubject || "");
+      setAutoTouchEmailBody(settings.autoTouchEmailBody || "");
+      setDailyDigestEnabled(Boolean(settings.dailyDigestEnabled));
+      setAiAgentsAutoRun(Boolean(settings.aiAgentsAutoRun));
+      setAutoIntentEnabled(Boolean(settings.autoIntentEnabled ?? true));
+      setAutoDealEnabled(Boolean(settings.autoDealEnabled ?? true));
+      setAutoReapproachEnabled(Boolean(settings.autoReapproachEnabled ?? true));
+      setAutoReapproachEmailSubject(settings.autoReapproachEmailSubject || "");
+      setAutoReapproachEmailBody(settings.autoReapproachEmailBody || "");
+      setSendWindowEnabled(Boolean(settings.sendWindowEnabled ?? true));
+      setSendWindowStartHour(String(settings.sendWindowStartHour ?? 9));
+      setSendWindowEndHour(String(settings.sendWindowEndHour ?? 21));
+    }, 0);
+    return () => clearTimeout(t);
   }, [settings]);
 
   const putSettings = async (patch: Partial<Settings>): Promise<boolean> => {
@@ -497,7 +500,8 @@ export function SettingsView() {
   };
 
   const testGateway = async () => {
-    if (!waUrl.trim() || !waKey.trim() || !waInstance.trim()) {
+    const hasKey = Boolean(waKey.trim() || settings?.configuredSecrets?.evolutionApiKey);
+    if (!waUrl.trim() || !hasKey || !waInstance.trim()) {
       setWaResult({ ok: false, error: "Fill in the API URL, API key and instance name first." });
       return;
     }
@@ -506,7 +510,7 @@ export function SettingsView() {
     try {
       const res = await apiFetch<WaTestResult>("/api/whatsapp/send", {
         method: "POST",
-        body: JSON.stringify({ url: waUrl.trim(), apiKey: waKey.trim(), instance: waInstance.trim() }),
+        body: JSON.stringify({ url: waUrl.trim(), apiKey: waKey.trim() || undefined, instance: waInstance.trim(), useSavedKey: !waKey.trim() }),
       });
       setWaResult(res);
     } catch (e) {
@@ -717,7 +721,7 @@ export function SettingsView() {
                     type="password"
                     value={smtpPass}
                     onChange={(e) => setSmtpPass(e.target.value)}
-                    placeholder="App password"
+                    placeholder={settings?.configuredSecrets?.smtpPass ? "Configured (leave blank to keep)" : "App password"}
                   />
                 </Field>
                 <Field label="Port" htmlFor="smtp-port" hint="587 = STARTTLS, 465 = SSL/TLS">
@@ -744,18 +748,18 @@ export function SettingsView() {
                       placeholder="Test email to... (optional)"
                       className="flex-1"
                     />
-                    <Button variant="outline" onClick={testSmtp} disabled={testingSmtp || !smtpHost.trim() || !smtpUser.trim() || !smtpPass}>
+                    <Button variant="outline" onClick={testSmtp} disabled={testingSmtp || !smtpHost.trim() || !smtpUser.trim() || (!smtpPass && !settings?.configuredSecrets?.smtpPass)}>
                       {testingSmtp ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                       Send test
                     </Button>
                   </div>
                 </div>
               </div>
-              <Alert className={smtpHost && smtpUser && smtpPass ? "border-emerald-500/30 bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300" : "border-amber-500/30 bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300"}>
-                {smtpHost && smtpUser && smtpPass ? <CheckCircle2 className="h-4 w-4" /> : <Info className="h-4 w-4" />}
-                <AlertTitle>{smtpHost && smtpUser && smtpPass ? "Real delivery is ON" : "SMTP is optional"}</AlertTitle>
+              <Alert className={smtpHost && smtpUser && (smtpPass || settings?.configuredSecrets?.smtpPass) ? "border-emerald-500/30 bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300" : "border-amber-500/30 bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300"}>
+                {smtpHost && smtpUser && (smtpPass || settings?.configuredSecrets?.smtpPass) ? <CheckCircle2 className="h-4 w-4" /> : <Info className="h-4 w-4" />}
+                <AlertTitle>{smtpHost && smtpUser && (smtpPass || settings?.configuredSecrets?.smtpPass) ? "Real delivery is ON" : "SMTP is optional"}</AlertTitle>
                 <AlertDescription>
-                  {smtpHost && smtpUser && smtpPass
+                  {smtpHost && smtpUser && (smtpPass || settings?.configuredSecrets?.smtpPass)
                     ? "Emails will be delivered for real via SMTP. Failed sends are logged in the outbox with the error."
                     : "Emails are logged in the outbox in demo mode. Fill host, user and password above to deliver real emails."}
                 </AlertDescription>
@@ -786,7 +790,7 @@ export function SettingsView() {
                   type="password"
                   value={waKey}
                   onChange={(e) => setWaKey(e.target.value)}
-                  placeholder="Your Evolution API key"
+                  placeholder={settings?.configuredSecrets?.evolutionApiKey ? "Configured (leave blank to keep)" : "Your Evolution API key"}
                 />
               </Field>
               <Field label="Instance" htmlFor="wa-instance">
@@ -853,7 +857,7 @@ export function SettingsView() {
                     aria-label="GLM API key (Zhipu BigModel)"
                     value={glmApiKey}
                     onChange={(e) => setGlmApiKey(e.target.value)}
-                    placeholder="Paste your BigModel key"
+                    placeholder={settings?.configuredSecrets?.glmApiKey ? "Configured (leave blank to keep)" : "Paste your BigModel key"}
                   />
                 </Field>
                 <Field
@@ -880,7 +884,7 @@ export function SettingsView() {
                     aria-label="Google Gemini API key"
                     value={geminiApiKey}
                     onChange={(e) => setGeminiApiKey(e.target.value)}
-                    placeholder="Paste your Gemini key"
+                    placeholder={settings?.configuredSecrets?.geminiApiKey ? "Configured (leave blank to keep)" : "Paste your Gemini key"}
                   />
                 </Field>
                 <Field
@@ -894,7 +898,7 @@ export function SettingsView() {
                     aria-label="NVIDIA API key"
                     value={nvidiaApiKey}
                     onChange={(e) => setNvidiaApiKey(e.target.value)}
-                    placeholder="Paste your NVIDIA key"
+                    placeholder={settings?.configuredSecrets?.nvidiaApiKey ? "Configured (leave blank to keep)" : "Paste your NVIDIA key"}
                   />
                 </Field>
                 <Field
@@ -908,7 +912,7 @@ export function SettingsView() {
                     aria-label="Claude API key (Anthropic)"
                     value={claudeApiKey}
                     onChange={(e) => setClaudeApiKey(e.target.value)}
-                    placeholder="Paste your Claude key"
+                    placeholder={settings?.configuredSecrets?.claudeApiKey ? "Configured (leave blank to keep)" : "Paste your Claude key"}
                   />
                 </Field>
                 <Field

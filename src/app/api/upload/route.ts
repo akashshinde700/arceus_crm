@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { mkdir, writeFile } from "fs/promises";
 import path from "path";
+import { safeExtForMime } from "@/lib/security";
 
 /**
  * Media upload endpoint - powers media on WhatsApp, Email and Bulk campaigns.
@@ -13,15 +14,14 @@ export const runtime = "nodejs";
 
 const MAX_BYTES = 15 * 1024 * 1024; // 15MB (WhatsApp media limit is 16MB)
 
-const ALLOWED_PREFIXES = ["image/", "video/", "audio/", "application/pdf", "application/msword", "application/vnd.openxmlformats", "application/vnd.ms-excel", "application/vnd.ms-powerpoint", "application/zip", "text/csv", "text/plain"];
-
-function sanitizeName(name: string): string {
-  return name
+function sanitizeBaseName(name: string): string {
+  const stem = name.replace(/\.[^.]+$/, "");
+  return stem
     .normalize("NFKD")
     .replace(/[^a-zA-Z0-9._-]+/g, "-")
     .replace(/-+/g, "-")
     .replace(/^-|-$/g, "")
-    .slice(-80) || "file";
+    .slice(-60) || "file";
 }
 
 export async function POST(req: NextRequest) {
@@ -37,16 +37,17 @@ export async function POST(req: NextRequest) {
     if (file.size > MAX_BYTES) {
       return NextResponse.json({ error: `File too large (max ${Math.round(MAX_BYTES / 1024 / 1024)}MB)` }, { status: 413 });
     }
-    const mime = file.type || "application/octet-stream";
-    if (!ALLOWED_PREFIXES.some((p) => mime.startsWith(p))) {
-      return NextResponse.json({ error: `Unsupported file type: ${mime}` }, { status: 415 });
+    const mime = (file.type || "").split(";")[0].trim().toLowerCase();
+    const ext = safeExtForMime(mime);
+    if (!ext) {
+      return NextResponse.json({ error: `Unsupported or unsafe file type: ${mime || "unknown"}` }, { status: 415 });
     }
 
     const dir = path.join(process.cwd(), "public", "uploads");
     await mkdir(dir, { recursive: true });
 
-    const safe = sanitizeName(file.name || "file");
-    const stored = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}-${safe}`;
+    const safe = sanitizeBaseName(file.name || "file");
+    const stored = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}-${safe}.${ext}`;
     const bytes = Buffer.from(await file.arrayBuffer());
     await writeFile(path.join(dir, stored), bytes);
 

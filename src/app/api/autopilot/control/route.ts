@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { invalidatePauseCache } from "@/lib/scheduler";
 
 /**
  * AUTOPILOT CONTROL - the master kill-switch endpoint.
@@ -26,6 +27,7 @@ export async function POST(req: NextRequest) {
       update: { autopilotPaused: paused },
       create: { id: "default", autopilotPaused: paused },
     });
+    invalidatePauseCache();
 
     await db.notification
       .create({

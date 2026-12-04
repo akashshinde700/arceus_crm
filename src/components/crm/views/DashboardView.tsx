@@ -184,8 +184,11 @@ export function DashboardView() {
   const dueRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const h = new Date().getHours();
-    setGreeting(h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening");
+    const t = setTimeout(() => {
+      const h = new Date().getHours();
+      setGreeting(h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening");
+    }, 0);
+    return () => clearTimeout(t);
   }, []);
 
   const currentUser = useMemo(() => {

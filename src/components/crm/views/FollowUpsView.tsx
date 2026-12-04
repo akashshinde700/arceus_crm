@@ -355,7 +355,10 @@ export function FollowUpsView() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    setNotif("Notification" in window ? Notification.permission : "unsupported");
+    const t = setTimeout(() => {
+      setNotif("Notification" in window ? Notification.permission : "unsupported");
+    }, 0);
+    return () => clearTimeout(t);
   }, []);
 
   const enableReminders = async () => {

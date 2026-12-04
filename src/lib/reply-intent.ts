@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { aiChat, AiMessage, extractJson } from "@/lib/ai-router";
+import { aiChat, type AiMessage, extractJson } from "@/lib/ai-router";
 
 /**
  * REPLY INTENT AUTOPILOT - the pipeline that moves itself.

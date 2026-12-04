@@ -331,6 +331,7 @@ export interface Settings {
   autoReplyCooldownMin: number;
   aiReplyPersona: string;
   notifyOnAutoReply: boolean;
+  configuredSecrets?: Record<string, boolean>;
 }
 
 export interface GeneratedLead {

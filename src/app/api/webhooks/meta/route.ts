@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { enrollAutoOutreach } from "@/lib/automations";
+import { verifyMetaSignature } from "@/lib/auth";
 
 /**
  * Meta (Facebook) Lead Ads real-time webhook.
@@ -47,7 +48,14 @@ interface MetaLeadgenPayload {
 
 export async function POST(req: NextRequest) {
   try {
-    const payload = (await req.json()) as MetaLeadgenPayload;
+    const rawBody = await req.text();
+    if (process.env.META_APP_SECRET) {
+      const sig = req.headers.get("x-hub-signature-256");
+      if (!verifyMetaSignature(rawBody, sig, process.env.META_APP_SECRET)) {
+        return NextResponse.json({ error: "Invalid X-Hub-Signature-256" }, { status: 401 });
+      }
+    }
+    const payload = JSON.parse(rawBody) as MetaLeadgenPayload;
     if (payload.object !== "page") {
       return NextResponse.json({ received: true, imported: 0 });
     }

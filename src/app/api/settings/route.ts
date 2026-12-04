@@ -1,12 +1,37 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 
+const SECRET_KEYS = [
+  "smtpPass",
+  "evolutionApiKey",
+  "indiamartApiKey",
+  "metaVerifyToken",
+  "glmApiKey",
+  "geminiApiKey",
+  "nvidiaApiKey",
+  "claudeApiKey",
+] as const;
+
+type SecretKey = (typeof SECRET_KEYS)[number];
+
+/** Never return raw secrets to the browser; return "" + a boolean map of configured secrets. */
+export function sanitizeSettings<T extends Record<string, unknown>>(row: T): T & { configuredSecrets: Record<SecretKey, boolean> } {
+  const configuredSecrets = {} as Record<SecretKey, boolean>;
+  const copy = { ...row } as Record<string, unknown>;
+  for (const key of SECRET_KEYS) {
+    const val = String(copy[key] || "").trim();
+    configuredSecrets[key] = val.length > 0;
+    copy[key] = "";
+  }
+  return { ...(copy as T), configuredSecrets };
+}
+
 export async function GET() {
   let settings = await db.settings.findUnique({ where: { id: "default" } });
   if (!settings) {
     settings = await db.settings.create({ data: { id: "default" } });
   }
-  return NextResponse.json(settings);
+  return NextResponse.json(sanitizeSettings(settings));
 }
 
 export async function PUT(req: NextRequest) {
@@ -15,16 +40,31 @@ export async function PUT(req: NextRequest) {
     const data: Record<string, unknown> = {};
     for (const key of [
       "companyName", "currency", "emailSignature", "waDefaultTemplate",
-      "evolutionApiUrl", "evolutionApiKey", "evolutionInstance",
-      "smtpHost", "smtpUser", "smtpPass",
+      "evolutionApiUrl", "evolutionInstance",
+      "smtpHost", "smtpUser",
       "autoOutreachEmailSubject", "autoOutreachEmailBody", "autoOutreachWaBody", "autoOutreachMediaUrl",
       "followUpNudgeWaBody", "followUpNudgeEmailSubject", "followUpNudgeEmailBody",
-      "indiamartApiKey", "metaVerifyToken", "appBaseUrl",
-      "glmApiKey", "glmModel", "geminiApiKey", "nvidiaApiKey", "claudeApiKey", "claudeModel",
+      "appBaseUrl",
+      "glmModel", "claudeModel",
       "autoReplyGreeting", "autoReplyAwayBody", "aiReplyPersona",
     ]) {
       if (key in body) data[key] = body[key] ?? "";
     }
+
+    // Secret fields: only overwrite if a new non-empty, non-masked value is supplied,
+    // or if explicitly listed in `clearSecrets`.
+    const clearSecrets = Array.isArray(body.clearSecrets) ? new Set<string>(body.clearSecrets) : new Set<string>();
+    for (const key of SECRET_KEYS) {
+      if (clearSecrets.has(key)) {
+        data[key] = "";
+      } else if (key in body && typeof body[key] === "string") {
+        const val = body[key].trim();
+        if (val && !val.startsWith("••••")) {
+          data[key] = val;
+        }
+      }
+    }
+
     // SMTP port / TLS toggle need type coercion (they are not strings)
     if ("smtpPort" in body) data.smtpPort = Math.max(1, Math.min(65535, Number(body.smtpPort) || 587));
     if ("smtpSecure" in body) data.smtpSecure = Boolean(body.smtpSecure);
@@ -51,8 +91,12 @@ export async function PUT(req: NextRequest) {
     if ("autoReplyCooldownMin" in body) data.autoReplyCooldownMin = Math.max(1, Math.min(720, Number(body.autoReplyCooldownMin) || 30));
     // Delay bounds (humanized sending) vs day-based windows: different clamps
     for (const key of ["waDelayMinSec", "waDelayMaxSec", "emailDelayMinSec", "emailDelayMaxSec"]) {
-      if (key in body) data[key] = Math.max(1, Math.min(3600, Number(body[key]) || 10));
+      if (key in body) data[key] = Math.max(1, Math.min(3600, Number(body.waDelayMinSec ?? body[key]) || 10));
     }
+    if ("waDelayMinSec" in body) data.waDelayMinSec = Math.max(1, Math.min(3600, Number(body.waDelayMinSec) || 15));
+    if ("waDelayMaxSec" in body) data.waDelayMaxSec = Math.max(1, Math.min(3600, Number(body.waDelayMaxSec) || 45));
+    if ("emailDelayMinSec" in body) data.emailDelayMinSec = Math.max(1, Math.min(3600, Number(body.emailDelayMinSec) || 10));
+    if ("emailDelayMaxSec" in body) data.emailDelayMaxSec = Math.max(1, Math.min(3600, Number(body.emailDelayMaxSec) || 30));
     for (const key of ["missedFollowUpDays", "notInterestedCooldownDays"]) {
       if (key in body) data[key] = Math.max(1, Math.min(90, Number(body[key]) || 10));
     }
@@ -68,7 +112,7 @@ export async function PUT(req: NextRequest) {
       update: data,
       create: { id: "default", ...data },
     });
-    return NextResponse.json(settings);
+    return NextResponse.json(sanitizeSettings(settings));
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Failed to save" }, { status: 500 });
   }

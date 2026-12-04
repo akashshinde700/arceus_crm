@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { enrollAutoOutreach } from "@/lib/automations";
+import { dedupeIdentity, findExistingDuplicate } from "@/lib/dedupe";
 
 /**
  * Bulk lead import - paste rows from a Google Maps scraper CSV (or any source).
@@ -20,6 +21,19 @@ export async function POST(req: NextRequest) {
       const name = (row.name || row.company || "").trim();
       if (!name) {
         skipped.push("(empty name)");
+        continue;
+      }
+      const dupe = await findExistingDuplicate(
+        dedupeIdentity({
+          name,
+          email: row.email || null,
+          phone: row.phone ? String(row.phone) : null,
+          company: row.company || null,
+          city: row.city || null,
+        })
+      );
+      if (dupe) {
+        skipped.push(name);
         continue;
       }
       const contact = await db.contact.create({

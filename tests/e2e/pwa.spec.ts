@@ -20,6 +20,8 @@ test.describe("PWA assets", () => {
     expect(manifest.start_url).toBe("/");
     expect(manifest.scope).toBe("/");
     expect(manifest.display).toBe("standalone");
+    expect(manifest.display_override).toContain("window-controls-overlay");
+    expect(manifest.launch_handler?.client_mode).toContain("focus-existing");
     // "any" keeps tablet landscape usable
     expect(manifest.orientation).toBe("any");
     expect(manifest.theme_color).toMatch(/^#/);
@@ -59,7 +61,9 @@ test.describe("PWA assets", () => {
     expect(body).toContain("SW_UPDATE_READY");
     // secrets (SMTP creds / API keys) must never be cached
     expect(body).toContain("/api/settings");
+    expect(body).toContain("/api/auth");
     expect(body).toContain("NEVER_CACHE");
+    expect(body).toContain("arceus-crm");
     // offline fallback for navigations
     expect(body).toContain('caches.match("/")');
   });

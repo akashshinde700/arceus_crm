@@ -215,22 +215,25 @@ function SplitDialog({
   // Reset form state and fetch fresh scope counts every time the dialog opens.
   useEffect(() => {
     if (!open) return;
-    setScope("NEW");
-    onResult(null);
-    setSplitError(null);
-    setCounts(null);
-    setCountsError(null);
-    setSelectedIds(members.filter((m) => m.active).map((m) => m.id));
     let cancelled = false;
-    apiFetch<{ scopes: ScopeCounts }>("/api/contacts/distribute")
-      .then((d) => {
-        if (!cancelled) setCounts(d.scopes);
-      })
-      .catch((e) => {
-        if (!cancelled) setCountsError(e instanceof Error ? e.message : "Could not load lead counts.");
-      });
+    const t = setTimeout(() => {
+      setScope("NEW");
+      onResult(null);
+      setSplitError(null);
+      setCounts(null);
+      setCountsError(null);
+      setSelectedIds(members.filter((m) => m.active).map((m) => m.id));
+      apiFetch<{ scopes: ScopeCounts }>("/api/contacts/distribute")
+        .then((d) => {
+          if (!cancelled) setCounts(d.scopes);
+        })
+        .catch((e) => {
+          if (!cancelled) setCountsError(e instanceof Error ? e.message : "Could not load lead counts.");
+        });
+    }, 0);
     return () => {
       cancelled = true;
+      clearTimeout(t);
     };
   }, [open]); // reset + refetch counts only on open; members may refetch mid-dialog without resetting the result view
 

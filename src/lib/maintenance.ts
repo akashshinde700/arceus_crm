@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { nightlyDedupeScan } from "@/lib/dedupe";
-import { mkdirSync, copyFileSync, readdirSync, unlinkSync } from "node:fs";
+import { mkdirSync, copyFileSync, readdirSync, unlinkSync, writeFileSync, existsSync } from "node:fs";
 import path from "node:path";
 
 /**
@@ -169,31 +169,68 @@ function istDayStamp(d = new Date()): string {
 
 /* ------------------------- NIGHTLY DB BACKUP ------------------------- */
 
-function dbFilePath(): string {
-  // db/custom.db relative to the project root (matches DATABASE_URL)
-  return path.join(process.cwd(), "db", "custom.db");
+function sqlitePathFromEnv(): string | null {
+  const url = (process.env.DATABASE_URL || "").trim();
+  if (!url.startsWith("file:")) return null;
+  const rel = url.slice("file:".length).split("?")[0];
+  return path.isAbsolute(rel) ? rel : path.resolve(process.cwd(), rel);
 }
 
-/** Rotating SQLite backup - VACUUM INTO gives a consistent snapshot; falls
- *  back to a plain file copy when the SQLite build lacks VACUUM INTO. */
+/**
+ * Rotating nightly backup (last 7 kept):
+ * - SQLite (`DATABASE_URL=file:...`): consistent VACUUM INTO / file copy
+ * - MySQL (`DATABASE_URL=mysql://...`): portable JSON snapshot of core CRM tables
+ */
 async function takeBackup(): Promise<boolean> {
   try {
     const dir = path.join(process.cwd(), "db", "backups");
     mkdirSync(dir, { recursive: true });
     const stamp = istDayStamp();
-    const target = path.join(dir, `custom-${stamp}.db`);
+    const sqlitePath = sqlitePathFromEnv();
 
-    try {
-      // consistent snapshot (also compacts the file)
-      await db.$executeRawUnsafe(`VACUUM INTO '${target.replace(/'/g, "")}'`);
-    } catch {
-      copyFileSync(dbFilePath(), target);
+    if (sqlitePath) {
+      const target = path.join(dir, `custom-${stamp}.db`);
+      try {
+        await db.$executeRawUnsafe(`VACUUM INTO '${target.replace(/'/g, "")}'`);
+      } catch {
+        if (!existsSync(sqlitePath)) return false;
+        copyFileSync(sqlitePath, target);
+      }
+      console.log(`[maintenance] SQLite backup taken: ${target}`);
+    } else {
+      const target = path.join(dir, `snapshot-${stamp}.json`);
+      const [contacts, deals, campaigns, followUps, clients, settings] = await Promise.all([
+        db.contact.findMany({ take: 5000 }),
+        db.deal.findMany({ take: 5000 }),
+        db.campaign.findMany({ take: 1000 }),
+        db.followUp.findMany({ take: 5000 }),
+        db.clientProfile.findMany({ take: 1000 }),
+        db.settings.findUnique({ where: { id: "default" } }),
+      ]);
+      const sanitizedSettings = settings
+        ? {
+            ...settings,
+            smtpPass: "",
+            evolutionApiKey: "",
+            indiamartApiKey: "",
+            metaVerifyToken: "",
+            glmApiKey: "",
+            geminiApiKey: "",
+            nvidiaApiKey: "",
+            claudeApiKey: "",
+          }
+        : null;
+      writeFileSync(
+        target,
+        JSON.stringify({ exportedAt: new Date().toISOString(), contacts, deals, campaigns, followUps, clients, settings: sanitizedSettings }, null, 2)
+      );
+      console.log(`[maintenance] MySQL JSON snapshot taken: ${target}`);
     }
 
     // rotate: keep the newest BACKUP_KEEP files
     try {
       const files = readdirSync(dir)
-        .filter((f) => f.startsWith("custom-") && f.endsWith(".db"))
+        .filter((f) => (f.startsWith("custom-") && f.endsWith(".db")) || (f.startsWith("snapshot-") && f.endsWith(".json")))
         .sort();
       while (files.length > BACKUP_KEEP) {
         unlinkSync(path.join(dir, files.shift() as string));
@@ -201,7 +238,6 @@ async function takeBackup(): Promise<boolean> {
     } catch {
       // rotation is best-effort
     }
-    console.log(`[maintenance] backup taken: ${target}`);
     return true;
   } catch (e) {
     console.error("[maintenance] backup failed:", e);
@@ -305,8 +341,10 @@ export async function runNightlyMaintenance(): Promise<MaintenanceResult> {
         doNotContact: false,
         createdAt: { lt: deadCutoff },
         enrichAttempts: { gte: 3 },
-        OR: [{ email: null }, { email: "" }],
-        AND: [{ OR: [{ phone: null }, { phone: "" }] }],
+        AND: [
+          { OR: [{ email: null }, { email: "" }] },
+          { OR: [{ phone: null }, { phone: "" }] },
+        ],
       },
       select: { id: true, tags: true },
       take: 200,

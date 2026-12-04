@@ -1,8 +1,9 @@
 import { db } from "@/lib/db";
-import { aiChat, AiMessage, extractJson } from "@/lib/ai-router";
+import { aiChat, type AiMessage, extractJson } from "@/lib/ai-router";
 import { webSearch } from "@/lib/web-search";
 import { enrollAutoOutreach } from "@/lib/automations";
 import { normalizeEmail, normalizePhone } from "@/lib/dedupe";
+import { isSafeExternalUrl } from "@/lib/security";
 
 /**
  * Universal Autopilot Enrichment Engine.
@@ -75,6 +76,7 @@ const IN_PHONE_RE = /(?:\+91[-\s]?|91[-\s]?|0)?[6-9]\d{4}[-\s]?\d{5}/g;
 
 export async function scrapeContactWebsite(url: string): Promise<{ email: string | null; phone: string | null }> {
   const out: { email: string | null; phone: string | null } = { email: null, phone: null };
+  if (!isSafeExternalUrl(url)) return out;
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
@@ -185,23 +187,25 @@ export async function tickEnrichment(opts?: { limit?: number }): Promise<EnrichS
         await new Promise((r) => setTimeout(r, 800));
       }
 
-      if (!collected.length) {
+      if (!collected.length && !c.website) {
         await db.contact.update({ where: { id: c.id }, data: { enrichAttempts: { increment: 1 }, enrichedAt: new Date() } });
         result.skipped++;
         continue;
       }
 
-      const digest = collected
-        .slice(0, 12)
-        .map((r, i) => `[${i + 1}] ${r.name}\nURL: ${r.url}\n${r.snippet}`)
-        .join("\n\n")
-        .slice(0, 6000);
+      let extracted: EnrichItem | null = null;
+      if (collected.length > 0) {
+        const digest = collected
+          .slice(0, 12)
+          .map((r, i) => `[${i + 1}] ${r.name}\nURL: ${r.url}\n${r.snippet}`)
+          .join("\n\n")
+          .slice(0, 6000);
 
-      const messages: AiMessage[] = [
-        { role: "system", content: ENRICH_SYSTEM },
-        {
-          role: "user",
-          content: `Find the PUBLIC business contact details of this business:
+        const messages: AiMessage[] = [
+          { role: "system", content: ENRICH_SYSTEM },
+          {
+            role: "user",
+            content: `Find the PUBLIC business contact details of this business:
 Business: ${brand}
 City: ${city}
 Address so far: ${c.address || "unknown"}
@@ -216,15 +220,15 @@ Rules:
 ${digest}
 
 Respond with JSON only: {"email": string|null, "phone": string|null, "website": string|null, "address": string|null, "sourceUrl": string|null}`,
-        },
-      ];
+          },
+        ];
 
-      let extracted: EnrichItem | null = null;
-      for (let attempt = 0; attempt < 2 && !extracted; attempt++) {
-        const routed = await aiChat(messages, { temperature: 0.1, maxTokens: 700 });
-        if (routed.ok) {
-          const parsed = extractJson<EnrichItem>(routed.content);
-          if (parsed) extracted = parsed;
+        for (let attempt = 0; attempt < 2 && !extracted; attempt++) {
+          const routed = await aiChat(messages, { temperature: 0.1, maxTokens: 700 });
+          if (routed.ok) {
+            const parsed = extractJson<EnrichItem>(routed.content);
+            if (parsed) extracted = parsed;
+          }
         }
       }
 
@@ -246,7 +250,7 @@ Respond with JSON only: {"email": string|null, "phone": string|null, "website": 
       // WEBSITE FALLBACK: search + AI found nothing but the lead has a site -
       // fetch the site directly and pull email/phone out of the HTML.
       const site = (c.website || (extracted?.website?.startsWith("http") ? extracted.website : "") || "").trim();
-      if (!data.email && !data.phone && site) {
+      if (!data.email && !data.phone && site && isSafeExternalUrl(site)) {
         const scraped = await scrapeContactWebsite(site);
         if (scraped.email && !c.email) {
           data.email = scraped.email;
