@@ -1,15 +1,13 @@
-🚀 Arceus CRM — Complete Zero-to-End System Walkthrough (9-Min Hinglish Masterclass + Full Written Handbook)
+Arceus CRM — Full-Screen User Walkthrough (Hinglish)
 
-Is walkthrough mein humne poore Arceus CRM ko zero se end tak cover kiya hai:
-• 20-Model MySQL + Prisma architecture aur 60-second background scheduler
-• Dashboard + Autopilot Health Engine + Force Tick
-• Leads Directory, Round-Robin Split, CSV/IndiaMART Import, AI Scraper (Obscura), Dedupe & Enrichment
-• Clients B2B Lead-Gen Agency Portal, city rotation, daily caps & 3-failure circuit breaker
-• AI Hunter + 4 Autonomous AI Team Agents (Riya SDR, Arjun Follow-up, Meera Analyst, Dev Support)
-• Unified WhatsApp + Email Inbox, Auto-Reply Rules (Regex/Keywords) & Intent Classifier (doNotContact lock)
-• Bulk Campaigns with humanized jitter queue, bounce suppression & Quiet Hours (09:00–21:00 IST) auto-resume
-• 9-Stage Manufacturing Pipeline + Machine Catalog + Follow-up escalation
-• Security hardening: Secret masking in GET /api/settings, HMAC session auth, SSRF guard & 5-provider Multi-AI fallback
-• Unified Desktop + Tablet + Mobile PWA (Ctrl/Cmd+K, Alt+1..6, Alt+B, manifest shortcuts, SW v3)
+Dekhiye kaise ek hi CRM mein aap apni poori sales aur lead-generation team chala sakte hain — bilkul simple aur user-friendly andaaz mein:
+• Dashboard par aaj ke follow-ups, Autopilot status aur zaroori alerts
+• Leads mein search, Round-Robin team split, direct Call/Email aur Excel/IndiaMART/AI Lead Search
+• Clients workspace mein har client ke liye alag Autopilot aur city rotation
+• AI Hunter aur 4 AI Team helpers (Riya, Arjun, Meera, Dev)
+• Unified WhatsApp + Email Inbox, 1-click AI Draft aur Smart Auto-Replies
+• Personalized Bulk Campaigns (9 AM – 9 PM natural sending pace)
+• 9-Stage Sales Pipeline aur on-time Follow-up reminders
+• Computer, Tablet aur Mobile phone par installable app
 
-Watch the full 9m02s walkthrough video (brag-output/brag.mp4) and read the complete module-by-module guide in docs/COMPLETE-SYSTEM-GUIDE.md & docs/PWA-SUPPORT.md.
+Full-screen walkthrough: brag-output/brag.mp4
