@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import ZAI from "z-ai-web-dev-sdk";
+import { webSearch } from "@/lib/web-search";
 import { aiChat, extractJson, type AiMessage } from "@/lib/ai-router";
 import { scrapeLeads } from "@/lib/lead-scraper";
 import { noteClientHuntFailure, noteClientHuntSuccess } from "@/lib/autopilot-health";
@@ -92,21 +92,16 @@ async function searchSiteData(website: string): Promise<{ snippets: string[]; so
   ];
   const snippets: string[] = [];
   const sources: string[] = [];
-  try {
-    const zai = await ZAI.create();
-    for (const q of queries) {
-      try {
-        const result = await zai.functions.invoke("web_search", { query: q, num: 8 });
-        for (const r of result || []) {
-          if (r?.snippet) snippets.push(`${r.name || ""} (${r.url || ""}): ${r.snippet}`);
-          if (r?.url && !sources.includes(r.url)) sources.push(r.url);
-        }
-      } catch {
-        // single query failing is fine
+  for (const q of queries) {
+    try {
+      const result = await webSearch(q, 8);
+      for (const r of result) {
+        if (r?.snippet) snippets.push(`${r.name || ""} (${r.url || ""}): ${r.snippet}`);
+        if (r?.url && !sources.includes(r.url)) sources.push(r.url);
       }
+    } catch {
+      // single query failing is fine
     }
-  } catch {
-    // SDK unavailable
   }
   return { snippets: snippets.slice(0, 60), sources: sources.slice(0, 40) };
 }
@@ -387,10 +382,9 @@ function isPlausiblePhone(p: string | null | undefined): p is string {
 async function enrichSearch(query: string, num = 8): Promise<{ name: string; url: string; snippet: string }[]> {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const zai = await ZAI.create();
-      const result = await zai.functions.invoke("web_search", { query, num });
-      if (result?.length) {
-        return result.map((r) => ({ name: r.name || "", url: r.url || "", snippet: r.snippet || "" }));
+      const items = await webSearch(query, num);
+      if (items.length) {
+        return items.map((r) => ({ name: r.name || "", url: r.url || "", snippet: r.snippet || "" }));
       }
     } catch {
       // retry after a short backoff

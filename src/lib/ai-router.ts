@@ -55,6 +55,7 @@ async function postJson(url: string, headers: Record<string, string>, payload: u
 async function callSdk(messages: AiMessage[]): Promise<string> {
   const zai = await ZAI.create();
   const completion = await zai.chat.completions.create({
+    model: "glm-4.5-flash",
     messages: messages.map((m, i) => ({
       role: m.role === "system" && i === 0 ? "assistant" : m.role,
       content: m.content,
@@ -69,15 +70,18 @@ async function callSdk(messages: AiMessage[]): Promise<string> {
   return content;
 }
 
-/* ---------------- Provider: Zhipu GLM (open.bigmodel.cn) ---------------- */
+/* ---------------- Provider: Zhipu GLM (api.z.ai / open.bigmodel.cn) ---------------- */
 
 async function callGlm(key: string, model: string, messages: AiMessage[], maxTokens: number): Promise<string> {
+  // z.ai keys are "<id>.<secret>"; bigmodel.cn keys are plain hex
+  const base = key.includes(".") ? "https://api.z.ai/api/paas/v4" : "https://open.bigmodel.cn/api/paas/v4";
   const res = await postJson(
-    "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    `${base}/chat/completions`,
     { Authorization: `Bearer ${key}` },
     { model, messages, temperature: 0.4, max_tokens: maxTokens }
   );
-  const content = (res.json as never as { choices?: { message?: { content?: string } }[] })?.choices?.[0]?.message?.content;
+  const msg = (res.json as never as { choices?: { message?: { content?: string; reasoning_content?: string } }[] })?.choices?.[0]?.message;
+  const content = msg?.content || msg?.reasoning_content;
   if (!res.ok || !content) throw new Error(`GLM HTTP ${res.status}: ${res.text.slice(0, 140)}`);
   return content;
 }

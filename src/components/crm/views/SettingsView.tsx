@@ -845,7 +845,7 @@ export function SettingsView() {
                 <Field
                   label="GLM API key (Zhipu BigModel)"
                   htmlFor="glm-key"
-                  hint="Free tier key from open.bigmodel.cn - used FIRST for all AI (hunting, scoring, auto-replies)"
+                  hint="Key from api.z.ai or open.bigmodel.cn - used FIRST for all AI (hunting, scoring, auto-replies)"
                 >
                   <Input
                     id="glm-key"

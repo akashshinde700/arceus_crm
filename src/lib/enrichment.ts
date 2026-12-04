@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { aiChat, AiMessage, extractJson } from "@/lib/ai-router";
-import ZAI from "z-ai-web-dev-sdk";
+import { webSearch } from "@/lib/web-search";
 import { enrollAutoOutreach } from "@/lib/automations";
 import { normalizeEmail, normalizePhone } from "@/lib/dedupe";
 
@@ -51,10 +51,9 @@ function isPlausiblePhone(p: string | null | undefined): p is string {
 async function enrichSearch(query: string, num = 8): Promise<{ name: string; url: string; snippet: string }[]> {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const zai = await ZAI.create();
-      const result = await zai.functions.invoke("web_search", { query, num });
-      if (result?.length) {
-        return result.map((r) => ({ name: r.name || "", url: r.url || "", snippet: r.snippet || "" }));
+      const items = await webSearch(query, num);
+      if (items.length) {
+        return items.map((r) => ({ name: r.name || "", url: r.url || "", snippet: r.snippet || "" }));
       }
     } catch {
       // retry after a short backoff

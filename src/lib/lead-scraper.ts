@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import ZAI from "z-ai-web-dev-sdk";
+import { webSearch } from "@/lib/web-search";
 import { aiChat, extractJson, type AiMessage } from "@/lib/ai-router";
 
 /**
@@ -95,14 +95,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Single web search call. Never throws - returns [] on failure. */
 async function webSearchOnce(query: string, num = 8): Promise<SearchItem[]> {
   try {
-    const zai = await ZAI.create();
-    const result = await zai.functions.invoke("web_search", { query, num });
-    return (result || []).map((r) => ({
-      url: r.url,
-      name: r.name,
-      snippet: r.snippet || "",
-      host_name: r.host_name || "",
-    }));
+    return await webSearch(query, num);
   } catch {
     return [];
   }

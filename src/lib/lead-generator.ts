@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import ZAI from "z-ai-web-dev-sdk";
+import { webSearch } from "@/lib/web-search";
 import { aiChat, extractJson, type AiMessage } from "@/lib/ai-router";
 
 /**
@@ -50,21 +50,6 @@ interface SearchItem {
   name: string;
   snippet: string;
   host_name: string;
-}
-
-async function webSearch(query: string, num = 8): Promise<SearchItem[]> {
-  try {
-    const zai = await ZAI.create();
-    const result = await zai.functions.invoke("web_search", { query, num });
-    return (result || []).map((r) => ({
-      url: r.url,
-      name: r.name,
-      snippet: r.snippet || "",
-      host_name: r.host_name || "",
-    }));
-  } catch {
-    return [];
-  }
 }
 
 export async function generateLeads(opts: {
