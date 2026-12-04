@@ -385,8 +385,11 @@ export function WhatsAppCenterView() {
   // button on a lead row), open the compose dialog prefilled with the target.
   useEffect(() => {
     if (!waTarget) return;
-    if (waTarget.contactId) setContactId(waTarget.contactId);
-    if (waTarget.phone) setToPhone(waTarget.phone);
+    const t = setTimeout(() => {
+      if (waTarget.contactId) setContactId(waTarget.contactId);
+      if (waTarget.phone) setToPhone(waTarget.phone);
+    }, 0);
+    return () => clearTimeout(t);
   }, [waTarget]);
 
   const contactsWithPhone = useMemo(() => contacts.filter((c) => !!c.phone), [contacts]);

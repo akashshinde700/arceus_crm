@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { enrollAutoOutreach } from "@/lib/automations";
+import { dedupeIdentity, findExistingDuplicate } from "@/lib/dedupe";
 import type { ScrapedLead } from "@/lib/lead-scraper";
 
 /**
@@ -32,8 +33,22 @@ export async function POST(req: NextRequest) {
     }
 
     const createdIds: string[] = [];
+    let skipped = 0;
     for (const l of leads) {
       if (!l?.name?.trim()) continue;
+      const dupe = await findExistingDuplicate(
+        dedupeIdentity({
+          name: l.name,
+          email: l.email || null,
+          phone: l.phone || l.whatsapp || null,
+          company: l.company || null,
+          city: l.city || null,
+        })
+      );
+      if (dupe) {
+        skipped++;
+        continue;
+      }
       const tags = [
         "scraper",
         l.businessType ? `bt:${l.businessType.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40)}` : "",
@@ -112,11 +127,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         created: createdIds.length,
+        skipped,
         autoOutreach: outreach.enrolled,
         note:
           outreach.enrolled > 0
             ? `${createdIds.length} leads imported and Auto Outreach started automatically.`
-            : `${createdIds.length} leads imported.`,
+            : `${createdIds.length} leads imported${skipped > 0 ? ` (${skipped} duplicate(s) skipped)` : ""}.`,
       },
       { status: 201 }
     );

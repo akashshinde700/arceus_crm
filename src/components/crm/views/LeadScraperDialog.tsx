@@ -383,10 +383,12 @@ export function LeadScraperDialog({
 
   // default scraped-by to the signed-in member
   useEffect(() => {
-    if (currentUserId) {
+    if (!currentUserId) return;
+    const t = setTimeout(() => {
       setScrapedById(currentUserId);
       setAssignId(currentUserId);
-    }
+    }, 0);
+    return () => clearTimeout(t);
   }, [currentUserId]);
 
   useEffect(() => {
@@ -409,15 +411,22 @@ export function LeadScraperDialog({
   }, []);
 
   useEffect(() => {
-    if (open && tab === "history" && !viewingJob) void loadHistory();
+    if (!(open && tab === "history" && !viewingJob)) return;
+    const t = setTimeout(() => {
+      void loadHistory();
+    }, 0);
+    return () => clearTimeout(t);
   }, [open, tab, viewingJob, loadHistory]);
 
   // rotate status labels while scraping
   useEffect(() => {
     if (!scraping) return;
-    setStatusIdx(0);
+    const t0 = setTimeout(() => setStatusIdx(0), 0);
     const t = window.setInterval(() => setStatusIdx((i) => (i + 1) % STATUS_STEPS.length), 2800);
-    return () => window.clearInterval(t);
+    return () => {
+      clearTimeout(t0);
+      window.clearInterval(t);
+    };
   }, [scraping]);
 
   const selectedLeads = leads.filter((_, i) => selected.has(i));

@@ -454,8 +454,11 @@ export function EmailCenterView() {
   // on a lead row), open the compose dialog prefilled with the target.
   useEffect(() => {
     if (!emailTarget) return;
-    if (emailTarget.email) setToEmail(emailTarget.email);
-    if (emailTarget.contactId) setContactId(emailTarget.contactId);
+    const t = setTimeout(() => {
+      if (emailTarget.email) setToEmail(emailTarget.email);
+      if (emailTarget.contactId) setContactId(emailTarget.contactId);
+    }, 0);
+    return () => clearTimeout(t);
   }, [emailTarget]);
 
   const contactsWithEmail = useMemo(() => contacts.filter((c) => !!c.email), [contacts]);

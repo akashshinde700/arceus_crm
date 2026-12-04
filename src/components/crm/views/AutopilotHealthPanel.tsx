@@ -129,9 +129,16 @@ export function AutopilotHealthPanel() {
   }, []);
 
   useEffect(() => {
-    load();
-    const t = setInterval(load, 30_000);
-    return () => clearInterval(t);
+    const t0 = setTimeout(() => {
+      void load();
+    }, 0);
+    const t = setInterval(() => {
+      void load();
+    }, 30_000);
+    return () => {
+      clearTimeout(t0);
+      clearInterval(t);
+    };
   }, [load]);
 
   async function forceTick() {
@@ -208,7 +215,7 @@ export function AutopilotHealthPanel() {
 
   /* Review queue - everything that could use the occasional human glance,
      one tap away. Only non-zero items render; zero = nothing to review. */
-  const reviewItems: { icon: React.ComponentType<{ className?: string }>; label: string; count: number; view: ViewId; tone: "hot" | "warn" | "info" }[] = [
+  const allReviewItems: { icon: React.ComponentType<{ className?: string }>; label: string; count: number; view: ViewId; tone: "hot" | "warn" | "info" }[] = [
     { icon: Flame, label: "hot replies to answer", count: health.review.hotReplies24h, view: "inbox", tone: "hot" },
     { icon: Inbox, label: "unread chats", count: health.review.unreadChats, view: "inbox", tone: "info" },
     { icon: CalendarClock, label: "overdue follow-ups", count: health.review.overdueFollowUps, view: "followups", tone: "warn" },
@@ -218,7 +225,8 @@ export function AutopilotHealthPanel() {
     { icon: Ban, label: "do-not-contact (7d)", count: health.review.suppressed7d, view: "leads", tone: "info" },
     { icon: PackageX, label: "dead-end leads", count: health.review.deadEndLeads, view: "leads", tone: "info" },
     { icon: Settings2, label: "failed sends (24h)", count: health.failures24h.messages, view: "settings", tone: health.failures24h.messages > 10 ? "warn" : "info" },
-  ].filter((i) => i.count > 0);
+  ];
+  const reviewItems = allReviewItems.filter((i) => i.count > 0);
 
   return (
     <motion.div

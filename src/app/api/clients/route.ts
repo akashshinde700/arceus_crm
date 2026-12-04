@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { runClientScrape } from "@/lib/client-scraper";
+import { isSafeExternalUrl } from "@/lib/security";
 
 /**
  * GET  /api/clients         -> all client profiles (+ prospect counts)
@@ -23,12 +24,8 @@ export async function POST(req: NextRequest) {
     let website = String(body.website || "").trim();
     if (!website) return NextResponse.json({ error: "Website URL is required" }, { status: 400 });
     if (!/^https?:\/\//i.test(website)) website = `https://${website}`;
-    try {
-      // basic sanity: must look like a domain
-      const host = new URL(website).hostname;
-      if (!host.includes(".") || host.length < 4) throw new Error("bad host");
-    } catch {
-      return NextResponse.json({ error: "Invalid website URL" }, { status: 400 });
+    if (!isSafeExternalUrl(website)) {
+      return NextResponse.json({ error: "Invalid or private website URL" }, { status: 400 });
     }
 
     const name = String(body.name || "").trim() || website.replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0];

@@ -1,0 +1,122 @@
+import path from "node:path";
+import net from "node:net";
+
+/**
+ * Security utilities: SSRF URL validation, safe upload resolution,
+ * and strict MIME/extension allowlists.
+ */
+
+const BLOCKED_HOSTNAMES = new Set([
+  "localhost",
+  "localhost.localdomain",
+  "metadata.google.internal",
+  "metadata",
+  "169.254.169.254",
+]);
+
+/** Returns true if an IPv4 address belongs to loopback, private, link-local, or reserved space. */
+function isPrivateIpv4(ip: string): boolean {
+  const parts = ip.split(".").map((n) => Number(n));
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  const [a, b] = parts;
+  if (a === 0) return true; // 0.0.0.0/8
+  if (a === 10) return true; // 10.0.0.0/8
+  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 (CGNAT)
+  if (a === 127) return true; // 127.0.0.0/8 loopback
+  if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local / cloud metadata
+  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
+  if (a === 192 && b === 168) return true; // 192.168.0.0/16
+  if (a >= 224) return true; // multicast / reserved
+  return false;
+}
+
+/** Returns true if an IPv6 address is loopback, unspecified, link-local, or unique-local. */
+function isPrivateIpv6(ip: string): boolean {
+  const lower = ip.toLowerCase().replace(/^\[|\]$/g, "");
+  if (lower === "::" || lower === "::1") return true;
+  if (lower.startsWith("::ffff:")) {
+    return isPrivateIpv4(lower.slice(7));
+  }
+  if (lower.startsWith("fe80:") || lower.startsWith("fc") || lower.startsWith("fd")) return true;
+  return false;
+}
+
+/**
+ * Validate that a URL is a safe public http(s) URL (anti-SSRF).
+ * Rejects file://, localhost, .local/.internal domains, and private/metadata IPs.
+ */
+export function isSafeExternalUrl(rawUrl: string): boolean {
+  if (!rawUrl || typeof rawUrl !== "string") return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+  if (parsed.username || parsed.password) return false;
+
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (!host) return false;
+  if (BLOCKED_HOSTNAMES.has(host)) return false;
+  if (host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".localhost")) return false;
+
+  const ipType = net.isIP(host);
+  if (ipType === 4) return !isPrivateIpv4(host);
+  if (ipType === 6) return !isPrivateIpv6(host);
+
+  return host.includes(".");
+}
+
+/**
+ * Resolve a local upload URL (`/uploads/<file>`) strictly inside `public/uploads`,
+ * or validate an external http(s) URL. Returns null for anything unsafe (e.g., `/etc/passwd`, `../`).
+ */
+export function resolveSafeAttachmentPath(
+  url: string,
+  uploadsRoot = path.resolve(process.cwd(), "public", "uploads")
+): string | null {
+  if (!url || typeof url !== "string") return null;
+  const trimmed = url.trim();
+  if (trimmed.startsWith("/uploads/")) {
+    const rel = trimmed.slice("/uploads/".length);
+    if (!rel || rel.includes("\0")) return null;
+    const resolved = path.resolve(uploadsRoot, rel);
+    if (!resolved.startsWith(uploadsRoot + path.sep)) return null;
+    return resolved;
+  }
+  if (isSafeExternalUrl(trimmed)) return trimmed;
+  return null;
+}
+
+/** Strict allowlist of safe upload MIME types mapped to safe extensions (excludes SVG/HTML/JS). */
+export const SAFE_UPLOAD_MIME_EXT: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "video/mp4": "mp4",
+  "video/webm": "webm",
+  "video/quicktime": "mov",
+  "audio/mpeg": "mp3",
+  "audio/mp3": "mp3",
+  "audio/ogg": "ogg",
+  "audio/wav": "wav",
+  "application/pdf": "pdf",
+  "application/msword": "doc",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+  "application/vnd.ms-excel": "xls",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+  "application/vnd.ms-powerpoint": "ppt",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
+  "application/zip": "zip",
+  "text/csv": "csv",
+  "text/plain": "txt",
+};
+
+export function safeExtForMime(mime: string | null | undefined): string | null {
+  if (!mime) return null;
+  const normalized = mime.split(";")[0].trim().toLowerCase();
+  return SAFE_UPLOAD_MIME_EXT[normalized] ?? null;
+}

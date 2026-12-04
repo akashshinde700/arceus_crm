@@ -41,7 +41,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   const data: Record<string, unknown> = {};
   if ("unread" in body) data.unread = Math.max(0, Number(body.unread) || 0);
-  if (body.status === "OPEN" || body.status === "RESOLVED") data.status = body.status;
+  if (body.status === "OPEN" || body.status === "RESOLVED" || body.status === "ARCHIVED") data.status = body.status;
   if ("assignedToId" in body) data.assignedToId = body.assignedToId || null;
 
   const updated = await db.conversation.update({ where: { id }, data });
@@ -142,6 +142,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   await db.conversation.update({
     where: { id },
     data: {
+      status: "OPEN",
       lastMessageAt: new Date(),
       lastMessagePreview: `You: ${(text || "[media]").slice(0, 110)}`,
       aiHandled: false,

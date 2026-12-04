@@ -73,7 +73,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Create the job row first so the history always shows the attempt
-    job = await db.scrapeJob.create({
+    const createdJob = await db.scrapeJob.create({
       data: {
         businessTypes: businessTypes.join(", "),
         country: body.country?.trim() || "India",
@@ -96,6 +96,7 @@ export async function POST(req: NextRequest) {
         scrapedById: body.scrapedById?.trim() || null,
       },
     });
+    job = createdJob;
 
     const result = await scrapeLeads({
       businessTypes,
@@ -116,7 +117,7 @@ export async function POST(req: NextRequest) {
     });
 
     const updated = await db.scrapeJob.update({
-      where: { id: job.id },
+      where: { id: createdJob.id },
       data: {
         status: "DONE",
         totalFound: result.leads.length,
@@ -130,7 +131,7 @@ export async function POST(req: NextRequest) {
       include: { scrapedBy: true },
     });
 
-    return NextResponse.json({ jobId: job.id, ...result, job: updated });
+    return NextResponse.json({ jobId: createdJob.id, ...result, job: updated });
   } catch (e) {
     const message = e instanceof Error ? e.message : "Scraping failed";
     if (job) {

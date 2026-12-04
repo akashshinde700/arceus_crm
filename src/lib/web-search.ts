@@ -76,10 +76,11 @@ async function ddgSearch(query: string, num: number): Promise<WebSearchItem[]> {
   return items;
 }
 
-let sdkDead = false;
+let sdkDeadUntil = 0;
+const SDK_COOLDOWN_MS = 10 * 60_000;
 
 export async function webSearch(query: string, num = 8): Promise<WebSearchItem[]> {
-  if (!sdkDead) {
+  if (Date.now() >= sdkDeadUntil) {
     try {
       const zai = await ZAI.create();
       const result = await zai.functions.invoke("web_search", { query, num });
@@ -90,9 +91,9 @@ export async function webSearch(query: string, num = 8): Promise<WebSearchItem[]
         host_name: r.host_name || hostOf(r.url || ""),
       }));
       if (items.length) return items;
-      sdkDead = true;
+      sdkDeadUntil = Date.now() + SDK_COOLDOWN_MS;
     } catch {
-      sdkDead = true;
+      sdkDeadUntil = Date.now() + SDK_COOLDOWN_MS;
     }
   }
   try {

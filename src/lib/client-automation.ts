@@ -41,6 +41,7 @@ function normalizeLocation(loc: string): string {
 
 /** Pick the ICP location with the fewest prospects so coverage rotates. */
 async function pickLeastCoveredLocation(client: {
+  id: string;
   icpLocations: string;
 }): Promise<string | null> {
   const locations = client.icpLocations
@@ -203,25 +204,21 @@ async function tickAutoOutreach(): Promise<void> {
     const waTemplate = client.waBody?.trim();
     const wantEmail = (channel === "EMAIL" || channel === "BOTH") && Boolean(emailTemplate);
     const wantWa = (channel === "WHATSAPP" || channel === "BOTH") && Boolean(waTemplate);
+    const canSendEmail = wantEmail && emailReady;
+    const canSendWa = wantWa && waReady;
 
-    // Don't enroll if the channel cannot actually send - otherwise messages
-    // would fail one by one and burn the daily cap for nothing.
-    const needEmail = wantEmail && !emailReady;
-    const needWa = wantWa && !waReady;
-    if ((wantEmail && needEmail) || (wantWa && needWa)) {
-      // at least warn the owner once per day, only if there is something to send
+    // Only skip when NO requested channel is configured; if one of BOTH is configured, proceed with that channel.
+    if (!canSendEmail && !canSendWa && (wantEmail || wantWa)) {
       const today = dayStamp();
       if (warnNotified.get(client.id) !== today) {
-        const haveEmailCap = wantEmail && needEmail;
-        const haveWaCap = wantWa && needWa;
         await db.notification
           .create({
             data: {
               type: "SYSTEM",
               title: `Autopilot waiting - ${client.name}`,
-              body: haveEmailCap && haveWaCap
+              body: wantEmail && wantWa
                 ? "Auto outreach is ON but neither SMTP nor WhatsApp (Evolution API) is configured in Settings. Configure at least one and it starts sending automatically."
-                : haveEmailCap
+                : wantEmail
                   ? "Auto outreach is ON but SMTP email is not configured in Settings. Add credentials and it starts sending automatically."
                   : "Auto outreach is ON but WhatsApp (Evolution API) is not configured in Settings. Add credentials and it starts sending automatically.",
             },
@@ -255,9 +252,9 @@ async function tickAutoOutreach(): Promise<void> {
     const fresh: EnrollableProspect[] = prospects.filter((p) => !alreadyMessaged.has(p.id));
     if (!fresh.length) continue;
 
-    const emailRecipients = wantEmail ? fresh.filter((p) => p.email?.includes("@")).slice(0, budget) : [];
+    const emailRecipients = canSendEmail ? fresh.filter((p) => p.email?.includes("@")).slice(0, budget) : [];
     const waBudget = Math.max(0, budget - emailRecipients.length);
-    const waRecipients = wantWa ? fresh.filter((p) => p.phone && !emailRecipients.some((e) => e.id === p.id)).slice(0, waBudget) : [];
+    const waRecipients = canSendWa ? fresh.filter((p) => p.phone && !emailRecipients.some((e) => e.id === p.id)).slice(0, waBudget) : [];
 
     if (!emailRecipients.length && !waRecipients.length) continue;
 

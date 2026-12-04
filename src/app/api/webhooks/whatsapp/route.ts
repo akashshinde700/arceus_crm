@@ -3,6 +3,8 @@ import { db } from "@/lib/db";
 import { mkdir, writeFile } from "fs/promises";
 import path from "path";
 import { handleInboundMessage } from "@/lib/auto-reply";
+import { isSafeExternalUrl, safeExtForMime } from "@/lib/security";
+import { verifyWebhookToken } from "@/lib/auth";
 
 /**
  * Evolution API webhook receiver - inbound WhatsApp messages.
@@ -81,29 +83,29 @@ function extractMedia(msg: EvolutionMessageBody): { url: string | null; mime: st
   if (!part) return { url: null, mime: null, name: null };
   const mime = part.mimetype || null;
   const name = part.fileName || part.filename || null;
-  if (part.url && /^https?:\/\//.test(part.url)) return { url: part.url, mime, name };
+  if (part.url && isSafeExternalUrl(part.url)) return { url: part.url, mime, name };
   if (part.base64) return { url: `base64:${part.base64}`, mime, name };
   return { url: null, mime, name };
 }
 
 function sanitizeName(name: string): string {
+  const stem = name.replace(/\.[^.]+$/, "");
   return (
-    name
+    stem
       .normalize("NFKD")
       .replace(/[^a-zA-Z0-9._-]+/g, "-")
       .replace(/-+/g, "-")
       .replace(/^-|-$/g, "")
-      .slice(-80) || "wa-media"
+      .slice(-60) || "wa-media"
   );
 }
 
 async function persistBase64(base64: string, mime: string | null, name: string | null): Promise<string | null> {
   try {
     if (base64.length > MAX_B64_BYTES) return null;
+    const ext = safeExtForMime(mime);
+    if (!ext) return null; // Reject unsafe/unknown types (e.g. SVG, HTML, executables)
     const bytes = Buffer.from(base64, "base64");
-    const ext = (name || "").includes(".")
-      ? (name as string).split(".").pop()!.slice(0, 8)
-      : (mime || "").split("/")[1]?.split(";")[0]?.slice(0, 8) || "bin";
     const stored = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}-${sanitizeName(name || "wa-media")}.${ext}`;
     const dir = path.join(process.cwd(), "public", "uploads");
     await mkdir(dir, { recursive: true });
@@ -124,6 +126,11 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const settings = await db.settings.findUnique({ where: { id: "default" } });
+    const expectedSecret = process.env.WHATSAPP_WEBHOOK_SECRET || settings?.evolutionApiKey || "";
+    if (expectedSecret && !verifyWebhookToken(req, expectedSecret)) {
+      return NextResponse.json({ error: "Unauthorized webhook caller" }, { status: 401 });
+    }
     const payload = (await req.json().catch(() => null)) as EvolutionWebhookPayload | null;
     if (!payload) return NextResponse.json({ received: true, processed: 0 });
 

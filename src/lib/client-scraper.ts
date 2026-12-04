@@ -3,6 +3,7 @@ import { webSearch } from "@/lib/web-search";
 import { aiChat, extractJson, type AiMessage } from "@/lib/ai-router";
 import { scrapeLeads } from "@/lib/lead-scraper";
 import { noteClientHuntFailure, noteClientHuntSuccess } from "@/lib/autopilot-health";
+import { isSafeExternalUrl } from "@/lib/security";
 
 /**
  * Lead-gen agency engine.
@@ -37,8 +38,29 @@ function stripHtml(html: string): string {
     .trim();
 }
 
+/** Optional Obscura sidecar fallback when `OBSCURA_FETCH_URL` is configured for JS-rendered SPAs. */
+async function fetchViaObscuraSidecar(url: string): Promise<string | null> {
+  const endpoint = process.env.OBSCURA_FETCH_URL?.trim();
+  if (!endpoint || !isSafeExternalUrl(url)) return null;
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as { text?: string; html?: string } | null;
+    const raw = data?.text || (data?.html ? stripHtml(data.html) : "");
+    return raw ? raw.slice(0, 5000) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Direct-fetch the site's key pages (best effort - many hosts block bots; that's fine). */
 async function fetchSitePages(website: string): Promise<PageFetchResult[]> {
+  if (!isSafeExternalUrl(website)) return [];
   const base = website.replace(/\/+$/, "");
   const paths = ["", "/contact", "/contact-us", "/about", "/about-us", "/services"];
   const results = await Promise.allSettled(
@@ -52,9 +74,16 @@ async function fetchSitePages(website: string): Promise<PageFetchResult[]> {
         signal: AbortSignal.timeout(8000),
         redirect: "follow",
       });
-      if (!res.ok) return { url, ok: false, text: "" };
+      if (!res.ok) {
+        const rendered = await fetchViaObscuraSidecar(url);
+        return rendered ? { url, ok: true, text: rendered } : { url, ok: false, text: "" };
+      }
       const html = await res.text();
-      const text = stripHtml(html);
+      let text = stripHtml(html);
+      if (text.length < 180) {
+        const rendered = await fetchViaObscuraSidecar(url);
+        if (rendered && rendered.length > text.length) text = rendered;
+      }
       return { url, ok: true, text: text.slice(0, 5000) };
     })
   );

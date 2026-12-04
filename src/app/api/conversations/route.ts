@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
   }
 
   const where: Record<string, unknown> = {};
-  if (status === "OPEN" || status === "RESOLVED") where.status = status;
+  if (status === "OPEN" || status === "RESOLVED" || status === "ARCHIVED") where.status = status;
   if (channel === "WHATSAPP" || channel === "EMAIL") where.channel = channel;
   if (q) {
     where.OR = [
@@ -74,7 +74,7 @@ export async function POST(req: NextRequest) {
 
     const conversation = await db.conversation.upsert({
       where: { channel_identifier: { channel, identifier } },
-      update: {},
+      update: { status: "OPEN" },
       create: {
         channel,
         identifier,

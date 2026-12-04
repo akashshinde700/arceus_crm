@@ -102,8 +102,8 @@ test.describe("Follow-up lifecycle", () => {
     // double-tap simulation: two more physical taps on the now-disabled button.
     // Disabled buttons swallow clicks at the browser level - no event may fire.
     await busy.evaluate((el) => {
-      el.click();
-      el.click();
+      (el as HTMLElement).click();
+      (el as HTMLElement).click();
     });
     await expect(page.getByText("Follow-up created", { exact: true })).toBeVisible({ timeout: 10000 });
 
@@ -215,3 +215,48 @@ test.describe("Honest offline saves", () => {
     await page.context().setOffline(false);
   });
 });
+
+test.describe("Security & test endpoints", () => {
+  test("GET /api/settings masks secrets and reports configuredSecrets", async ({ request }) => {
+    const res = await request.get("/api/settings");
+    expect(res.ok()).toBeTruthy();
+    const body = await res.json();
+    expect(body.smtpPass).toBe("");
+    expect(body.evolutionApiKey).toBe("");
+    expect(body.glmApiKey).toBe("");
+    expect(body.configuredSecrets).toBeTruthy();
+    expect(typeof body.configuredSecrets.smtpPass).toBe("boolean");
+  });
+
+  test("POST /api/emails blocks local filesystem attachment traversal", async ({ request }) => {
+    const res = await request.post("/api/emails", {
+      data: {
+        toEmail: "buyer@example.com",
+        subject: "Test",
+        body: "Hello",
+        attachments: [{ url: "/etc/passwd", filename: "passwd" }],
+      },
+    });
+    expect(res.status()).toBe(400);
+  });
+
+  test("POST /api/auto-replies/test evaluates rules cleanly", async ({ request }) => {
+    const res = await request.post("/api/auto-replies/test", {
+      data: { body: "What is the price?", channel: "WHATSAPP" },
+    });
+    expect(res.ok()).toBeTruthy();
+    const data = await res.json();
+    expect(typeof data.matched).toBe("boolean");
+  });
+
+  test("POST /api/emails/test and /api/ai/test exist and validate inputs", async ({ request }) => {
+    const emailRes = await request.post("/api/emails/test", { data: {} });
+    expect([200, 400, 502]).toContain(emailRes.status());
+
+    const aiRes = await request.post("/api/ai/test");
+    expect([200, 502]).toContain(aiRes.status());
+    const aiBody = await aiRes.json();
+    expect(typeof aiBody.ok).toBe("boolean");
+  });
+});
+

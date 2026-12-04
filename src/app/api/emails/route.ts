@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { sendViaSmtp, smtpConfigured } from "@/lib/mailer";
+import { resolveSafeAttachmentPath } from "@/lib/security";
 import path from "path";
 
 export async function GET(req: NextRequest) {
@@ -18,14 +19,14 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(emails);
 }
 
-/** Resolve an attachment entry to a nodemailer attachment (disk path for uploads, URL otherwise). */
-function toNodemailerAttachment(a: { url: string; filename?: string }): { filename: string; path: string } {
-  if (a.url.startsWith("/uploads/")) {
-    // Serve straight from disk - fastest and works without a public origin
-    return { filename: a.filename || path.basename(a.url), path: path.join(process.cwd(), "public", a.url) };
-  }
-  // External http(s) URL - nodemailer downloads it automatically
-  return { filename: a.filename || a.url.split("/").pop() || "attachment", path: a.url };
+/** Resolve an attachment entry strictly to `/uploads/...` or a validated public http(s) URL. */
+function toNodemailerAttachment(a: { url: string; filename?: string }): { filename: string; path: string } | null {
+  const safePath = resolveSafeAttachmentPath(a.url);
+  if (!safePath) return null;
+  const fallbackName = a.url.startsWith("/uploads/")
+    ? path.basename(safePath)
+    : a.url.split("/").pop()?.split("?")[0] || "attachment";
+  return { filename: a.filename || fallbackName, path: safePath };
 }
 
 export async function POST(req: NextRequest) {
@@ -44,7 +45,14 @@ export async function POST(req: NextRequest) {
     const attachments: { url: string; filename?: string }[] = Array.isArray(body.attachments)
       ? body.attachments.filter((a: unknown) => a && typeof (a as { url?: unknown }).url === "string").slice(0, 8)
       : [];
-    const nodemailerAttachments = attachments.map(toNodemailerAttachment);
+    const mapped = attachments.map(toNodemailerAttachment);
+    if (mapped.some((m) => m === null)) {
+      return NextResponse.json(
+        { error: "Invalid attachment path — only uploaded /uploads/* files or public http(s) URLs are allowed" },
+        { status: 400 }
+      );
+    }
+    const nodemailerAttachments = mapped.filter((m): m is { filename: string; path: string } => m !== null);
 
     let status = "SIMULATED";
     let error: string | null = null;

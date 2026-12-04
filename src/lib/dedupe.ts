@@ -88,7 +88,7 @@ export async function findExistingDuplicate(id: DedupeIdentity, excludeId?: stri
     const [brand, city] = id.companyKey.split("|");
     // slug match among recent contacts (SQLite cannot slug-compare natively)
     const cands = await db.contact.findMany({
-      where: { company: { not: null }, city: { not: null } },
+      where: { company: { not: null }, city: { not: null }, ...(excludeId ? { id: { not: excludeId } } : {}) },
       select: { id: true, name: true, company: true, city: true },
       take: 300,
       orderBy: { createdAt: "desc" },
@@ -117,7 +117,7 @@ export async function nightlyDedupeScan(): Promise<NightlyDedupeResult> {
   try {
     const contacts = await db.contact.findMany({
       where: { doNotContact: false, status: { not: "LOST" } },
-      select: { id: true, name: true, phone: true, email: true, company: true, city: true, createdAt: true },
+      select: { id: true, name: true, phone: true, email: true, company: true, city: true, tags: true, createdAt: true },
       orderBy: { createdAt: "desc" },
       take: 600,
     });
@@ -126,7 +126,11 @@ export async function nightlyDedupeScan(): Promise<NightlyDedupeResult> {
     const groups = new Map<string, typeof contacts>();
     for (const c of contacts) {
       const id = dedupeIdentity(c);
-      for (const key of [id.phoneKey ? `p:${id.phoneKey}` : null, id.emailKey ? `e:${id.emailKey}` : null]) {
+      for (const key of [
+        id.phoneKey ? `p:${id.phoneKey}` : null,
+        id.emailKey ? `e:${id.emailKey}` : null,
+        id.companyKey ? `c:${id.companyKey}` : null,
+      ]) {
         if (!key) continue;
         const list = groups.get(key) || [];
         list.push(c);
@@ -149,6 +153,7 @@ export async function nightlyDedupeScan(): Promise<NightlyDedupeResult> {
         active.map(async (m) => ({
           id: m.id,
           name: m.name,
+          tags: m.tags,
           engagement:
             (await db.campaignMessage.count({ where: { contactId: m.id, status: { in: ["PENDING", "SENT"] } } })) +
             (await db.conversation.count({ where: { contactId: m.id } })) * 3 +
@@ -161,12 +166,17 @@ export async function nightlyDedupeScan(): Promise<NightlyDedupeResult> {
       const drop = scored.slice(1);
 
       for (const d of drop) {
+        const existingTags = (d.tags || "")
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean);
+        if (!existingTags.includes("duplicate")) existingTags.push("duplicate");
         await db.contact
           .update({
             where: { id: d.id },
             data: {
               doNotContact: true,
-              tags: "duplicate",
+              tags: existingTags.join(","),
             },
           })
           .catch(() => {});

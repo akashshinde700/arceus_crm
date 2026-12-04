@@ -36,11 +36,15 @@ export async function apiFetch<T>(url: string, options?: RequestInit): Promise<T
 /** Simple data hook with loading state + manual refetch */
 export function useApi<T>(url: string | null, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(url));
   const [error, setError] = useState<string | null>(null);
 
   const refetch = useCallback(async () => {
-    if (!url) return;
+    if (!url) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
     try {
       setError(null);
       const result = await apiFetch<T>(url);
@@ -53,9 +57,11 @@ export function useApi<T>(url: string | null, deps: unknown[] = []) {
   }, [url]);
 
   useEffect(() => {
-    setLoading(true);
-    refetch();
-  }, [url, ...deps]);
+    const t = setTimeout(() => {
+      void refetch();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [refetch, ...deps]);
 
   return { data, loading, error, refetch, setData };
 }

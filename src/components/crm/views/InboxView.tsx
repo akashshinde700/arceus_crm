@@ -351,32 +351,44 @@ export function InboxView() {
     }
   }, []);
 
+  /* ------- composer & AI suggestion state (declared before thread loader) ------- */
+  const [draft, setDraft] = useState("");
+  const [outMedia, setOutMedia] = useState("");
+  const [sending, setSending] = useState(false);
+  const [suggestion, setSuggestion] = useState<string | null>(null);
+  const [suggestProvider, setSuggestProvider] = useState("");
+  const [suggesting, setSuggesting] = useState(false);
+  const [instruction, setInstruction] = useState("");
+
   // Load thread when the selection changes
   useEffect(() => {
-    if (!selectedId) {
-      setThread(null);
-      setThreadLoading(false);
+    const t = setTimeout(() => {
+      if (!selectedId) {
+        setThread(null);
+        setThreadLoading(false);
+        setDraft("");
+        setOutMedia("");
+        setSuggestion(null);
+        setInstruction("");
+        return;
+      }
+      setThreadLoading(true);
       setDraft("");
       setOutMedia("");
       setSuggestion(null);
       setInstruction("");
-      return;
-    }
-    setThreadLoading(true);
-    setDraft("");
-    setOutMedia("");
-    setSuggestion(null);
-    setInstruction("");
-    void (async () => {
-      try {
-        const detail = await apiFetch<ConversationDetail>(`/api/conversations/${selectedId}`);
-        if (selectedIdRef.current === selectedId) setThread(detail);
-      } catch (e) {
-        toast({ title: "Could not load conversation", description: e instanceof Error ? e.message : "Try again", variant: "destructive" });
-      } finally {
-        if (selectedIdRef.current === selectedId) setThreadLoading(false);
-      }
-    })();
+      void (async () => {
+        try {
+          const detail = await apiFetch<ConversationDetail>(`/api/conversations/${selectedId}`);
+          if (selectedIdRef.current === selectedId) setThread(detail);
+        } catch (e) {
+          toast({ title: "Could not load conversation", description: e instanceof Error ? e.message : "Try again", variant: "destructive" });
+        } finally {
+          if (selectedIdRef.current === selectedId) setThreadLoading(false);
+        }
+      })();
+    }, 0);
+    return () => clearTimeout(t);
   }, [selectedId, toast]);
 
   // Poll the open thread every 10s (webhooks + auto-replies land live)
@@ -404,9 +416,6 @@ export function InboxView() {
   );
 
   /* ------- composer ------- */
-  const [draft, setDraft] = useState("");
-  const [outMedia, setOutMedia] = useState("");
-  const [sending, setSending] = useState(false);
 
   const sendMessage = useCallback(async () => {
     const id = selectedIdRef.current;
@@ -463,10 +472,6 @@ export function InboxView() {
   }, [draft, outMedia, sending, refreshThread, later, bumpDataVersion, toast]);
 
   /* ------- AI suggestion ------- */
-  const [suggestion, setSuggestion] = useState<string | null>(null);
-  const [suggestProvider, setSuggestProvider] = useState("");
-  const [suggesting, setSuggesting] = useState(false);
-  const [instruction, setInstruction] = useState("");
 
   const askSuggestion = useCallback(async () => {
     const id = selectedIdRef.current;

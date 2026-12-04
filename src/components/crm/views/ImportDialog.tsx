@@ -243,8 +243,11 @@ export function ImportDialog({
 
   useEffect(() => {
     if (!open) return;
-    setOrigin(window.location.origin);
-    setCopied(false);
+    const t = setTimeout(() => {
+      setOrigin(window.location.origin);
+      setCopied(false);
+    }, 0);
+    return () => clearTimeout(t);
   }, [open]);
 
   function celebrate(res: ImportResult, label: string, source: string) {

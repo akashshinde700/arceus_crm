@@ -1,20 +1,28 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { isSafeExternalUrl } from "@/lib/security";
 
 /**
  * Test connection to a self-hosted Evolution API instance (WhatsApp gateway).
- * POST { url, apiKey, instance }
+ * POST { url, apiKey?, instance, useSavedKey? }
  */
 export async function POST(req: NextRequest) {
   const body = await req.json();
-  const url = (body.url || "").replace(/\/$/, "");
-  const apiKey = body.apiKey || "";
-  const instance = body.instance || "";
+  const url = String(body.url || "").replace(/\/$/, "");
+  let apiKey = String(body.apiKey || "").trim();
+  const instance = String(body.instance || "");
+  if (!apiKey && body.useSavedKey) {
+    const settings = await db.settings.findUnique({ where: { id: "default" } });
+    apiKey = (settings?.evolutionApiKey || "").trim();
+  }
   if (!url || !apiKey || !instance) {
     return NextResponse.json({ ok: false, error: "url, apiKey and instance are required" }, { status: 400 });
   }
+  if (!isSafeExternalUrl(url)) {
+    return NextResponse.json({ ok: false, error: "Invalid or private Evolution API URL" }, { status: 400 });
+  }
   try {
-    const res = await fetch(`${url}/instance/connectionState/${instance}`, {
+    const res = await fetch(`${url}/instance/connectionState/${encodeURIComponent(instance)}`, {
       headers: { apikey: apiKey },
       signal: AbortSignal.timeout(8000),
     });

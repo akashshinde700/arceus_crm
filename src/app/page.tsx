@@ -230,7 +230,8 @@ export function CrmApp() {
         notifiedRef.current.add(f.id);
         pushReminderNotification(
           "Follow-up reminder",
-          `${f.title}${f.contact ? ` - ${f.contact.name}` : ""}`
+          `${f.title}${f.contact ? ` - ${f.contact.name}` : ""}`,
+          "/?view=followups"
         );
       }
     };
@@ -239,17 +240,35 @@ export function CrmApp() {
     return () => clearInterval(interval);
   }, [reminderList]);
 
-  // Cmd+K palette
+  // Desktop PWA keyboard shortcuts: Ctrl/Cmd+K palette, Alt+1..6 view switch, Alt+B sidebar
   useEffect(() => {
+    const quickViews: Record<string, ViewId> = {
+      "1": "dashboard",
+      "2": "leads",
+      "3": "pipeline",
+      "4": "followups",
+      "5": "inbox",
+      "6": "settings",
+    };
     const down = (e: KeyboardEvent) => {
-      if (e.key === "k" && (e.metaKey || e.ctrlKey)) {
+      if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
         setSearchOpen((open) => !open);
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        if (e.key in quickViews) {
+          e.preventDefault();
+          setView(quickViews[e.key]);
+        } else if (e.key.toLowerCase() === "b") {
+          e.preventDefault();
+          toggleSidebarCollapsed();
+        }
       }
     };
     document.addEventListener("keydown", down);
     return () => document.removeEventListener("keydown", down);
-  }, []);
+  }, [setView, toggleSidebarCollapsed]);
 
   const { data: allContacts } = useApi<Array<{ id: string; name: string; company?: string | null; phone?: string | null; email?: string | null }>>("/api/contacts", [searchOpen, dataVersion]);
   const { data: allDeals } = useApi<Array<{ id: string; title: string; value: number; stage: string; contact?: { name?: string | null } | null }>>("/api/deals", [searchOpen, dataVersion]);
@@ -361,10 +380,10 @@ export function CrmApp() {
 
   return (
     <div className="flex min-h-screen bg-background">
-      {/* Desktop sidebar */}
+      {/* Desktop & tablet sidebar */}
       <aside
         className={`fixed inset-y-0 left-0 z-40 hidden border-r border-sidebar-border bg-sidebar md:block transition-all duration-200 ${
-          sidebarCollapsed ? "w-[64px]" : "w-[230px]"
+          sidebarCollapsed ? "w-[64px]" : "md:w-[204px] lg:w-[230px]"
         }`}
       >
         {sidebarContent(sidebarCollapsed)}
@@ -381,10 +400,10 @@ export function CrmApp() {
       </Sheet>
 
       {/* Main column */}
-      <div className={`flex min-h-screen w-full flex-col transition-all duration-200 ${sidebarCollapsed ? "md:pl-[64px]" : "md:pl-[230px]"}`}>
+      <div className={`flex min-h-screen w-full flex-col transition-all duration-200 ${sidebarCollapsed ? "md:pl-[64px]" : "md:pl-[204px] lg:pl-[230px]"}`}>
         {/* Topbar */}
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/80 px-3 backdrop-blur sm:px-5">
-          <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setSidebarOpen(true)} aria-label="Open menu">
+        <header className="sticky top-0 z-30 flex min-h-14 items-center gap-2 border-b bg-background/80 px-3 pt-[env(safe-area-inset-top)] backdrop-blur sm:px-5">
+          <Button variant="ghost" size="icon" className="h-10 w-10 md:hidden" onClick={() => setSidebarOpen(true)} aria-label="Open menu">
             <Menu className="h-5 w-5" />
           </Button>
           <h2 className="hidden text-sm font-semibold sm:block sm:w-40">{currentTitle}</h2>
@@ -484,7 +503,7 @@ export function CrmApp() {
 
         {/* View body (extra bottom clearance so the mobile tab bar never covers content) */}
         <main className="flex-1 px-3 py-4 pb-20 sm:px-5 sm:py-6 md:pb-6">
-          <div className="mx-auto max-w-[1400px] pb-4">
+          <div className="mx-auto max-w-[1680px] pb-4">
             {view === "dashboard" && <DashboardView />}
             {view === "leads" && <LeadsView />}
             {view === "clients" && <ClientsView />}
@@ -503,7 +522,7 @@ export function CrmApp() {
 
         {/* Sticky footer (desktop; on phones the tab bar below is the bottom element) */}
         <footer className="mt-auto hidden border-t bg-sidebar/60 md:block">
-          <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-muted-foreground">
+          <div className="mx-auto flex max-w-[1680px] flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-muted-foreground">
             <p className="flex items-center gap-1.5">
               <HeartPulse className="h-3.5 w-3.5 text-emerald-500" />
               <span className="font-semibold text-foreground">Arceus CRM</span>
@@ -594,6 +613,17 @@ export function CrmApp() {
                 <span>{d.title}</span>
               </CommandItem>
             ))}
+          </CommandGroup>
+          <CommandGroup heading="Desktop Window & Shortcuts">
+            <CommandItem
+              onSelect={() => {
+                window.open(`/?view=${view}`, "_blank", "noopener,width=1280,height=840");
+                setSearchOpen(false);
+              }}
+            >
+              <LayoutDashboard className="mr-2 h-4 w-4 text-muted-foreground" />
+              <span>Open {currentTitle} in new window</span>
+            </CommandItem>
           </CommandGroup>
         </CommandList>
       </CommandDialog>

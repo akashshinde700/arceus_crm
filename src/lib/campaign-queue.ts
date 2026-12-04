@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { sendViaSmtp, smtpConfigured } from "@/lib/mailer";
 import { sendWaText, sendWaMedia, waConfigured, guessMediaType } from "@/lib/evolution";
 import { inSendWindow } from "@/lib/autopilot-health";
+import { resolveSafeAttachmentPath } from "@/lib/security";
 
 /**
  * Humanized campaign queue.
@@ -247,16 +248,24 @@ async function processCampaign(campaignId: string): Promise<void> {
             const list = JSON.parse(campaign.attachments) as { url: string; filename?: string }[];
             attachments = list
               .filter((a) => a?.url)
-              .map((a) => ({
-                filename: a.filename || a.url.split("/").pop() || "attachment",
-                path: a.url.startsWith("/") ? `${origin}${a.url}` : a.url,
-              }));
+              .map((a) => {
+                const resolved = resolveSafeAttachmentPath(a.url);
+                if (!resolved) return null;
+                return {
+                  filename: a.filename || a.url.split("/").pop() || "attachment",
+                  path: resolved,
+                };
+              })
+              .filter((x): x is { filename: string; path: string } => x !== null);
           } catch {
             attachments = undefined;
           }
         }
         if (!attachments?.length && campaign.mediaUrl?.trim()) {
-          attachments = [{ filename: fileNameFromUrl(absUrl(campaign.mediaUrl.trim(), origin)), path: absUrl(campaign.mediaUrl.trim(), origin) }];
+          const resolvedMedia = resolveSafeAttachmentPath(campaign.mediaUrl.trim());
+          if (resolvedMedia) {
+            attachments = [{ filename: fileNameFromUrl(absUrl(campaign.mediaUrl.trim(), origin)), path: resolvedMedia }];
+          }
         }
         const res = await sendViaSmtp(settings as never, {
           to: target,

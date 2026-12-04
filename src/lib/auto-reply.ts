@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { aiChat, AiMessage } from "@/lib/ai-router";
+import { aiChat, type AiMessage } from "@/lib/ai-router";
 import { sendWaText, sendWaMedia, waConfigured, normalizePhone } from "@/lib/evolution";
 import { classifyReplyIntent, applyReplyIntent } from "@/lib/reply-intent";
 import { sendViaSmtp, smtpConfigured } from "@/lib/mailer";
@@ -127,24 +127,32 @@ async function findOrCreateContact(
   }
 
   // WhatsApp - match on normalized digits, also try last-10 (local vs +91).
-  // DB-level prefilter with a raw LIKE so we never load thousands of contacts
-  // into memory just to find one phone match.
+  // Portable across MySQL and SQLite via Prisma `contains` prefilter on last 4 digits.
   const digits = normalizePhone(identifier);
   const last10 = digits.length > 10 ? digits.slice(-10) : digits;
-  const rows = await db.$queryRaw<
-    { id: string; name: string; email: string | null; phone: string | null; company: string | null; status: string; doNotContact: boolean; machineInterest: string | null; score: number }[]
-  >`
-    SELECT id, name, email, phone, company, status, doNotContact, machineInterest, score
-    FROM Contact
-    WHERE phone IS NOT NULL
-      AND REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '(', ''), ')', '') LIKE ${"%" + last10}
-    LIMIT 25
-  `;
-  const existing = rows.find((c) => {
+  const tail = last10.slice(-4);
+  const candidates = tail
+    ? await db.contact.findMany({
+        where: { phone: { contains: tail } },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          phone: true,
+          company: true,
+          status: true,
+          doNotContact: true,
+          machineInterest: true,
+          score: true,
+        },
+        take: 50,
+      })
+    : [];
+  const existing = candidates.find((c) => {
     const d = (c.phone || "").replace(/\D/g, "");
     return d === digits || d === last10 || (d.length > 10 && d.endsWith(last10));
   });
-  if (existing) return { contact: existing as never, newContact: false };
+  if (existing) return { contact: existing, newContact: false };
 
   const name = (fromName || `WhatsApp ${last10}`).slice(0, 120);
   const created = await db.contact.create({
@@ -234,12 +242,13 @@ async function handleReplyDetection(contactId: string, contactName: string): Pro
   }
 }
 
-function ruleMatches(rule: { matchType: string; keywords: string }, body: string): boolean {
+export function ruleMatches(rule: { matchType: string; keywords: string }, body: string): boolean {
   const text = body.toLowerCase().trim();
   if (!text) return false;
   if (rule.matchType === "REGEX") {
+    if (rule.keywords.length > 200) return false; // basic ReDoS guard
     try {
-      return new RegExp(rule.keywords, "i").test(body);
+      return new RegExp(rule.keywords, "i").test(body.slice(0, 2000));
     } catch {
       return false;
     }
@@ -477,10 +486,10 @@ export async function handleInboundMessage(params: InboundParams): Promise<Inbou
   await db.conversation.update({
     where: { id: conversation.id },
     data: {
+      status: "OPEN", // reopen RESOLVED / ARCHIVED threads on new inbound customer message
       unread: { increment: 1 },
       lastMessageAt: new Date(),
       lastMessagePreview: params.body.slice(0, 120) || (params.mediaName ? `[Media: ${params.mediaName}]` : "Media message"),
-      ...(newConversation ? {} : {}),
       contactId: contact.id,
       subject: conversation.subject || params.subject || null,
     },

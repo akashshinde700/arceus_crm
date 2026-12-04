@@ -161,28 +161,31 @@ function LeadFormDialog({
 
   useEffect(() => {
     if (!open) return;
-    setFormError(null);
-    if (contact) {
-      setForm({
-        name: contact.name,
-        email: contact.email ?? "",
-        phone: contact.phone ?? "",
-        company: contact.company ?? "",
-        position: contact.position ?? "",
-        city: contact.city ?? "",
-        website: contact.website ?? "",
-        status: contact.status || "NEW",
-        source: contact.source || "MANUAL",
-        rating: contact.rating ?? 3,
-        score: contact.score ?? 50,
-        owner: contact.assignedToId ?? "",
-        tags: contact.tags ?? "",
-        machineInterest: contact.machineInterest ?? "",
-        notes: contact.notes ?? "",
-      });
-    } else {
-      setForm(EMPTY_FORM);
-    }
+    const t = setTimeout(() => {
+      setFormError(null);
+      if (contact) {
+        setForm({
+          name: contact.name,
+          email: contact.email ?? "",
+          phone: contact.phone ?? "",
+          company: contact.company ?? "",
+          position: contact.position ?? "",
+          city: contact.city ?? "",
+          website: contact.website ?? "",
+          status: contact.status || "NEW",
+          source: contact.source || "MANUAL",
+          rating: contact.rating ?? 3,
+          score: contact.score ?? 50,
+          owner: contact.assignedToId ?? "",
+          tags: contact.tags ?? "",
+          machineInterest: contact.machineInterest ?? "",
+          notes: contact.notes ?? "",
+        });
+      } else {
+        setForm(EMPTY_FORM);
+      }
+    }, 0);
+    return () => clearTimeout(t);
   }, [contact, open]);
 
   function update<K extends keyof LeadFormState>(key: K, value: LeadFormState[K]) {
@@ -552,10 +555,13 @@ function ForwardDialog({
 
   useEffect(() => {
     if (!open) return;
-    setMemberId("");
-    setNotify("BOTH");
-    setNote("");
-    setError(null);
+    const t = setTimeout(() => {
+      setMemberId("");
+      setNotify("BOTH");
+      setNote("");
+      setError(null);
+    }, 0);
+    return () => clearTimeout(t);
   }, [open]);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -711,14 +717,27 @@ function SplitLeadsDialog({
 
   useEffect(() => {
     if (!open) return;
-    setScope("NEW");
-    setMemberIds(new Set());
-    setError(null);
-    setLoadingCounts(true);
-    apiFetch<{ scopes: Record<SplitScope, number> }>("/api/contacts/distribute")
-      .then((res) => setScopes(res.scopes))
-      .catch(() => setScopes(null))
-      .finally(() => setLoadingCounts(false));
+    let cancelled = false;
+    const t = setTimeout(() => {
+      setScope("NEW");
+      setMemberIds(new Set());
+      setError(null);
+      setLoadingCounts(true);
+      apiFetch<{ scopes: Record<SplitScope, number> }>("/api/contacts/distribute")
+        .then((res) => {
+          if (!cancelled) setScopes(res.scopes);
+        })
+        .catch(() => {
+          if (!cancelled) setScopes(null);
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingCounts(false);
+        });
+    }, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
   }, [open]);
 
   function toggleMember(id: string) {

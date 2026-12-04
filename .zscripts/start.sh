@@ -75,22 +75,20 @@ if [ -f "./next-service-dist/server.js" ]; then
     export NODE_ENV=production
     export PORT="${PORT:-3000}"
     export HOSTNAME="${HOSTNAME:-0.0.0.0}"
-    export DATABASE_URL="${DATABASE_URL:-$DEFAULT_PACKAGED_DATABASE_URL}"
 
-    if [ "$DATABASE_URL" = "$DEFAULT_PACKAGED_DATABASE_URL" ]; then
-        if [ ! -f "$DEFAULT_PACKAGED_DB_PATH" ]; then
-            echo "❌ 未找到打包后的数据库文件 $DEFAULT_PACKAGED_DB_PATH"
-            echo "   为避免生产环境启动到空数据库，启动已终止"
-            exit 1
-        fi
-
-        echo "🗄️  当前使用打包数据库: $DEFAULT_PACKAGED_DB_PATH"
-    else
-        echo "🗄️  当前使用外部指定数据库: $DATABASE_URL"
+    if [ -z "${DATABASE_URL:-}" ]; then
+        echo "❌ DATABASE_URL is not set (e.g. mysql://user:pass@host:3306/arceus_crm)"
+        exit 1
     fi
-    
-    # 后台启动 Next.js
-    bun server.js &
+
+    echo "🗄️  Using DATABASE_URL: ${DATABASE_URL%%@*}@***"
+
+    # 后台启动 Next.js (prefer bun if available, else node)
+    if command -v bun >/dev/null 2>&1; then
+        bun server.js &
+    else
+        node server.js &
+    fi
     NEXT_PID=$!
     pids="$NEXT_PID"
     

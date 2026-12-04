@@ -121,7 +121,10 @@ export function ClientsView() {
   }, []);
 
   useEffect(() => {
-    loadClients();
+    const t = setTimeout(() => {
+      void loadClients();
+    }, 0);
+    return () => clearTimeout(t);
   }, [loadClients, dataVersion]);
 
   // how are the sending channels configured? (autopilot needs this to warn)
@@ -131,20 +134,6 @@ export function ClientsView() {
       .catch(() => {});
   }, []);
 
-  // Poll while any client is being understood or a hunt is running
-  useEffect(() => {
-    const busy =
-      clients.some((c) => c.scrapeStatus === "RUNNING" || c.scrapeStatus === "PENDING") ||
-      (detailOpen && detail?.hunts?.some((h) => h.status === "RUNNING"));
-    if (!busy) return;
-    const t = setInterval(() => {
-      loadClients();
-      if (detailOpen && detail) refreshDetail(detail.id);
-    }, 4000);
-    return () => clearInterval(t);
-     
-  }, [clients, detailOpen, detail?.hunts?.some((h) => h.status === "RUNNING"), loadClients]);
-
   const refreshDetail = useCallback(async (id: string) => {
     try {
       const fresh = await apiFetch<ClientDetail>(`/api/clients/${id}`);
@@ -153,6 +142,20 @@ export function ClientsView() {
       /* ignore */
     }
   }, []);
+
+  // Poll while any client is being understood or a hunt is running
+  const anyHuntRunning = Boolean(detail?.hunts?.some((h) => h.status === "RUNNING"));
+  useEffect(() => {
+    const busy =
+      clients.some((c) => c.scrapeStatus === "RUNNING" || c.scrapeStatus === "PENDING") ||
+      (detailOpen && anyHuntRunning);
+    if (!busy) return;
+    const t = setInterval(() => {
+      void loadClients();
+      if (detailOpen && detail) void refreshDetail(detail.id);
+    }, 4000);
+    return () => clearInterval(t);
+  }, [clients, detailOpen, anyHuntRunning, detail, loadClients, refreshDetail]);
 
   const openDetail = useCallback(
     async (id: string) => {
@@ -325,8 +328,9 @@ export function ClientsView() {
   };
 
   useEffect(() => {
-    if (detail) onDetailLoaded(detail);
-     
+    if (!detail) return;
+    const t = setTimeout(() => onDetailLoaded(detail), 0);
+    return () => clearTimeout(t);
   }, [detail?.id]);
 
   const toggleProspect = (id: string) => {

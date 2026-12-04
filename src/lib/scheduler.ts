@@ -34,6 +34,9 @@ const globalScheduler = globalThis as unknown as {
 const globalPause = globalThis as unknown as {
   __crmPauseCache?: { value: boolean; at: number };
 };
+export function invalidatePauseCache(): void {
+  globalPause.__crmPauseCache = undefined;
+}
 async function autopilotPaused(): Promise<boolean> {
   const cache = globalPause.__crmPauseCache;
   if (cache && Date.now() - cache.at < 15_000) return cache.value;
@@ -55,8 +58,12 @@ export function startScheduler(): void {
   // is never idle on a fresh boot (runs once, guarded inside)
   void bootstrapAutopilot();
 
+  let tickInFlight = false;
   const tick = async () => {
-    markSchedulerTick();
+    if (tickInFlight) return;
+    tickInFlight = true;
+    try {
+      markSchedulerTick();
 
     // always-on self-healing (not gated by the master pause)
     try {
@@ -120,6 +127,9 @@ export function startScheduler(): void {
       if (m.ran) console.log(`[scheduler] nightly maintenance: ${m.note}`);
     } catch (e) {
       console.error("[scheduler] nightly maintenance failed:", e);
+    }
+    } finally {
+      tickInFlight = false;
     }
   };
 
