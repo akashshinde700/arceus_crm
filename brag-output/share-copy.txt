@@ -1,13 +1,14 @@
-Arceus CRM — Full-Screen User Walkthrough (Hinglish)
+Arceus CRM — Complete Step-by-Step User Walkthrough Video (07:00, Hinglish)
 
-Dekhiye kaise ek hi CRM mein aap apni poori sales aur lead-generation team chala sakte hain — bilkul simple aur user-friendly andaaz mein:
-• Dashboard par aaj ke follow-ups, Autopilot status aur zaroori alerts
-• Leads mein search, Round-Robin team split, direct Call/Email aur Excel/IndiaMART/AI Lead Search
-• Clients workspace mein har client ke liye alag Autopilot aur city rotation
-• AI Hunter aur 4 AI Team helpers (Riya, Arjun, Meera, Dev)
-• Unified WhatsApp + Email Inbox, 1-click AI Draft aur Smart Auto-Replies
-• Personalized Bulk Campaigns (9 AM – 9 PM natural sending pace)
-• 9-Stage Sales Pipeline aur on-time Follow-up reminders
-• Computer, Tablet aur Mobile phone par installable app
+Namaste! Is 7-minute full-page walkthrough video mein aap dekhenge ki aap aur aapki sales team Arceus CRM ko rozana kaise use karegi — har ek page, button, filter aur workflow bilkul simple Hinglish mein:
 
-Full-screen walkthrough: brag-output/brag.mp4
+• Live Dashboard, Needs Attention alerts aur Autopilot Pause/Resume
+• Leads Directory: Filters, Round-Robin split, Lead Profile Timeline aur Do Not Contact safety
+• Excel / CSV Import, IndiaMART Sync aur AI Lead Search Popup
+• Clients Workspace aur 5-tab Client Autopilot controls
+• AI Hunter (rotating city search) aur AI Team (Riya, Arjun, Meera, Dev)
+• Unified Inbox (WhatsApp + Email), 1-click AI Draft aur Brochure attachment
+• 24x7 Auto-Reply Rules aur Smart Intent Handling (Interested / Opt-Out / Out of Office)
+• Direct Email & WhatsApp Center + Personalized Bulk Campaigns (9 AM – 9 PM window)
+• 9-Stage Manufacturing Sales Pipeline (Kanban + List) aur On-Time Follow-up Reminders
+• Team Roles, Safe Settings, Built-in Test Buttons aur Desktop + Mobile App Install
