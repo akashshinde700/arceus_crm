@@ -34,13 +34,13 @@ export function normalizePhone(phone: string): string {
   return digits;
 }
 
-async function post(url: string, apiKey: string, payload: unknown): Promise<WaSendResult> {
+async function post(url: string, apiKey: string, payload: unknown, timeoutMs = 15_000): Promise<WaSendResult> {
   try {
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", apikey: apiKey },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (res.ok) return { ok: true, viaApi: true };
     const text = await res.text().catch(() => "");
@@ -90,26 +90,37 @@ export async function sendWaMedia(
   const base = `${waGateway(s)}/message/sendMedia/${s.evolutionInstance}`;
   const name = fileNameFromUrl(mediaUrl);
 
-  // v2 payload
-  const v2 = await post(base, s.evolutionApiKey, {
-    number: normalizePhone(phone),
-    mediaMessage: {
+  // media (up to 15MB) must be downloaded + re-uploaded by the gateway - give
+  // it a generous 90s so large catalogs/PDFs never time out
+  const v2 = await post(
+    base,
+    s.evolutionApiKey,
+    {
+      number: normalizePhone(phone),
+      mediaMessage: {
+        mediatype: type,
+        media: mediaUrl,
+        caption: caption || undefined,
+        fileName: type === "document" ? name : undefined,
+      },
+    },
+    90_000
+  );
+  if (v2.ok) return v2;
+
+  // v1 flat payload fallback
+  const v1 = await post(
+    base,
+    s.evolutionApiKey,
+    {
+      number: normalizePhone(phone),
       mediatype: type,
       media: mediaUrl,
       caption: caption || undefined,
       fileName: type === "document" ? name : undefined,
     },
-  });
-  if (v2.ok) return v2;
-
-  // v1 flat payload fallback
-  const v1 = await post(base, s.evolutionApiKey, {
-    number: normalizePhone(phone),
-    mediatype: type,
-    media: mediaUrl,
-    caption: caption || undefined,
-    fileName: type === "document" ? name : undefined,
-  });
+    90_000
+  );
   if (v1.ok) return v1;
   return { ok: false, error: v1.error || v2.error || "Media send failed", viaApi: false };
 }

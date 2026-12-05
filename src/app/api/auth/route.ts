@@ -1,14 +1,37 @@
 import { NextRequest, NextResponse } from "next/server";
-import { signSessionToken, timingSafeEqualStr } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { signSessionToken, timingSafeEqualStr, verifyUserToken } from "@/lib/auth";
 
 export async function GET(req: NextRequest) {
   const secret = (process.env.CRM_API_SECRET || "").trim();
   if (!secret) {
-    return NextResponse.json({ authRequired: false, authenticated: true });
+    return NextResponse.json({ authRequired: false, authenticated: true, userId: null });
   }
   const cookie = req.cookies.get("arceus_session")?.value || "";
-  const authenticated = Boolean(cookie && timingSafeEqualStr(cookie, signSessionToken(secret)));
-  return NextResponse.json({ authRequired: true, authenticated });
+  const session = verifyUserToken(secret, cookie);
+  if (session?.userId) {
+    // A signed cookie proves identity at issue time; re-check the member so
+    // deactivated or deleted accounts lose UI access on the next page load.
+    const member = await db.teamMember.findUnique({
+      where: { id: session.userId },
+      select: { id: true, active: true },
+    });
+    if (!member || member.active === false) {
+      const res = NextResponse.json({ authRequired: true, authenticated: false, userId: null });
+      res.cookies.set("arceus_session", "", {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 0,
+      });
+      return res;
+    }
+  }
+  return NextResponse.json({
+    authRequired: true,
+    authenticated: Boolean(session),
+    userId: session?.userId ?? null,
+  });
 }
 
 export async function POST(req: NextRequest) {

@@ -217,6 +217,7 @@ async function takeBackup(): Promise<boolean> {
             glmApiKey: "",
             geminiApiKey: "",
             nvidiaApiKey: "",
+            openrouterApiKey: "",
             claudeApiKey: "",
           }
         : null;

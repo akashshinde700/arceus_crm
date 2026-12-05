@@ -55,7 +55,8 @@ Autonomous B2B sales & lead-generation CRM built with Next.js 16, React 19, Pris
 
 ## Security & Webhooks
 
-- Secrets in `Settings` (`smtpPass`, `evolutionApiKey`, `indiamartApiKey`, `metaVerifyToken`, and AI API keys) are masked by `GET /api/settings` and preserved on partial `PUT /api/settings` updates.
+- Secrets in `Settings` (`smtpPass`, `evolutionApiKey`, `indiamartApiKey`, `metaVerifyToken`, and AI API keys incl. `openrouterApiKey`) are masked by `GET /api/settings` and preserved on partial `PUT /api/settings` updates.
 - Set `CRM_API_SECRET` in `.env` to protect `/api/*` endpoints with bearer/API-key or signed session cookie authentication.
 - Set `WHATSAPP_WEBHOOK_SECRET`, `EMAIL_WEBHOOK_SECRET`, and `META_APP_SECRET` to enforce authentication on inbound webhook routes.
-- Optional `OBSCURA_FETCH_URL`: Point to a self-hosted [Obscura](https://github.com/h4ckf0r0day/obscura) HTTP rendering sidecar if you need headless JS-rendered fallback when scraping SPA websites; plain `fetch` + search-index fallback remains the zero-dependency default.
+- AI provider fallback chain: **GLM → Claude → OpenRouter (free `:free` models) → Gemini → NVIDIA → built-in GLM SDK**. Add keys in *Settings → AI keys*; every provider is optional and the first one that answers wins.
+- Optional `OBSCURA_FETCH_URL`: Point to a self-hosted [Obscura](https://github.com/h4ckf0r0day/obscura) HTTP rendering sidecar (`node scripts/obscura-sidecar.mjs`) if you need headless JS-rendered fallback when scraping SPA websites; plain `fetch` (with stealth browser headers) + search-index fallback remains the zero-dependency default.

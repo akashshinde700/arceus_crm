@@ -12,10 +12,11 @@ model TeamMember {
   id           String        @id @default(cuid())
   name         String
   email        String        @unique
-  role         String        @default("REP") // ADMIN | MANAGER | REP
+  role         String        @default("REP") // ADMIN | MANAGER | CALLER | REP
   color        String        @default("#10b981") // avatar color hex
   phone        String?
   active       Boolean       @default(true)
+  passwordHash String? // scrypt hash - set when the member can sign in to the CRM
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   contacts      Contact[]
@@ -45,12 +46,12 @@ model Contact {
   rating           Int               @default(3) // lead quality 1-5
   score            Int               @default(50) // lead score 0-100
   machineInterest  String? // which machine/product the enquiry is about (e.g. "Auger Filler for Masala")
-  notes            String?
+  notes            String?     @db.Text
   // Not-interested / suppression engine
   doNotContact     Boolean           @default(false) // true => NO automated email/WhatsApp ever goes out
   notInterestedAt  DateTime? // when the lead was marked Not Interested (LOST)
   cooldownNotified Boolean           @default(false) // owner notified that the cool-down is over
-  forwardedNote    String?
+  forwardedNote    String?          @db.Text
   // Autopilot enrichment (AI web research fills missing email/phone/website)
   enrichedAt       DateTime? // last time the enrichment engine looked at this lead
   enrichAttempts   Int             @default(0) // how many enrichment passes were made (max 3)
@@ -87,7 +88,7 @@ model Deal {
   assignedTo        TeamMember?   @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
   expectedCloseDate DateTime?
   closedAt          DateTime?
-  notes             String?
+  notes             String?       @db.Text
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
   followUps         FollowUp[]
@@ -100,7 +101,7 @@ model Deal {
 model FollowUp {
   id               String      @id @default(cuid())
   title            String
-  description      String?
+  description      String?     @db.Text
   type             String      @default("TASK") // CALL | EMAIL | WHATSAPP | MEETING | TASK
   dueDate          DateTime
   status           String      @default("PENDING") // PENDING | COMPLETED | CANCELLED
@@ -123,7 +124,7 @@ model FollowUp {
 model Activity {
   id        String      @id @default(cuid())
   type      String // NOTE | CALL | EMAIL | WHATSAPP | MEETING | STAGE_CHANGE | STATUS_CHANGE | CREATED
-  content   String
+  content   String      @db.Text
   contactId String?
   contact   Contact?    @relation(fields: [contactId], references: [id], onDelete: Cascade)
   dealId    String?
@@ -137,10 +138,11 @@ model Activity {
 model WhatsAppLog {
   id        String      @id @default(cuid())
   toPhone   String
-  message   String
-  template  String?
-  mediaUrl  String? // attached media (uploaded file or URL)
+  message   String      @db.Text
+  template  String?     @db.Text
+  mediaUrl  String?     @db.Text // attached media (uploaded file or URL)
   status    String      @default("SENT") // SENT | DELIVERED | READ | FAILED
+  error     String?     @db.Text // send error message when status = FAILED (needed by the auto-suppression watchdog)
   contactId String?
   contact   Contact?    @relation(fields: [contactId], references: [id], onDelete: SetNull)
   dealId    String?
@@ -156,11 +158,11 @@ model EmailLog {
   toEmail     String
   cc          String?
   bcc         String?
-  subject     String
-  body        String
-  attachments String? // JSON array [{url, filename, size}]
+  subject     String      @db.Text
+  body        String      @db.Text
+  attachments String?     @db.Text // JSON array [{url, filename, size}]
   status      String      @default("SENT") // SENT | FAILED | SIMULATED
-  error       String? // SMTP error message when status = FAILED
+  error       String?     @db.Text // SMTP error message when status = FAILED
   contactId   String?
   contact     Contact?    @relation(fields: [contactId], references: [id], onDelete: SetNull)
   dealId      String?
@@ -189,7 +191,7 @@ model AiAgent {
   role      String
   color     String          @default("#10b981")
   emoji     String          @default("🤖")
-  persona   String // system prompt describing the agent
+  persona   String   @db.Text // system prompt describing the agent
   enabled   Boolean         @default(true)
   tasksDone Int             @default(0)
   createdAt DateTime        @default(now())
@@ -201,7 +203,7 @@ model AiChatMessage {
   id        String   @id @default(cuid())
   agentKey  String // agent key or "team"
   role      String // user | assistant
-  content   String
+  content   String   @db.Text
   agentId   String?
   agent     AiAgent? @relation(fields: [agentId], references: [id], onDelete: SetNull)
   createdAt DateTime @default(now())
@@ -213,13 +215,13 @@ model Campaign {
   name        String
   channel     String // EMAIL | WHATSAPP
   status      String            @default("RUNNING") // RUNNING | PAUSED | COMPLETED | CANCELLED
-  subject     String? // email only
-  body        String
-  mediaUrl    String? // attachment/media link sent with each message
-  attachments String? // email only - JSON array [{url, filename}]
+  subject     String?           @db.Text // email only
+  body        String            @db.Text
+  mediaUrl    String?           @db.Text // attachment/media link sent with each message
+  attachments String?           @db.Text // email only - JSON array [{url, filename}]
   system      Boolean           @default(false) // true => generated by Auto Outreach engine
   fromName    String? // override sender display name (client-branded outreach)
-  signature   String? // override email signature (client-branded outreach)
+  signature   String?           @db.Text // override email signature (client-branded outreach)
   total       Int               @default(0)
   sent        Int               @default(0)
   failed      Int               @default(0)
@@ -240,7 +242,7 @@ model CampaignMessage {
   to         String // email address or phone number
   toName     String?
   status     String    @default("PENDING") // PENDING | SENT | FAILED | SKIPPED
-  error      String?
+  error      String?   @db.Text
   sentAt     DateTime?
   repliedAt  DateTime? // set when the recipient replied after receiving this message
   createdAt  DateTime  @default(now())
@@ -251,7 +253,7 @@ model Notification {
   id        String   @id @default(cuid())
   type      String // FOLLOW_UP_OVERDUE | FOLLOW_UP_ESCALATED | COOLDOWN_READY | LEAD_FORWARDED | IMPORT | SYSTEM
   title     String
-  body      String?
+  body      String?  @db.Text
   read      Boolean  @default(false)
   createdAt DateTime @default(now())
 }
@@ -265,7 +267,7 @@ model Conversation {
   channel            String // WHATSAPP | EMAIL
   identifier         String // remote address: normalized phone digits or lowercase email
   status             String        @default("OPEN") // OPEN | RESOLVED
-  subject            String? // email thread subject
+  subject            String?       @db.Text // email thread subject
   unread             Int           @default(0)
   lastMessageAt      DateTime      @default(now())
   lastMessagePreview String        @default("")
@@ -288,15 +290,15 @@ model ChatMessage {
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   direction      String // IN | OUT
   author         String       @default("contact") // contact | ai:<agentKey> | team:<memberId> | system
-  body           String       @default("")
-  mediaUrl       String?
+  body           String       @db.Text
+  mediaUrl       String?      @db.Text
   mediaMime      String?
   mediaName      String?
-  subject        String? // email subject
+  subject        String?      @db.Text // email subject
   status         String       @default("DELIVERED") // DELIVERED (in) | SENT | FAILED | SIMULATED (out)
-  error          String?
+  error          String?      @db.Text
   viaAi          Boolean      @default(false)
-  viaRule        String? // AutoReplyRule name that produced this reply
+  viaRule        String?      @db.Text // AutoReplyRule name that produced this reply
   externalId     String? // evolution message id / email message-id (webhook dedup)
   createdAt      DateTime     @default(now())
 
@@ -310,8 +312,8 @@ model AutoReplyRule {
   channel   String   @default("ALL") // ALL | WHATSAPP | EMAIL
   matchType String   @default("CONTAINS_ANY") // CONTAINS_ANY | CONTAINS_ALL | REGEX
   keywords  String   @default("") // comma separated keywords (or regex source)
-  replyText String
-  mediaUrl  String? // media auto-attached to the reply
+  replyText String   @db.Text
+  mediaUrl  String?  @db.Text // media auto-attached to the reply
   priority  Int      @default(10) // lower number = checked first
   enabled   Boolean  @default(true)
   aiEnhance Boolean  @default(false) // let AI personalize this rule's reply per contact
@@ -330,16 +332,16 @@ model ScrapeJob {
   city          String?
   area          String?
   pincode       String?
-  filters       String? // JSON {hasPhone, hasEmail, hasWebsite, minScore, count, leadType, businessSize, hint}
+  filters       String?     @db.Text // JSON {hasPhone, hasEmail, hasWebsite, minScore, count, leadType, businessSize, hint}
   status        String      @default("RUNNING") // RUNNING | DONE | FAILED
   totalFound    Int         @default(0)
   importedCount Int         @default(0)
   provider      String? // AI provider used
   usedSearch    Boolean     @default(false) // live web search was used
-  queries       String? // JSON string[] of the search queries that ran
-  results       String? // JSON snapshot of scraped leads (importable again later)
-  note          String?
-  error         String?
+  queries       String?     @db.Text // JSON string[] of the search queries that ran
+  results       String?     @db.MediumText // JSON snapshot of scraped leads (importable again later)
+  note          String?     @db.Text
+  error         String?     @db.Text
   scrapedById   String?
   scrapedBy     TeamMember? @relation("ScrapeJobs", fields: [scrapedById], references: [id], onDelete: SetNull)
   createdAt     DateTime    @default(now())
@@ -401,10 +403,10 @@ model HunterRun {
   leadsEnrolled  Int          @default(0)
   provider       String? // live-web-search | ai-knowledge
   usedSearch     Boolean      @default(false)
-  queries        String? // JSON string[]
-  importedNames  String? // JSON string[] - names of imported companies
-  note           String?
-  error          String?
+  queries        String?      @db.Text // JSON string[]
+  importedNames  String?      @db.Text // JSON string[] - names of imported companies
+  note           String?      @db.Text
+  error          String?      @db.Text
   startedAt      DateTime     @default(now())
   finishedAt     DateTime?
 
@@ -434,7 +436,7 @@ model ClientProfile {
   emailSubject     String? @db.Text
   emailBody        String? @db.Text // {{name}} {{company}} {{city}} variables supported
   waBody           String? @db.Text
-  mediaUrl         String? // client's catalog / brochure / deck link
+  mediaUrl         String?      @db.Text // client's catalog / brochure / deck link
   // --- Status bookkeeping ---
   scrapeStatus     String       @default("PENDING") // PENDING | RUNNING | READY | FAILED
   scrapeNote       String?      @db.Text
@@ -470,9 +472,9 @@ model ClientHunt {
   trigger    String        @default("MANUAL") // MANUAL | AUTO
   found      Int           @default(0)
   imported   Int           @default(0)
-  queries    String? // JSON string[]
-  results    String? // JSON snapshot of hunted prospects
-  error      String?
+  queries    String?       @db.Text // JSON string[]
+  results    String?       @db.MediumText // JSON snapshot of hunted prospects
+  error      String?       @db.Text
   startedAt  DateTime      @default(now())
   finishedAt DateTime?
 
@@ -484,7 +486,7 @@ model Machine {
   id          String   @id @default(cuid())
   name        String
   category    String   @default("PACKING") // PACKING | FILLING | HANDLING | PROCESS | ACCESSORY
-  description String?
+  description String?  @db.Text
   basePrice   Float? // indicative starting price (INR)
   active      Boolean  @default(true)
   createdAt   DateTime @default(now())
@@ -530,11 +532,13 @@ model Settings {
   // Imports
   indiamartApiKey           String  @default("")
   metaVerifyToken           String  @default("arceus-crm")
-  // AI providers (fallback chain: GLM -> Claude -> Gemini -> NVIDIA -> built-in SDK)
+  // AI providers (fallback chain: GLM -> Claude -> OpenRouter -> Gemini -> NVIDIA -> built-in SDK)
   glmApiKey                 String  @default("") // Zhipu GLM open.bigmodel.cn (glm-4-flash is free tier)
   glmModel                  String  @default("glm-4-flash") // model used with the GLM key
   geminiApiKey              String  @default("") // Google AI Studio (gemini-2.0-flash free tier)
-  nvidiaApiKey              String  @default("") // build.nvidia.com (llama-3.3-70b free tier)
+  nvidiaApiKey              String  @default("") // build.nvidia.com (mistral-large-4-1 free tier)
+  openrouterApiKey          String  @default("") // openrouter.ai (free ":free" models)
+  openrouterModel           String  @default("") // preferred OpenRouter model id (default: a live :free model)
   claudeApiKey              String  @default("") // Anthropic console (claude-3-5-haiku)
   claudeModel               String  @default("claude-3-5-haiku-20241022") // model used with the Claude key
   // --- Full autopilot (enrichment / touches / digest / AI agents) ---

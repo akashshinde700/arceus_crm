@@ -401,8 +401,9 @@ export function AiHunterView() {
             {[
               { id: "GLM", ok: providers?.glm, model: providers?.glmModel },
               { id: "Claude", ok: providers?.claude, model: providers?.claudeModel },
+              { id: "OpenRouter", ok: providers?.openrouter, model: providers?.openrouterModel || "free models" },
               { id: "Gemini", ok: providers?.gemini, model: "gemini-2.0-flash" },
-              { id: "NVIDIA", ok: providers?.nvidia, model: "llama-3.3-70b" },
+              { id: "NVIDIA", ok: providers?.nvidia, model: "mistral-large-4.1" },
               { id: "Built-in", ok: providers?.sdk, model: "always on" },
             ].map((p) => (
               <Badge
@@ -421,7 +422,7 @@ export function AiHunterView() {
               <Info className="h-4 w-4" />
               <AlertTitle>How the chain works</AlertTitle>
               <AlertDescription>
-                Hunting, scoring and drafting all run through a fallback chain: your GLM key → your Claude key → Gemini → NVIDIA → built-in GLM. The first provider that answers wins, so a dead key never blocks the hunt. Add or rotate keys in <button className="font-semibold underline underline-offset-2" onClick={() => setView("settings")}>Settings → AI keys</button>.
+                Hunting, scoring and drafting all run through a fallback chain: your GLM key → your Claude key → OpenRouter (free models) → Gemini → NVIDIA → built-in GLM. The first provider that answers wins, so a dead key never blocks the hunt. Add or rotate keys in <button className="font-semibold underline underline-offset-2" onClick={() => setView("settings")}>Settings → AI keys</button>.
               </AlertDescription>
             </Alert>
           )}

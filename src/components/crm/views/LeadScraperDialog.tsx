@@ -150,6 +150,37 @@ interface ImportResponse {
   error?: string;
 }
 
+/** Job row + the live meta the API merges in while polling. */
+type PolledScrapeJob = ScrapeJob & {
+  droppedCount?: number;
+  reliability?: ScrapeResponse["reliability"];
+};
+
+const POLL_INTERVAL_MS = 2500;
+const POLL_MAX_ATTEMPTS = 130; // ~5.5 minutes - the background job keeps running anyway
+
+/**
+ * Poll a background scrape job until it leaves RUNNING (the scrape now runs
+ * server-side exactly like the AI Hunter, so it can never time out).
+ */
+async function pollScrapeJob(jobId: string): Promise<PolledScrapeJob> {
+  let networkBlips = 0;
+  for (let attempt = 0; attempt < POLL_MAX_ATTEMPTS; attempt++) {
+    try {
+      const job = await apiFetch<PolledScrapeJob>(`/api/leads/scrape?id=${encodeURIComponent(jobId)}`);
+      if (job.status && job.status !== "RUNNING") return job;
+      networkBlips = 0;
+    } catch (err) {
+      // tolerate a few transient network blips mid-poll
+      if (++networkBlips > 3) throw err;
+    }
+    await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
+  }
+  throw new Error(
+    "Scrape is still running (taking longer than 5 minutes) - it keeps going in the background; check the History tab in a minute."
+  );
+}
+
 function toCsv(rows: string[][]): string {
   return rows
     .map((row) =>
@@ -474,6 +505,7 @@ export function LeadScraperDialog({
     setScraping(true);
     resetResults();
     try {
+      // start the background job (answers instantly, like the AI Hunter)
       const res = await apiFetch<ScrapeResponse>("/api/leads/scrape", {
         method: "POST",
         body: JSON.stringify({
@@ -495,27 +527,41 @@ export function LeadScraperDialog({
         }),
       });
       if (res.error) throw new Error(res.error);
-      if (!res.leads || res.leads.length === 0) {
+      if (!res.jobId) throw new Error("Scrape did not start - please try again.");
+      setJobId(res.jobId);
+
+      // poll the job row until it finishes (no HTTP timeout can kill the hunt)
+      const job = await pollScrapeJob(res.jobId);
+      if (job.status === "FAILED") throw new Error(job.error || "Scrape failed - please try again.");
+
+      const scrapedLeads: ScrapedLead[] = (() => {
+        try {
+          return job.results ? (JSON.parse(job.results) as ScrapedLead[]) : [];
+        } catch {
+          return [];
+        }
+      })();
+      const droppedCount = job.droppedCount ?? 0;
+      if (scrapedLeads.length === 0) {
         // friendly message when everything was dropped by the user's own filters
         throw new Error(
-          res.droppedCount
-            ? `${res.droppedCount} results were found but your filters/duplicates removed them all. Relax the filters (uncheck phone/email/website), lower the score or increase the count.`
-            : res.error || "No leads found - try a wider area, a different business type, or relax the filters."
+          droppedCount
+            ? `${droppedCount} results were found but your filters/duplicates removed them all. Relax the filters (uncheck phone/email/website), lower the score or increase the count.`
+            : job.error || "No leads found - try a wider area, a different business type, or relax the filters."
         );
       }
-      setLeads(res.leads);
-      setQueries(res.queries ?? []);
-      setUsedSearch(Boolean(res.usedSearch));
-      setNote(res.note ?? "");
-      setJobId(res.jobId ?? null);
-      setSelected(new Set(res.leads.map((_, i) => i)));
-      const rel = res.reliability;
+      setLeads(scrapedLeads);
+      setQueries(job.queries ? JSON.parse(job.queries) : []);
+      setUsedSearch(Boolean(job.usedSearch));
+      setNote(job.note ?? "");
+      setSelected(new Set(scrapedLeads.map((_, i) => i)));
+      const rel = job.reliability;
       toast({
-        title: `${res.leads.length} leads scraped`,
+        title: `${scrapedLeads.length} leads scraped`,
         description: rel
-          ? `${rel.searchesSucceeded}/${rel.searchesPlanned} searches live chale${rel.usedFallback ? " + AI fallback se results complete kiye" : ""}${res.droppedCount ? ` - ${res.droppedCount} duplicates/low-score auto-skipped` : ""}.`
-          : res.droppedCount
-            ? `${res.droppedCount} duplicates/low-score results auto-skipped.`
+          ? `${rel.searchesSucceeded}/${rel.searchesPlanned} searches live chale${rel.usedFallback ? " + AI fallback se results complete kiye" : ""}${droppedCount ? ` - ${droppedCount} duplicates/low-score auto-skipped` : ""}.`
+          : droppedCount
+            ? `${droppedCount} duplicates/low-score results auto-skipped.`
             : undefined,
       });
     } catch (err) {

@@ -1,4 +1,4 @@
-/* Arceus CRM Service Worker - offline-first PWA (v3)
+/* Arceus CRM Service Worker - offline-first PWA (v4)
  * - Static assets: cache-first
  * - API GETs: network-first, cached for offline peek
  *   EXCEPT sensitive endpoints (/api/settings, /api/auth, /api/webhooks/*)
@@ -6,7 +6,7 @@
  * - Update lifecycle: new SW waits, notifies open tabs, activates only
  *   when the user accepts the reload (SKIP_WAITING message)
  */
-const VERSION = "v3";
+const VERSION = "v4";
 const CACHE = `arceus-crm-${VERSION}`;
 const RUNTIME = `arceus-crm-runtime-${VERSION}`;
 

@@ -120,3 +120,32 @@ export function safeExtForMime(mime: string | null | undefined): string | null {
   const normalized = mime.split(";")[0].trim().toLowerCase();
   return SAFE_UPLOAD_MIME_EXT[normalized] ?? null;
 }
+
+/**
+ * Obscura-style stealth headers: a complete, self-consistent Chrome 124
+ * header set (sec-ch-ua, sec-fetch-* etc.) so plain `fetch()` looks like a
+ * real browser navigation instead of a bare bot request. Anti-bot layers
+ * (Cloudflare & friends) reject incomplete header sets long before they
+ * check the User-Agent string itself.
+ * A fresh object is returned each call so callers can safely extend it.
+ */
+export function stealthBrowserHeaders(referer?: string): Record<string, string> {
+  const h: Record<string, string> = {
+    "User-Agent":
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Cache-Control": "no-cache",
+    Pragma: "no-cache",
+    "sec-ch-ua": '"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"',
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": '"Windows"',
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Site": referer ? "same-origin" : "none",
+    "Sec-Fetch-User": "?1",
+    "Upgrade-Insecure-Requests": "1",
+  };
+  if (referer) h.Referer = referer;
+  return h;
+}

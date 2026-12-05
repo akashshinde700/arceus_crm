@@ -88,6 +88,7 @@ interface MemberForm {
   phone: string;
   role: string;
   color: string;
+  password: string; // optional: set/replace this member's login password
 }
 
 interface SplitAllocation {
@@ -127,9 +128,10 @@ const ROLE_CLS: Record<string, string> = {
   ADMIN: "border-violet-500/40 bg-violet-50 text-violet-700 dark:bg-violet-500/10 dark:text-violet-300",
   MANAGER: "border-amber-500/40 bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
   REP: "border-teal-500/40 bg-teal-50 text-teal-700 dark:bg-teal-500/10 dark:text-teal-300",
+  CALLER: "border-teal-500/40 bg-teal-50 text-teal-700 dark:bg-teal-500/10 dark:text-teal-300",
 };
 
-const EMPTY_FORM: MemberForm = { name: "", email: "", phone: "", role: "REP", color: PRESET_COLORS[0].hex };
+const EMPTY_FORM: MemberForm = { name: "", email: "", phone: "", role: "CALLER", color: PRESET_COLORS[0].hex, password: "" };
 
 const SPLIT_SCOPES: { value: SplitScope; label: string }[] = [
   { value: "NEW", label: "Fresh leads (NEW)" },
@@ -447,10 +449,14 @@ export function TeamView() {
 
   const openEdit = (m: TeamMemberWithStats) => {
     setEditing(m);
-    setForm({ name: m.name, email: m.email, phone: m.phone ?? "", role: m.role, color: m.color || PRESET_COLORS[0].hex });
+    setForm({ name: m.name, email: m.email, phone: m.phone ?? "", role: m.role, color: m.color || PRESET_COLORS[0].hex, password: "" });
     setFormError(null);
     setDialogOpen(true);
   };
+
+  // Only ADMIN / MANAGER (the admin of this workspace) may act as another member
+  const isAdmin = (list.find((m) => m.id === currentUserId)?.role ?? "") === "ADMIN"
+    || (list.find((m) => m.id === currentUserId)?.role ?? "") === "MANAGER";
 
   const setAsMe = (m: TeamMemberWithStats) => {
     setCurrentUserId(m.id);
@@ -462,6 +468,10 @@ export function TeamView() {
       setFormError("Name and email are required.");
       return;
     }
+    if (form.password && form.password.length < 8) {
+      setFormError("Password must be at least 8 characters.");
+      return;
+    }
     setSaving(true);
     setFormError(null);
     try {
@@ -471,6 +481,7 @@ export function TeamView() {
         role: form.role,
         phone: form.phone.trim() || null,
         color: form.color,
+        ...(form.password ? { password: form.password } : {}),
       });
       if (editing) {
         await apiFetch<TeamMember>(`/api/team/${editing.id}`, { method: "PATCH", body });
@@ -672,9 +683,11 @@ export function TeamView() {
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-44">
-                      <DropdownMenuItem onSelect={() => setAsMe(m)}>
-                        <UserCheck className="h-4 w-4" /> Set as me
-                      </DropdownMenuItem>
+                      {isAdmin && (
+                        <DropdownMenuItem onSelect={() => setAsMe(m)}>
+                          <UserCheck className="h-4 w-4" /> Set as me
+                        </DropdownMenuItem>
+                      )}
                       <DropdownMenuItem onSelect={() => openEdit(m)}>
                         <Pencil className="h-4 w-4" /> Edit
                       </DropdownMenuItem>
@@ -792,6 +805,22 @@ export function TeamView() {
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+            <div className="grid grid-cols-1 gap-2">
+              <Label htmlFor="member-password">
+                {editing ? "New password (leave blank to keep current)" : "Password (min 8 chars)"}
+              </Label>
+              <Input
+                id="member-password"
+                type="password"
+                autoComplete="new-password"
+                value={form.password}
+                onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
+                placeholder={editing ? "••••••••" : "Set the sign-in password"}
+              />
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                The member uses their email + this password to sign in at /login.
+              </p>
             </div>
             <div className="grid grid-cols-1 gap-2">
               <Label>Avatar color</Label>

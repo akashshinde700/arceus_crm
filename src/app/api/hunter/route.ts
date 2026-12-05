@@ -40,6 +40,8 @@ export async function GET() {
       providers: {
         glm: Boolean(settings?.glmApiKey),
         claude: Boolean(settings?.claudeApiKey),
+        openrouter: Boolean(settings?.openrouterApiKey),
+        openrouterModel: settings?.openrouterModel || "nemotron-3.5-lightning:free",
         gemini: Boolean(settings?.geminiApiKey),
         nvidia: Boolean(settings?.nvidiaApiKey),
         sdk: true,

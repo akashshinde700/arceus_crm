@@ -1,42 +1,62 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { scrapeLeads } from "@/lib/lead-scraper";
+import { scrapeLeads, type ScrapeParams } from "@/lib/lead-scraper";
 
 /**
  * Team Lead Scraper API.
  *
  * GET               -> recent scrape jobs (history, with the team member who ran it)
- * GET ?id=xxx       -> single job detail (results snapshot included)
- * POST              -> run a new scrape:
- *   {
- *     businessTypes?: string[],   // e.g. ["snacks manufacturers", "hotels"]
- *     country?: string,           // default "India"
- *     state?: string,             // e.g. "Rajasthan"
- *     district?: string,          // e.g. "Jaipur District"
- *     city?: string,              // e.g. "Jaipur"
- *     area?: string,              // locality / industrial area
- *     pincode?: string,           // 6 digit pin code -> scrape that zone
- *     leadType?: string,          // manufacturer | dealer | distributor | wholesaler | retailer | exporter | service provider
- *     businessSize?: string,      // msme | medium | large | enterprise
- *     count?: number,             // max leads to return (default 12, max 50)
- *     hasPhone?: boolean,         // filter: only leads with a phone number
- *     hasEmail?: boolean,         // filter: only leads with an email
- *     hasWebsite?: boolean,       // filter: only leads with a website
- *     minScore?: number,          // filter: min lead score 0-100
- *     hint?: string,              // free text extra hint
- *     scrapedById?: string        // team member who ran this scrape
- *   }
+ * GET ?id=xxx       -> single job detail (results snapshot included + live
+ *                      droppedCount/reliability for a just-finished job)
+ * POST              -> START a scrape and answer INSTANTLY with
+ *                      { jobId, status: "RUNNING" }. The hunt (web search +
+ *                      AI extraction) runs in the background exactly like the
+ *                      AI Hunter; the UI polls GET ?id=<jobId> until the
+ *                      status leaves RUNNING - a long scrape can never hit a
+ *                      proxy / browser timeout.
+ *
+ * Body (unchanged): businessTypes, country, state, district, city, area,
+ * pincode, leadType, businessSize, count, hasPhone, hasEmail, hasWebsite,
+ * minScore, hint, scrapedById.
  *
  * Reliability: scrapeLeads() itself never throws - every search is retried,
  * searches are chunked to dodge rate limits, and an AI-knowledge fallback
  * guarantees results even when live search is unavailable.
  */
+
+interface ScrapeJobMeta {
+  droppedCount?: number;
+  reliability?: {
+    searchesPlanned: number;
+    searchesSucceeded: number;
+    extractionOk: boolean;
+    usedFallback: boolean;
+  };
+}
+
+// survives dev hot-reload like the other module-level caches in this app
+const globalScrape = globalThis as unknown as { __scrapeJobMeta?: Map<string, ScrapeJobMeta> };
+const jobMeta: Map<string, ScrapeJobMeta> =
+  globalScrape.__scrapeJobMeta ?? (globalScrape.__scrapeJobMeta = new Map());
+
+function rememberJobMeta(id: string, meta: ScrapeJobMeta) {
+  if (jobMeta.size > 100) {
+    // bound memory: drop the oldest entry
+    const first = jobMeta.keys().next().value;
+    if (first) jobMeta.delete(first);
+  }
+  jobMeta.set(id, meta);
+}
+
 export async function GET(req: NextRequest) {
   const id = req.nextUrl.searchParams.get("id");
   if (id) {
     const job = await db.scrapeJob.findUnique({ where: { id }, include: { scrapedBy: true } });
     if (!job) return NextResponse.json({ error: "Scrape job not found" }, { status: 404 });
-    return NextResponse.json(job);
+    // merge the just-finished job's live meta for the poller, then forget it
+    const meta = jobMeta.get(id);
+    if (job.status !== "RUNNING") jobMeta.delete(id);
+    return NextResponse.json({ ...job, ...(meta || {}) });
   }
   const jobs = await db.scrapeJob.findMany({
     include: { scrapedBy: true },
@@ -47,7 +67,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  let job: { id: string } | null = null;
+  let jobId: string | null = null;
   try {
     const body = await req.json();
 
@@ -96,9 +116,9 @@ export async function POST(req: NextRequest) {
         scrapedById: body.scrapedById?.trim() || null,
       },
     });
-    job = createdJob;
+    jobId = createdJob.id;
 
-    const result = await scrapeLeads({
+    const params: ScrapeParams = {
       businessTypes,
       country: body.country,
       state: body.state,
@@ -114,10 +134,39 @@ export async function POST(req: NextRequest) {
       hasWebsite: body.hasWebsite,
       minScore: body.minScore,
       hint: body.hint,
+    };
+
+    // Fire and forget - the API answers instantly; the UI polls the job row.
+    void executeScrapeJob(createdJob.id, params).catch((e) => {
+      console.error(`[scrape] job ${createdJob.id} crashed:`, e);
     });
 
-    const updated = await db.scrapeJob.update({
-      where: { id: createdJob.id },
+    return NextResponse.json(
+      {
+        jobId: createdJob.id,
+        status: "RUNNING",
+        note: "Scrape started - hunting in the background. Poll GET /api/leads/scrape?id=<jobId> until status is DONE or FAILED.",
+      },
+      { status: 202 }
+    );
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "Scraping failed";
+    if (jobId) {
+      await db.scrapeJob
+        .update({ where: { id: jobId }, data: { status: "FAILED", error: message.slice(0, 500), completedAt: new Date() } })
+        .catch(() => {});
+    }
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+/** The actual scrape. Never throws - failures land in the ScrapeJob record. */
+async function executeScrapeJob(jobId: string, params: ScrapeParams): Promise<void> {
+  try {
+    const result = await scrapeLeads(params);
+    rememberJobMeta(jobId, { droppedCount: result.droppedCount, reliability: result.reliability });
+    await db.scrapeJob.update({
+      where: { id: jobId },
       data: {
         status: "DONE",
         totalFound: result.leads.length,
@@ -125,20 +174,18 @@ export async function POST(req: NextRequest) {
         usedSearch: result.usedSearch,
         queries: JSON.stringify(result.queries),
         results: JSON.stringify(result.leads),
-        note: result.note || (result.droppedCount > 0 ? `${result.droppedCount} results skipped (filters / duplicates / already in CRM).` : null),
+        note:
+          result.note ||
+          (result.droppedCount > 0 ? `${result.droppedCount} results skipped (filters / duplicates / already in CRM).` : null),
         completedAt: new Date(),
       },
-      include: { scrapedBy: true },
     });
-
-    return NextResponse.json({ jobId: createdJob.id, ...result, job: updated });
+    console.log(`[scrape] job ${jobId} done: found=${result.leads.length} provider=${result.provider}`);
   } catch (e) {
-    const message = e instanceof Error ? e.message : "Scraping failed";
-    if (job) {
-      await db.scrapeJob
-        .update({ where: { id: job.id }, data: { status: "FAILED", error: message.slice(0, 500), completedAt: new Date() } })
-        .catch(() => {});
-    }
-    return NextResponse.json({ error: message }, { status: 500 });
+    const message = e instanceof Error ? e.message : "Scrape failed";
+    await db.scrapeJob
+      .update({ where: { id: jobId }, data: { status: "FAILED", error: message.slice(0, 500), completedAt: new Date() } })
+      .catch(() => {});
+    console.error(`[scrape] job ${jobId} failed:`, e);
   }
 }

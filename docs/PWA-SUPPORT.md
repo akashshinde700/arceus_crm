@@ -25,7 +25,7 @@ Arceus CRM ships as **one unified Progressive Web App (PWA)** codebase across de
   - 5 app shortcut deep links (`/?view=leads`, `/?view=pipeline`, `/?view=followups`, `/?view=inbox`, `/?view=whatsapp`)
   - Complete icon set (`96x96`, `192x192`, `512x512`, `maskable` `512x512`, `apple-touch-icon.png`)
 - **Service Worker (`public/sw.js`)**:
-  - Caches static assets (`arceus-crm-v3`) and safe read-only GET APIs (`arceus-crm-runtime-v3`)
+  - Caches static assets (`arceus-crm-v4`) and safe read-only GET APIs (`arceus-crm-runtime-v4`)
   - Never caches sensitive or auth endpoints (`/api/settings`, `/api/auth`, `/api/webhooks/*`)
   - Explicit user-controlled update prompt (`SW_UPDATE_READY` + `SKIP_WAITING`)
   - Notification clicks deep-link directly to `/?view=followups`

@@ -51,6 +51,47 @@ export function signSessionToken(secret: string): string {
   return `${payload}.${sig}`;
 }
 
+/* ------------------------------------------------------------------ */
+/* User login sessions (POST /api/auth/login)                          */
+/*                                                                    */
+/* Cookie payload:  crm-user:<teamMemberId>:<dayIndex>                 */
+/* signed with HMAC-SHA256(CRM_API_SECRET). The middleware validates   */
+/* the same signature (with Web Crypto, edge runtime) for page and    */
+/* API access; these node:crypto helpers are for the route handlers.   */
+/* ------------------------------------------------------------------ */
+
+const SESSION_MAX_AGE_DAYS = 30;
+
+export function signUserToken(secret: string, userId: string): string {
+  const payload = `crm-user:${userId}:${Math.floor(Date.now() / 86_400_000)}`;
+  const sig = crypto.createHmac("sha256", secret).update(payload).digest("hex");
+  return `${payload}.${sig}`;
+}
+
+export function verifyUserToken(secret: string, token: string | null | undefined): { userId: string } | null {
+  if (!token) return null;
+  const dot = token.lastIndexOf(".");
+  if (dot <= 0) return null;
+  const payload = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  const expected = crypto.createHmac("sha256", secret).update(payload).digest("hex");
+  if (!timingSafeEqualStr(sig, expected)) return null;
+
+  const parts = payload.split(":");
+  if (parts.length !== 3 || parts[0] !== "crm-user" || !parts[1]) return null;
+  const day = Number(parts[2]);
+  const today = Math.floor(Date.now() / 86_400_000);
+  if (!Number.isFinite(day) || day < today - SESSION_MAX_AGE_DAYS || day > today + 1) return null;
+  return { userId: parts[1] };
+}
+
+/** Read the signed-in team member id from the request's session cookie. */
+export function sessionUserId(req: NextRequest): string | null {
+  const secret = (process.env.CRM_API_SECRET || "").trim();
+  if (!secret) return null;
+  return verifyUserToken(secret, req.cookies.get("arceus_session")?.value)?.userId ?? null;
+}
+
 export function isRequestAuthorized(req: NextRequest): boolean {
   const secret = (process.env.CRM_API_SECRET || "").trim();
   if (!secret) return true;
@@ -60,6 +101,9 @@ export function isRequestAuthorized(req: NextRequest): boolean {
   if (key && timingSafeEqualStr(key, secret)) return true;
 
   const cookie = req.cookies.get("arceus_session")?.value || "";
-  if (cookie && timingSafeEqualStr(cookie, signSessionToken(secret))) return true;
+  // any validly-signed session cookie (admin API token or user login) authorises API calls
+  if (cookie && (verifyUserToken(secret, cookie) || timingSafeEqualStr(cookie, signSessionToken(secret)))) {
+    return true;
+  }
   return false;
 }

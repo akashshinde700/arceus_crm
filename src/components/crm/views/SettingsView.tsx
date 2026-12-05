@@ -230,6 +230,8 @@ export function SettingsView() {
   const [glmModel, setGlmModel] = useState("");
   const [geminiApiKey, setGeminiApiKey] = useState("");
   const [nvidiaApiKey, setNvidiaApiKey] = useState("");
+  const [openrouterApiKey, setOpenrouterApiKey] = useState("");
+  const [openrouterModel, setOpenrouterModel] = useState("");
   const [claudeApiKey, setClaudeApiKey] = useState("");
   const [claudeModel, setClaudeModel] = useState("");
 
@@ -296,6 +298,8 @@ export function SettingsView() {
       setGlmModel(settings.glmModel || "glm-4-flash");
       setGeminiApiKey(settings.geminiApiKey || "");
       setNvidiaApiKey(settings.nvidiaApiKey || "");
+      setOpenrouterApiKey(settings.openrouterApiKey || "");
+      setOpenrouterModel(settings.openrouterModel || "");
       setClaudeApiKey(settings.claudeApiKey || "");
       setClaudeModel(settings.claudeModel || "claude-3-5-haiku-20241022");
       setAutoReplyEnabled(Boolean(settings.autoReplyEnabled));
@@ -527,6 +531,8 @@ export function SettingsView() {
       glmModel: glmModel.trim() || "glm-4-flash",
       geminiApiKey: geminiApiKey.trim(),
       nvidiaApiKey: nvidiaApiKey.trim(),
+      openrouterApiKey: openrouterApiKey.trim(),
+      openrouterModel: openrouterModel.trim() || "nvidia/nemotron-3.5-lightning:free",
       claudeApiKey: claudeApiKey.trim(),
       claudeModel: claudeModel.trim() || "claude-3-5-haiku-20241022",
     });
@@ -890,7 +896,7 @@ export function SettingsView() {
                 <Field
                   label="NVIDIA API key"
                   htmlFor="nvidia-key"
-                  hint="Free key from build.nvidia.com - model llama-3.3-70b-instruct"
+                  hint="Free key from build.nvidia.com - model mistral-large-4.1"
                 >
                   <Input
                     id="nvidia-key"
@@ -899,6 +905,33 @@ export function SettingsView() {
                     value={nvidiaApiKey}
                     onChange={(e) => setNvidiaApiKey(e.target.value)}
                     placeholder={settings?.configuredSecrets?.nvidiaApiKey ? "Configured (leave blank to keep)" : "Paste your NVIDIA key"}
+                  />
+                </Field>
+                <Field
+                  label="OpenRouter API key"
+                  htmlFor="openrouter-key"
+                  hint="Free key from openrouter.ai - runs FREE ':free' models (no credits needed)"
+                >
+                  <Input
+                    id="openrouter-key"
+                    type="password"
+                    aria-label="OpenRouter API key"
+                    value={openrouterApiKey}
+                    onChange={(e) => setOpenrouterApiKey(e.target.value)}
+                    placeholder={settings?.configuredSecrets?.openrouterApiKey ? "Configured (leave blank to keep)" : "Paste your OpenRouter key (sk-or-v1-...)"}
+                  />
+                </Field>
+                <Field
+                  label="OpenRouter model"
+                  htmlFor="openrouter-model"
+                  hint="Any ':free' model id - e.g. nvidia/nemotron-3.5-lightning:free (default)"
+                >
+                  <Input
+                    id="openrouter-model"
+                    aria-label="OpenRouter model"
+                    value={openrouterModel}
+                    onChange={(e) => setOpenrouterModel(e.target.value)}
+                    placeholder="nvidia/nemotron-3.5-lightning:free"
                   />
                 </Field>
                 <Field
@@ -934,7 +967,7 @@ export function SettingsView() {
                 <AlertTitle>Fallback chain</AlertTitle>
                 <AlertDescription>
                   {
-                    "AI runs on a fallback chain - YOUR keys first: 1) your GLM key -> 2) your Claude key -> 3) Gemini -> 4) NVIDIA -> 5) Built-in GLM SDK (free, always on). The first provider that answers wins, so a dead or rate-limited key never blocks anything (lead hunting, scoring, auto-replies, drafts). Keys are optional - without them the built-in SDK keeps everything running."
+                    "AI runs on a fallback chain - YOUR keys first: 1) your GLM key -> 2) your Claude key -> 3) OpenRouter (free models) -> 4) Gemini -> 5) NVIDIA -> 6) Built-in GLM SDK (free, always on). The first provider that answers wins, so a dead or rate-limited key never blocks anything (lead hunting, scoring, auto-replies, drafts). Keys are optional - without them the built-in SDK keeps everything running."
                   }
                 </AlertDescription>
               </Alert>

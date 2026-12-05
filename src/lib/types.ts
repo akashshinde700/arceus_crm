@@ -3,7 +3,7 @@ export interface TeamMember {
   id: string;
   name: string;
   email: string;
-  role: string; // ADMIN | MANAGER | REP
+  role: string; // ADMIN | MANAGER | CALLER | REP
   color: string;
   phone?: string | null;
   active: boolean;
@@ -318,6 +318,8 @@ export interface Settings {
   glmModel: string;
   geminiApiKey: string;
   nvidiaApiKey: string;
+  openrouterApiKey: string;
+  openrouterModel: string;
   claudeApiKey: string;
   claudeModel: string;
   // Auto-reply engine
@@ -436,7 +438,7 @@ export const SOURCE_LABELS: Record<string, string> = {
 };
 export const FOLLOWUP_TYPES = ["CALL", "EMAIL", "WHATSAPP", "MEETING", "SITE_VISIT", "TASK"] as const;
 export const PRIORITIES = ["LOW", "MEDIUM", "HIGH"] as const;
-export const TEAM_ROLES = ["ADMIN", "MANAGER", "REP"] as const;
+export const TEAM_ROLES = ["ADMIN", "MANAGER", "CALLER", "REP"] as const;
 
 export type ViewId =
   | "dashboard"
@@ -569,6 +571,8 @@ export interface HunterConfig {
 export interface HunterProviders {
   glm: boolean;
   claude: boolean;
+  openrouter: boolean;
+  openrouterModel: string;
   gemini: boolean;
   nvidia: boolean;
   sdk: boolean;

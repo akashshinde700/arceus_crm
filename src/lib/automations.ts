@@ -445,6 +445,7 @@ async function runAutoTouches(
       select: {
         id: true, name: true, email: true, phone: true, company: true, status: true,
         doNotContact: true, machineInterest: true, score: true, assignedToId: true,
+        city: true,
       },
     });
     if (!c || c.doNotContact || c.status === "LOST") continue;

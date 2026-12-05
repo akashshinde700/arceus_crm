@@ -9,6 +9,7 @@ const SECRET_KEYS = [
   "glmApiKey",
   "geminiApiKey",
   "nvidiaApiKey",
+  "openrouterApiKey",
   "claudeApiKey",
 ] as const;
 
@@ -45,7 +46,7 @@ export async function PUT(req: NextRequest) {
       "autoOutreachEmailSubject", "autoOutreachEmailBody", "autoOutreachWaBody", "autoOutreachMediaUrl",
       "followUpNudgeWaBody", "followUpNudgeEmailSubject", "followUpNudgeEmailBody",
       "appBaseUrl",
-      "glmModel", "claudeModel",
+      "glmModel", "claudeModel", "openrouterModel",
       "autoReplyGreeting", "autoReplyAwayBody", "aiReplyPersona",
     ]) {
       if (key in body) data[key] = body[key] ?? "";

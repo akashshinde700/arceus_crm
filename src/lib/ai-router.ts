@@ -7,9 +7,10 @@ import ZAI from "z-ai-web-dev-sdk";
  * Order (first available wins, next on failure) - USER KEYS FIRST:
  *  1. glm      - Zhipu BigModel API      (settings.glmApiKey)    model settings.glmModel (default glm-4-flash)
  *  2. claude   - Anthropic               (settings.claudeApiKey) model settings.claudeModel (default claude-3-5-haiku)
- *  3. gemini   - Google AI Studio        (settings.geminiApiKey) model gemini-2.0-flash (free tier)
- *  4. nvidia   - build.nvidia.com        (settings.nvidiaApiKey) model llama-3.3-70b-instruct (free tier)
- *  5. glm-sdk  - built-in z-ai-web-dev-sdk (always-on final fallback, no key needed)
+ *  3. openrouter - openrouter.ai         (settings.openrouterApiKey) free ":free" models
+ *  4. gemini   - Google AI Studio        (settings.geminiApiKey) model gemini-2.0-flash (free tier)
+ *  5. nvidia   - build.nvidia.com        (settings.nvidiaApiKey) model mistralai/mistral-large-4-1t-a52b (free tier)
+ *  6. glm-sdk  - built-in z-ai-web-dev-sdk (always-on final fallback, no key needed)
  *
  * Every call has a timeout; a failing/dead provider never blocks the chain.
  */
@@ -27,7 +28,9 @@ export interface AiRouteResult {
   errors: string[];
 }
 
-const TIMEOUT_MS = 45_000;
+// 120s per provider: hunting/extraction prompts are large and reasoning
+// models can take a while - a slow provider must never abort the whole chain.
+const TIMEOUT_MS = 120_000;
 
 async function postJson(url: string, headers: Record<string, string>, payload: unknown): Promise<{ ok: boolean; status: number; json: unknown; text: string }> {
   try {
@@ -78,7 +81,9 @@ async function callGlm(key: string, model: string, messages: AiMessage[], maxTok
   const res = await postJson(
     `${base}/chat/completions`,
     { Authorization: `Bearer ${key}` },
-    { model, messages, temperature: 0.4, max_tokens: maxTokens }
+    // thinking disabled: glm-4.5-* are reasoning models; without this they
+    // burn minutes + max_tokens on hidden reasoning_content and time out.
+    { model, messages, temperature: 0.4, max_tokens: maxTokens, thinking: { type: "disabled" } }
   );
   const msg = (res.json as never as { choices?: { message?: { content?: string; reasoning_content?: string } }[] })?.choices?.[0]?.message;
   const content = msg?.content || msg?.reasoning_content;
@@ -116,15 +121,50 @@ async function callGemini(key: string, messages: AiMessage[], maxTokens: number)
 
 /* ---------------- Provider: NVIDIA NIM (OpenAI compatible) ---------------- */
 
+// live NIM chat model (llama-3.3-70b reached end-of-life on 2026-08-26 -> 410)
+const NVIDIA_MODEL = "mistralai/mistral-large-4-1t-a52b";
+
 async function callNvidia(key: string, messages: AiMessage[], maxTokens: number): Promise<string> {
   const res = await postJson(
     "https://integrate.api.nvidia.com/v1/chat/completions",
     { Authorization: `Bearer ${key}` },
-    { model: "meta/llama-3.3-70b-instruct", messages, temperature: 0.4, max_tokens: maxTokens }
+    { model: NVIDIA_MODEL, messages, temperature: 0.4, max_tokens: maxTokens }
   );
   const content = (res.json as never as { choices?: { message?: { content?: string } }[] })?.choices?.[0]?.message?.content;
   if (!res.ok || !content) throw new Error(`NVIDIA HTTP ${res.status}: ${res.text.slice(0, 140)}`);
   return content;
+}
+
+/* ---------------- Provider: OpenRouter (free ":free" models) ---------------- */
+
+// OpenRouter's free catalogue rotates; if the configured model is dead or
+// rate-limited we retry one known-free fallback before giving up.
+const OPENROUTER_FREE_FALLBACKS = [
+  "nvidia/nemotron-3.5-lightning:free",
+  "baidu/ernie-5.5-flash-preview:free",
+  "~recursive/flint-latest:free",
+];
+
+async function callOpenrouter(key: string, model: string, messages: AiMessage[], maxTokens: number): Promise<string> {
+  const models = [model, ...OPENROUTER_FREE_FALLBACKS.filter((m) => m !== model)].slice(0, 2);
+  let lastErr = "";
+  for (const m of models) {
+    const res = await postJson(
+      "https://openrouter.ai/api/v1/chat/completions",
+      {
+        Authorization: `Bearer ${key}`,
+        "HTTP-Referer": "https://www.arceuscrm.in",
+        "X-Title": "Arceus CRM",
+      },
+      { model: m, messages, temperature: 0.4, max_tokens: maxTokens }
+    );
+    const content = (res.json as never as { choices?: { message?: { content?: string } }[] })?.choices?.[0]?.message?.content;
+    if (res.ok && content) return content;
+    lastErr = `OpenRouter ${m} HTTP ${res.status}: ${res.text.slice(0, 120)}`;
+    // auth/rejection errors will not improve by switching models
+    if (res.status === 401 || res.status === 403) break;
+  }
+  throw new Error(lastErr || "OpenRouter failed");
 }
 
 /* ---------------- Provider: Anthropic Claude ---------------- */
@@ -161,6 +201,7 @@ export async function aiChat(messages: AiMessage[], opts?: { temperature?: numbe
   const maxTokens = Math.max(256, Math.min(8192, Number(opts?.maxTokens) || 2048));
   const glmModel = settings?.glmModel?.trim() || "glm-4-flash";
   const claudeModel = settings?.claudeModel?.trim() || "claude-3-5-haiku-20241022";
+  const openrouterModel = settings?.openrouterModel?.trim() || "nvidia/nemotron-3.5-lightning:free";
 
   const candidates: ProviderCandidate[] = [
     ...(settings?.glmApiKey
@@ -169,11 +210,14 @@ export async function aiChat(messages: AiMessage[], opts?: { temperature?: numbe
     ...(settings?.claudeApiKey
       ? [{ id: "claude", label: `Claude ${claudeModel.replace(/-\d{8}$/, "")}`, available: true, run: () => callClaude(settings.claudeApiKey, claudeModel, messages, maxTokens) }]
       : []),
+    ...(settings?.openrouterApiKey
+      ? [{ id: "openrouter", label: `OpenRouter ${openrouterModel.split("/").pop()}`, available: true, run: () => callOpenrouter(settings.openrouterApiKey, openrouterModel, messages, maxTokens) }]
+      : []),
     ...(settings?.geminiApiKey
       ? [{ id: "gemini", label: "Gemini 2.0 Flash", available: true, run: () => callGemini(settings.geminiApiKey, messages, maxTokens) }]
       : []),
     ...(settings?.nvidiaApiKey
-      ? [{ id: "nvidia", label: "NVIDIA llama-3.3-70b", available: true, run: () => callNvidia(settings.nvidiaApiKey, messages, maxTokens) }]
+      ? [{ id: "nvidia", label: "NVIDIA mistral-large-4.1", available: true, run: () => callNvidia(settings.nvidiaApiKey, messages, maxTokens) }]
       : []),
     { id: "glm-sdk", label: "Built-in GLM (SDK)", available: true, run: () => callSdk(messages) },
   ];

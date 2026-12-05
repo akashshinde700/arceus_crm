@@ -67,3 +67,19 @@ server.log
 test-results
 tests/e2e/.artifacts
 tests/e2e/.report
+
+# deploy script embeds server credentials -- never commit it
+/deploy.py
+/deploy_out.log
+/deploy_err.log
+/.deploy_staging/
+/.deploy_release_*.tar.gz
+/.probe_tmp.py
+/.remote_setup_users.py
+
+# lead import data (PII -- converted from the private Excel export)
+/scripts/leads-data.json
+/Arceus_India_All_Leads.xlsx
+/.xlsx_probe.py
+/.xlsx_distinct.py
+/.xlsx_to_json.py

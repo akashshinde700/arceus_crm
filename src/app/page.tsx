@@ -10,6 +10,7 @@ import { pushReminderNotification } from "@/components/crm/pwa";
 import { PwaProvider } from "@/components/crm/pwa";
 import { ContactDetailDrawer } from "@/components/crm/ContactDetailDrawer";
 import { FollowUpTypeIcon, MemberAvatar } from "@/components/crm/shared";
+import { UserMenu } from "@/components/crm/UserMenu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -209,14 +210,48 @@ export function CrmApp() {
   const notifications = notifData?.items || [];
   const unreadNotifs = notifData?.unread || 0;
 
-  // Set current user once team loads
+  // Authentication bootstrap: find out who is signed in from the session
+  // cookie. When the server enforces auth and we have no session, the
+  // middleware has usually already redirected to /login - this covers the
+  // SPA case (e.g. after the cookie expired in a long-lived tab).
+  const [authUserId, setAuthUserId] = useState<string | null | undefined>(undefined);
+  const [authOpen, setAuthOpen] = useState(true);
   useEffect(() => {
-    if (team && team.length > 0 && !currentUserId) {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/auth", { cache: "no-store" });
+        const data = (await res.json()) as { authRequired?: boolean; authenticated?: boolean; userId?: string | null };
+        if (cancelled) return;
+        setAuthOpen(Boolean(data.authRequired));
+        if (data.authRequired && !data.authenticated) {
+          window.location.assign("/login");
+          return;
+        }
+        setAuthUserId(data.userId ?? null);
+      } catch {
+        if (!cancelled) setAuthUserId(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Set current user once team loads. With login enabled the user always
+  // comes from the session (never a teammate); only the open dev mode
+  // falls back to the first member.
+  useEffect(() => {
+    if (team && team.length > 0 && !currentUserId && !authOpen) {
       setCurrentUserId(team[0].id);
     }
-  }, [team, currentUserId, setCurrentUserId]);
+  }, [team, currentUserId, setCurrentUserId, authOpen]);
 
-  const me = team?.find((m) => m.id === currentUserId) || team?.[0];
+  useEffect(() => {
+    if (authUserId && team) setCurrentUserId(authUserId);
+  }, [authUserId, team, setCurrentUserId]);
+
+  const me = team?.find((m) => m.id === currentUserId) || (authOpen ? undefined : team?.[0]);
 
   const pending = useMemo(() => (dueFollowups || []).filter((f) => f.status === "PENDING"), [dueFollowups]);
   const overdue = useMemo(() => pending.filter((f) => new Date(f.dueDate) < new Date()), [pending]);
@@ -251,6 +286,7 @@ export function CrmApp() {
       "6": "settings",
     };
     const down = (e: KeyboardEvent) => {
+      if (!e.key) return;
       if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
         setSearchOpen((open) => !open);
@@ -420,6 +456,7 @@ export function CrmApp() {
 
           <div className="ml-auto flex items-center gap-1.5">
             <PwaProvider />
+            <UserMenu me={me} />
             <Popover open={notifOpen} onOpenChange={setNotifOpen}>
               <PopoverTrigger asChild>
                 <Button variant="ghost" size="icon" className="relative" aria-label={`Alerts, ${unreadNotifs + overdue.length} unread`}>

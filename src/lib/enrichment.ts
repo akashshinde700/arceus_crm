@@ -3,7 +3,7 @@ import { aiChat, type AiMessage, extractJson } from "@/lib/ai-router";
 import { webSearch } from "@/lib/web-search";
 import { enrollAutoOutreach } from "@/lib/automations";
 import { normalizeEmail, normalizePhone } from "@/lib/dedupe";
-import { isSafeExternalUrl } from "@/lib/security";
+import { isSafeExternalUrl, stealthBrowserHeaders } from "@/lib/security";
 
 /**
  * Universal Autopilot Enrichment Engine.
@@ -82,7 +82,7 @@ export async function scrapeContactWebsite(url: string): Promise<{ email: string
     const timer = setTimeout(() => controller.abort(), 8000);
     const res = await fetch(url, {
       signal: controller.signal,
-      headers: { "User-Agent": "Mozilla/5.0 (compatible; CRM-Autopilot/1.0; contact-enrichment)" },
+      headers: stealthBrowserHeaders(),
     });
     clearTimeout(timer);
     if (!res.ok) return out;
