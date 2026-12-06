@@ -20,6 +20,9 @@ tests/e2e-live/.artifacts/
 test-results/
 .last-run.json
 
+# local secrets export - never commit
+ARCEUS-CRM-CREDENTIALS.xlsx
+
 # next.js
 /.next/
 /out/
