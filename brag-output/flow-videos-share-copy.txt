@@ -1,0 +1,22 @@
+Arceus CRM — WhatsApp + Voice Flow Videos (Hinglish, Actual Screens)
+
+Video 1: whatsapp flow.mp4 (02:07)
+WhatsApp ka poora flow actual app screens par, step by step:
+• Login → Dashboard
+• Settings → WhatsApp gateway (Evolution API): API URL, API key, Instance → Test connection → Save gateway
+• Media add: Upload file / Library / Use link (15 MB tak) — "Media uploaded" toast ke saath
+• WhatsApp Outreach: Contact, Template, Attach media, Draft with AI, Send
+• Bulk WhatsApp + Bulk Campaigns: Audience, {{name}} personalization, 9 AM–9 PM window, Do-Not-Contact skip
+• Sent tick + delivery status, Unified Inbox reply, AI Draft, Auto-reply + Intent (Interested / Opt-out)
+
+Video 2: voice-flow.mp4 (01:41)
+WhatsApp voice note (OmniVoice style) ka proper use, actual screens par:
+• Kab use karein: personal touch, catalog, follow-up (30–60 sec best)
+• Audio upload: mp3 / ogg / wav (15 MB) via Upload file / Library
+• Voice note attach + Send — customer ko voice note + text dono
+• Bulk voice campaign: audio attach + {{name}} personalization
+• Receive: Inbox me audio play karke suno → AI Draft se reply
+• Best practices: saaf awaaz, 9 AM–9 PM, Do-Not-Contact respect
+Note: Repo me OmniVoice naam ka alag module nahi hai — ye voice flow CRM ke WhatsApp audio system par chalta hai.
+
+Voice: sample 2 (voice-01), Hinglish narration. Screens: repo ki actual recordings (WHATSAPP-VIDEO-WALKTHROUGH.webm + brag.mp4) se nikale gaye real app frames.
