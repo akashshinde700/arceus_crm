@@ -161,6 +161,65 @@ export async function waConnectionState(s: EvolutionSettings): Promise<{ ok: boo
   }
 }
 
+export interface WaConnectResult {
+  ok: boolean;
+  /** data:image/png;base64,... QR to scan from WhatsApp > Linked devices */
+  qr?: string;
+  /** 8-char code for "Link with phone number instead" (only when a number was given) */
+  pairingCode?: string;
+  state?: string;
+  error?: string;
+}
+
+async function getJson(url: string, apiKey: string, method = "GET", timeoutMs = 20_000) {
+  const res = await fetch(url, { method, headers: { apikey: apiKey }, signal: AbortSignal.timeout(timeoutMs) });
+  const data = await res.json().catch(() => ({}));
+  return { res, data: data as Record<string, unknown> };
+}
+
+/** Log the instance out of WhatsApp (clears stale/removed-device credentials). */
+export async function waLogout(s: EvolutionSettings): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const { res, data } = await getJson(`${waGateway(s)}/instance/logout/${s.evolutionInstance}`, s.evolutionApiKey, "DELETE", 10_000);
+    return res.ok ? { ok: true } : { ok: false, error: `HTTP ${res.status}: ${JSON.stringify(data).slice(0, 180)}` };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Logout failed" };
+  }
+}
+
+/**
+ * Start (re)linking the instance: returns a QR (and a pairing code when a
+ * phone number is given). A session killed by WhatsApp ("device_removed" /
+ * 401 conflict) keeps stale credentials and returns no QR - in that case the
+ * instance is logged out once and connect is retried.
+ */
+export async function waConnect(s: EvolutionSettings, phone?: string): Promise<WaConnectResult> {
+  const number = phone ? normalizePhone(phone) : "";
+  const url = `${waGateway(s)}/instance/connect/${s.evolutionInstance}${number ? `?number=${number}` : ""}`;
+  const pick = (d: Record<string, unknown>): WaConnectResult | null => {
+    const qr = typeof d.base64 === "string" ? d.base64 : undefined;
+    const pairingCode = typeof d.pairingCode === "string" ? d.pairingCode : undefined;
+    return qr || pairingCode ? { ok: true, qr, pairingCode, state: "connecting" } : null;
+  };
+  try {
+    const before = await waConnectionState(s);
+    if (before.state === "open") return { ok: true, state: "open" };
+
+    const first = await getJson(url, s.evolutionApiKey);
+    const got = first.res.ok ? pick(first.data) : null;
+    if (got) return got;
+
+    await waLogout(s);
+    await new Promise((r) => setTimeout(r, 2500));
+    const second = await getJson(url, s.evolutionApiKey);
+    const retry = second.res.ok ? pick(second.data) : null;
+    if (retry) return retry;
+    return { ok: false, error: `Gateway returned no QR (HTTP ${second.res.status}): ${JSON.stringify(second.data).slice(0, 180)}` };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Connect failed" };
+  }
+}
+
 export async function getEvolutionSettings(): Promise<EvolutionSettings | null> {
   const s = await db.settings.findUnique({ where: { id: "default" } });
   if (!waConfigured(s)) return null;

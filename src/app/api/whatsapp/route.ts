@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { sendWaText, sendWaMedia, waConfigured } from "@/lib/evolution";
+import { sendWaText, sendWaMedia, waConfigured, waConnectionState } from "@/lib/evolution";
 import { fillVars } from "@/lib/campaign-queue";
 
 function buildWaLink(phone: string, message: string): string {
@@ -60,7 +60,13 @@ export async function POST(req: NextRequest) {
     let viaApi = false;
     let error: string | null = null;
 
-    if (settings && waConfigured(settings)) {
+    // A logged-out / removed-device session makes Evolution 500 with a vague
+    // "Connection Closed" - check first so the agent sees an actionable reason.
+    const conn = settings && waConfigured(settings) ? await waConnectionState(settings) : null;
+    if (conn && conn.ok && conn.state && conn.state !== "open") {
+      status = "FAILED";
+      error = `WhatsApp is disconnected (state: ${conn.state}). Relink it in Settings > WhatsApp gateway.`;
+    } else if (settings && waConfigured(settings)) {
       const res = mediaUrl
         ? await sendWaMedia(settings, body.toPhone, mediaUrl, text)
         : await sendWaText(settings, body.toPhone, text);
