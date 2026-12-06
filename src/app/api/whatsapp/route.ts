@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { sendWaText, sendWaMedia, waConfigured } from "@/lib/evolution";
+import { fillVars } from "@/lib/campaign-queue";
 
 function buildWaLink(phone: string, message: string): string {
   const digits = phone.replace(/[^0-9]/g, "");
@@ -35,10 +36,24 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "toPhone and message are required" }, { status: 400 });
     }
     const settings = await db.settings.findUnique({ where: { id: "default" } });
-    // Uploaded files are stored at /uploads/... - Evolution API needs an absolute URL
+    // Personalize {{name}}/{{company}}/{{city}}/{{machine}} when the send is
+    // tied to a contact, so manually typed placeholders still render.
+    const contact = body.contactId
+      ? await db.contact.findUnique({
+          where: { id: body.contactId },
+          select: { name: true, company: true, city: true, machineInterest: true },
+        })
+      : null;
+    const text = fillVars(body.message.trim(), contact);
+    // Uploaded files live at /uploads/... - the Evolution API gateway needs an
+    // absolute URL it can actually download. Settings.appBaseUrl / APP_BASE_URL
+    // must win over the request origin: behind nginx the request host can
+    // resolve to the server bind address (0.0.0.0:3133), which the gateway
+    // cannot fetch - media sends then fail with the video never delivered.
     const rawMedia: string | null = body.mediaUrl?.trim() || null;
+    const origin = (settings?.appBaseUrl?.trim() || process.env.APP_BASE_URL || req.nextUrl.origin).replace(/\/$/, "");
     const mediaUrl = rawMedia && rawMedia.startsWith("/")
-      ? `${req.nextUrl.origin}${rawMedia}`
+      ? `${origin}${rawMedia}`
       : rawMedia;
 
     let status = "SENT";
@@ -47,8 +62,8 @@ export async function POST(req: NextRequest) {
 
     if (settings && waConfigured(settings)) {
       const res = mediaUrl
-        ? await sendWaMedia(settings, body.toPhone, mediaUrl, body.message)
-        : await sendWaText(settings, body.toPhone, body.message);
+        ? await sendWaMedia(settings, body.toPhone, mediaUrl, text)
+        : await sendWaText(settings, body.toPhone, text);
       if (res.ok) {
         status = "SENT";
         viaApi = true;
@@ -61,10 +76,13 @@ export async function POST(req: NextRequest) {
     const log = await db.whatsAppLog.create({
       data: {
         toPhone: body.toPhone.trim(),
-        message: mediaUrl ? `${body.message.trim()}\n[Media: ${mediaUrl}]` : body.message.trim(),
+        // Clean text only - the media itself is rendered from the mediaUrl
+        // column (the [Media: <url>] suffix was unreachable-host noise).
+        message: text,
         template: body.template || null,
         mediaUrl: rawMedia,
         status: status === "FAILED" ? "FAILED" : "SENT",
+        error,
         contactId: body.contactId || null,
         dealId: body.dealId || null,
         sentById: body.sentById || null,
@@ -82,7 +100,9 @@ export async function POST(req: NextRequest) {
       {
         ...log,
         viaApi,
-        waLink: buildWaLink(log.toPhone, log.message),
+        // Manual wa.me fallback keeps the media link so the agent can still
+        // paste it; when Evolution delivered, keep the prefill text clean.
+        waLink: buildWaLink(log.toPhone, viaApi || !mediaUrl ? log.message : `${log.message}\n${mediaUrl}`),
         error,
         note: viaApi
           ? mediaUrl

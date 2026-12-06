@@ -169,6 +169,7 @@ export interface WhatsAppLog {
   template?: string | null;
   mediaUrl?: string | null;
   status: string;
+  error?: string | null;
   contactId?: string | null;
   contact?: Contact | null;
   dealId?: string | null;

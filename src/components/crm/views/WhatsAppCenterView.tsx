@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ExternalLink, Info, Loader2, Megaphone, MessageCircle, Send, Sparkles } from "lucide-react";
+import { ExternalLink, Info, Loader2, Megaphone, MessageCircle, Paperclip, Send, Sparkles } from "lucide-react";
 
 import { MediaPicker } from "@/components/crm/MediaPicker";
 
@@ -269,6 +269,44 @@ function ComposeFields({
   );
 }
 
+/** Inline preview for attached media (video / audio / image / file) from log.mediaUrl. */
+function WaMediaPreview({ url }: { url: string }) {
+  const clean = url.toLowerCase().split("?")[0];
+  const name = decodeURIComponent(url.split("/").pop() || "media");
+  if (/\.(mp4|webm|mov)$/.test(clean)) {
+    return (
+      <video
+        src={url}
+        controls
+        preload="metadata"
+        className="max-h-44 w-full max-w-sm rounded-lg border bg-black"
+      />
+    );
+  }
+  if (/\.(mp3|ogg|wav|m4a|opus)$/.test(clean)) {
+    return <audio src={url} controls preload="metadata" className="w-full max-w-sm" />;
+  }
+  if (/\.(png|jpe?g|gif|webp|avif)$/.test(clean)) {
+    return (
+      <a href={url} target="_blank" rel="noopener noreferrer" title="Open full size">
+        <img src={url} alt={name} className="max-h-44 max-w-full rounded-lg border object-cover" />
+      </a>
+    );
+  }
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-muted px-2 py-0.5 text-xs text-foreground transition-colors hover:bg-accent"
+      title="Open attachment"
+    >
+      <Paperclip className="h-3 w-3 shrink-0" />
+      {name}
+    </a>
+  );
+}
+
 function WhatsAppRow({
   log,
   expanded,
@@ -318,6 +356,12 @@ function WhatsAppRow({
             {log.message}
           </span>
         </button>
+        {log.mediaUrl ? <WaMediaPreview url={log.mediaUrl} /> : null}
+        {log.status === "FAILED" && log.error ? (
+          <p className="text-xs text-red-600 dark:text-red-400" title={log.error}>
+            {log.error.slice(0, 140)}
+          </p>
+        ) : null}
         <div className="flex flex-wrap items-center gap-2 pt-0.5">
           <span className="text-xs text-muted-foreground">{log.toPhone}</span>
           <span className="text-xs text-muted-foreground" aria-hidden="true">
