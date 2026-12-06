@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { sendViaSmtp, smtpConfigured } from "@/lib/mailer";
-import { sendWaText, sendWaMedia, waConfigured, normalizePhone } from "@/lib/evolution";
-import { guessMediaType } from "@/lib/evolution";
+import { sendWaText, sendWaMedia, waConfigured, normalizePhone, mimeForMediaUrl } from "@/lib/evolution";
 
 /**
  * GET    /api/conversations/[id]  -> conversation + full message thread
@@ -69,7 +68,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const settings = await db.settings.findUnique({ where: { id: "default" } });
   if (!settings) return NextResponse.json({ error: "Settings missing" }, { status: 500 });
 
-  const origin = settings.appBaseUrl?.trim() || process.env.APP_BASE_URL || "http://localhost:3000";
+  // Absolute URL for the gateway to download: Settings value wins, then env,
+  // then the request origin (so media works even before appBaseUrl is set).
+  const origin = settings.appBaseUrl?.trim() || process.env.APP_BASE_URL || req.nextUrl.origin;
   const abs = (u: string) => (u.startsWith("/") ? `${origin.replace(/\/$/, "")}${u}` : u);
   const to = conversation.identifier;
 
@@ -132,7 +133,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       author: "agent",
       body: text,
       mediaUrl,
-      mediaMime: mediaUrl ? guessMediaType(mediaUrl) : null,
+      mediaMime: mediaUrl ? mimeForMediaUrl(mediaUrl) : null,
       status,
       error,
       subject: conversation.channel === "EMAIL" ? (conversation.subject ? `Re: ${conversation.subject}` : null) : null,

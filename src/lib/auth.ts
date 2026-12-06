@@ -21,9 +21,13 @@ export function timingSafeEqualStr(a: string, b: string): boolean {
 export function verifyWebhookToken(req: NextRequest, expectedSecret: string | undefined | null): boolean {
   const secret = (expectedSecret || "").trim();
   if (!secret) return true; // not configured -> open
+  // `?token=` on the webhook URL is the gateway-friendly option: Evolution API
+  // and most bridges cannot attach custom headers to outgoing webhooks.
+  const queryToken = req.nextUrl.searchParams.get("token") || "";
   const auth = req.headers.get("authorization") || "";
   const bearer = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
   const headerSecret =
+    queryToken ||
     req.headers.get("x-webhook-secret") ||
     req.headers.get("apikey") ||
     req.headers.get("x-api-key") ||

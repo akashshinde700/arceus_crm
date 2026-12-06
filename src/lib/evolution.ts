@@ -65,6 +65,26 @@ export function guessMediaType(url: string): WaMediaType {
   return "image";
 }
 
+/** Best-effort MIME type for a media URL (used for ChatMessage.mediaMime so the UI can render it). */
+export function mimeForMediaUrl(url: string): string | null {
+  const u = url.toLowerCase().split("?")[0];
+  if (u.endsWith(".png")) return "image/png";
+  if (u.endsWith(".jpg") || u.endsWith(".jpeg")) return "image/jpeg";
+  if (u.endsWith(".webp")) return "image/webp";
+  if (u.endsWith(".gif")) return "image/gif";
+  if (u.endsWith(".mp4")) return "video/mp4";
+  if (u.endsWith(".webm")) return "video/webm";
+  if (u.endsWith(".mov")) return "video/quicktime";
+  if (u.endsWith(".mp3")) return "audio/mpeg";
+  if (u.endsWith(".ogg")) return "audio/ogg";
+  if (u.endsWith(".wav")) return "audio/wav";
+  if (u.endsWith(".pdf")) return "application/pdf";
+  if (u.endsWith(".zip")) return "application/zip";
+  if (u.endsWith(".csv")) return "text/csv";
+  if (u.endsWith(".txt")) return "text/plain";
+  return null;
+}
+
 function fileNameFromUrl(url: string): string {
   try {
     const u = new URL(url);
@@ -77,8 +97,10 @@ function fileNameFromUrl(url: string): string {
 
 /**
  * Send a media WhatsApp message (image/video/document/audio from a public URL).
- * Evolution API v2 uses { mediaMessage: {...} } - we try v2 first and fall back
- * to the flat v1 payload for older versions.
+ * Evolution API v2 expects the FLAT payload (mediatype/media/caption at the
+ * root - verified against v2.3.8, which 400s with "instance requires property
+ * mediatype" on anything else). The nested { mediaMessage: {...} } shape is
+ * kept as a fallback for older/other gateway builds.
  */
 export async function sendWaMedia(
   s: EvolutionSettings,
@@ -92,7 +114,22 @@ export async function sendWaMedia(
 
   // media (up to 15MB) must be downloaded + re-uploaded by the gateway - give
   // it a generous 90s so large catalogs/PDFs never time out
-  const v2 = await post(
+  const flat = await post(
+    base,
+    s.evolutionApiKey,
+    {
+      number: normalizePhone(phone),
+      mediatype: type,
+      media: mediaUrl,
+      caption: caption || undefined,
+      fileName: type === "document" ? name : undefined,
+    },
+    90_000
+  );
+  if (flat.ok) return flat;
+
+  // nested mediaMessage payload (older Evolution builds)
+  const nested = await post(
     base,
     s.evolutionApiKey,
     {
@@ -106,23 +143,8 @@ export async function sendWaMedia(
     },
     90_000
   );
-  if (v2.ok) return v2;
-
-  // v1 flat payload fallback
-  const v1 = await post(
-    base,
-    s.evolutionApiKey,
-    {
-      number: normalizePhone(phone),
-      mediatype: type,
-      media: mediaUrl,
-      caption: caption || undefined,
-      fileName: type === "document" ? name : undefined,
-    },
-    90_000
-  );
-  if (v1.ok) return v1;
-  return { ok: false, error: v1.error || v2.error || "Media send failed", viaApi: false };
+  if (nested.ok) return nested;
+  return { ok: false, error: flat.error || nested.error || "Media send failed", viaApi: false };
 }
 
 /** Quick connection state check. */

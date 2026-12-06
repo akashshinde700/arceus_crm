@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { mkdir, writeFile } from "fs/promises";
 import path from "path";
 import { handleInboundMessage } from "@/lib/auto-reply";
-import { isSafeExternalUrl, safeExtForMime } from "@/lib/security";
+import { isSafeExternalUrl, isLoopbackUrl, safeExtForMime } from "@/lib/security";
 import { verifyWebhookToken } from "@/lib/auth";
 
 /**
@@ -83,7 +83,10 @@ function extractMedia(msg: EvolutionMessageBody): { url: string | null; mime: st
   if (!part) return { url: null, mime: null, name: null };
   const mime = part.mimetype || null;
   const name = part.fileName || part.filename || null;
-  if (part.url && isSafeExternalUrl(part.url)) return { url: part.url, mime, name };
+  // Public URLs pass through; loopback URLs (gateway on the same server as the
+  // CRM) are accepted and proxy-downloaded by persistRemoteMedia below so the
+  // browser gets a locally served /uploads/... link it can actually reach.
+  if (part.url && (isSafeExternalUrl(part.url) || isLoopbackUrl(part.url))) return { url: part.url, mime, name };
   if (part.base64) return { url: `base64:${part.base64}`, mime, name };
   return { url: null, mime, name };
 }
@@ -116,6 +119,32 @@ async function persistBase64(base64: string, mime: string | null, name: string |
   }
 }
 
+/**
+ * Proxy-download media from a loopback (same-server) gateway URL into
+ * public/uploads, so the browser gets a URL it can actually load.
+ * Only ever called for loopback hosts - never arbitrary external URLs.
+ */
+async function persistRemoteMedia(url: string, mime: string | null, name: string | null): Promise<string | null> {
+  if (!isLoopbackUrl(url)) return null;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) return null;
+    const declared = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    const effectiveMime = safeExtForMime(mime) ? mime : safeExtForMime(declared) ? declared : mime;
+    const ext = safeExtForMime(effectiveMime);
+    if (!ext) return null;
+    const bytes = Buffer.from(await res.arrayBuffer());
+    if (bytes.length === 0 || bytes.length > MAX_B64_BYTES) return null;
+    const stored = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}-${sanitizeName(name || "wa-media")}.${ext}`;
+    const dir = path.join(process.cwd(), "public", "uploads");
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, stored), bytes);
+    return `/uploads/${stored}`;
+  } catch {
+    return null;
+  }
+}
+
 export async function GET() {
   return NextResponse.json({
     ok: true,
@@ -128,7 +157,12 @@ export async function POST(req: NextRequest) {
   try {
     const settings = await db.settings.findUnique({ where: { id: "default" } });
     const expectedSecret = process.env.WHATSAPP_WEBHOOK_SECRET || settings?.evolutionApiKey || "";
-    if (expectedSecret && !verifyWebhookToken(req, expectedSecret)) {
+    if (!expectedSecret) {
+      // Webhook is unusable without a secret (Evolution API key) - fail closed
+      // instead of letting anyone inject fake inbound messages.
+      return NextResponse.json({ error: "Webhook secret not configured (set the Evolution API key in Settings or WHATSAPP_WEBHOOK_SECRET)" }, { status: 401 });
+    }
+    if (!verifyWebhookToken(req, expectedSecret)) {
       return NextResponse.json({ error: "Unauthorized webhook caller" }, { status: 401 });
     }
     const payload = (await req.json().catch(() => null)) as EvolutionWebhookPayload | null;
@@ -163,6 +197,8 @@ export async function POST(req: NextRequest) {
       let mediaUrl = media.url;
       if (mediaUrl?.startsWith("base64:")) {
         mediaUrl = await persistBase64(mediaUrl.slice(7), media.mime, media.name);
+      } else if (mediaUrl && isLoopbackUrl(mediaUrl)) {
+        mediaUrl = (await persistRemoteMedia(mediaUrl, media.mime, media.name)) || null;
       }
 
       const result = await handleInboundMessage({

@@ -28,6 +28,16 @@ export default defineConfig({
     url: "http://localhost:3000",
     reuseExistingServer: true,
     timeout: 120_000,
+    // E2E runs in single-workspace demo mode: the local .env may carry a
+    // CRM_API_SECRET (set by deploy.py for production), which would gate
+    // every page behind /login and break the open-mode test suite. An
+    // empty-but-defined value overrides the .env one (@next/env never
+    // overwrites existing process.env keys) -> middleware stays open.
+    env: {
+      CRM_API_SECRET: "",
+      WHATSAPP_WEBHOOK_SECRET: "",
+      EMAIL_WEBHOOK_SECRET: "",
+    },
   },
   projects: [
     {

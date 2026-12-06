@@ -44,8 +44,17 @@ function isPrivateIpv6(ip: string): boolean {
 /**
  * Validate that a URL is a safe public http(s) URL (anti-SSRF).
  * Rejects file://, localhost, .local/.internal domains, and private/metadata IPs.
+ *
+ * `allowLoopback` permits 127.0.0.0/8, ::1 and `localhost` - use it ONLY for
+ * gateway URLs that live on the same server as the CRM (e.g. a locally
+ * installed Evolution API instance). It never lifts the block on private
+ * ranges, link-local or metadata IPs.
  */
-export function isSafeExternalUrl(rawUrl: string): boolean {
+export interface SafeUrlOptions {
+  allowLoopback?: boolean;
+}
+
+export function isSafeExternalUrl(rawUrl: string, opts?: SafeUrlOptions): boolean {
   if (!rawUrl || typeof rawUrl !== "string") return false;
   let parsed: URL;
   try {
@@ -58,14 +67,44 @@ export function isSafeExternalUrl(rawUrl: string): boolean {
 
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (!host) return false;
-  if (BLOCKED_HOSTNAMES.has(host)) return false;
+  if (BLOCKED_HOSTNAMES.has(host)) {
+    if (opts?.allowLoopback && (host === "localhost" || host === "localhost.localdomain")) return true;
+    return false;
+  }
   if (host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".localhost")) return false;
+
+  if (opts?.allowLoopback && isLoopbackHost(host)) return true;
 
   const ipType = net.isIP(host);
   if (ipType === 4) return !isPrivateIpv4(host);
   if (ipType === 6) return !isPrivateIpv6(host);
 
   return host.includes(".");
+}
+
+/** True for loopback-only hosts: 127.0.0.0/8, ::1 (not private ranges). */
+export function isLoopbackHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, "");
+  if (h === "localhost" || h === "localhost.localdomain") return true;
+  if (net.isIP(h) === 4) {
+    return h.split(".")[0] === "127";
+  }
+  if (net.isIP(h) === 6) {
+    return h === "::1";
+  }
+  return false;
+}
+
+/** True when the URL points at a loopback host (same-server service). */
+export function isLoopbackUrl(rawUrl: string): boolean {
+  if (!rawUrl || typeof rawUrl !== "string") return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    return isLoopbackHost(parsed.hostname);
+  } catch {
+    return false;
+  }
 }
 
 /**

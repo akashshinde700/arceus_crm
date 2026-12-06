@@ -13,6 +13,13 @@ node_modules
 # testing
 /coverage
 
+# playwright test output (spec sources are tracked, artifacts are not)
+tests/e2e/.artifacts/
+tests/e2e/.report/
+tests/e2e-live/.artifacts/
+test-results/
+.last-run.json
+
 # next.js
 /.next/
 /out/

@@ -18,7 +18,8 @@ export async function POST(req: NextRequest) {
   if (!url || !apiKey || !instance) {
     return NextResponse.json({ ok: false, error: "url, apiKey and instance are required" }, { status: 400 });
   }
-  if (!isSafeExternalUrl(url)) {
+  // Loopback allowed: Evolution API often runs on the same server as the CRM.
+  if (!isSafeExternalUrl(url, { allowLoopback: true })) {
     return NextResponse.json({ ok: false, error: "Invalid or private Evolution API URL" }, { status: 400 });
   }
   try {

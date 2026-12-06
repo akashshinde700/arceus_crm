@@ -30,11 +30,25 @@ describe("security: SSRF URL validation", () => {
     assert.equal(isSafeExternalUrl("http://[::1]:3000/"), false);
     assert.equal(isSafeExternalUrl("http://internal.local/secret"), false);
   });
+
+  it("allowLoopback permits same-server gateway URLs but not private/metadata ranges", () => {
+    assert.equal(isSafeExternalUrl("http://127.0.0.1:8081", { allowLoopback: true }), true);
+    assert.equal(isSafeExternalUrl("http://localhost:8081/instance/connect/foo", { allowLoopback: true }), true);
+    assert.equal(isSafeExternalUrl("http://[::1]:8081/", { allowLoopback: true }), true);
+    assert.equal(isSafeExternalUrl("http://127.8.9.10:8081/", { allowLoopback: true }), true);
+    // private / metadata / link-local stay blocked even with allowLoopback
+    assert.equal(isSafeExternalUrl("http://10.0.0.1/admin", { allowLoopback: true }), false);
+    assert.equal(isSafeExternalUrl("http://192.168.1.10/", { allowLoopback: true }), false);
+    assert.equal(isSafeExternalUrl("http://169.254.169.254/latest", { allowLoopback: true }), false);
+    assert.equal(isSafeExternalUrl("http://internal.local/x", { allowLoopback: true }), false);
+    assert.equal(isSafeExternalUrl("file:///etc/passwd", { allowLoopback: true }), false);
+  });
 });
 
 describe("security: attachment path resolution & upload MIME allowlist", () => {
   it("resolves safe /uploads/ paths inside public/uploads", () => {
-    const root = "/app/public/uploads";
+    // path.resolve keeps this test cross-platform (Windows vs Unix roots)
+    const root = path.resolve("/app/public/uploads");
     assert.equal(
       resolveSafeAttachmentPath("/uploads/brochure.pdf", root),
       path.resolve(root, "brochure.pdf")
@@ -42,7 +56,7 @@ describe("security: attachment path resolution & upload MIME allowlist", () => {
   });
 
   it("blocks path traversal and arbitrary local filesystem paths", () => {
-    const root = "/app/public/uploads";
+    const root = path.resolve("/app/public/uploads");
     assert.equal(resolveSafeAttachmentPath("/etc/passwd", root), null);
     assert.equal(resolveSafeAttachmentPath("/uploads/../../etc/passwd", root), null);
     assert.equal(resolveSafeAttachmentPath("file:///etc/shadow", root), null);
