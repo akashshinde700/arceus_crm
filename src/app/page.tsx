@@ -10,6 +10,7 @@ import { pushReminderNotification } from "@/components/crm/pwa";
 import { PwaProvider } from "@/components/crm/pwa";
 import { ContactDetailDrawer } from "@/components/crm/ContactDetailDrawer";
 import { ScheduleFollowUpDialog } from "@/components/crm/ScheduleFollowUpDialog";
+import { HelpGuideDialog } from "@/components/crm/HelpGuideDialog";
 import { FollowUpTypeIcon, MemberAvatar } from "@/components/crm/shared";
 import { UserMenu } from "@/components/crm/UserMenu";
 import { Button } from "@/components/ui/button";
@@ -48,6 +49,7 @@ import {
   ShieldAlert,
   UserPlus,
   RefreshCw,
+  CircleHelp,
 } from "lucide-react";
 
 // Lazy-loaded views (each is a named export)
@@ -174,8 +176,24 @@ export function CrmApp() {
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const notifiedRef = useRef<Set<string>>(new Set());
   const { toast } = useToast();
+
+  // First visit: show the short "How to use" guide once. It can always be
+  // reopened with the ? button in the top bar.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      let seen = false;
+      try {
+        seen = window.localStorage.getItem("arceus.guide.seen") === "1";
+      } catch {
+        seen = false;
+      }
+      if (!seen) setHelpOpen(true);
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
 
   // Deep links: /?view=leads is used by PWA app shortcuts and installed launches
   useEffect(() => {
@@ -469,6 +487,15 @@ export function CrmApp() {
 
           <div className="ml-auto flex items-center gap-1.5">
             <PwaProvider />
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="How to use this CRM"
+              title="How to use this CRM"
+              onClick={() => setHelpOpen(true)}
+            >
+              <CircleHelp className="h-4.5 w-4.5" />
+            </Button>
             <UserMenu me={me} />
             <Popover open={notifOpen} onOpenChange={setNotifOpen}>
               <PopoverTrigger asChild>
@@ -644,6 +671,21 @@ export function CrmApp() {
 
       {/* Quick "Schedule follow-up" (Leads page, lead drawer) */}
       <ScheduleFollowUpDialog />
+
+      {/* "How to use" guide (auto-opens once, ? button in the top bar reopens it) */}
+      <HelpGuideDialog
+        open={helpOpen}
+        onOpenChange={(open) => {
+          setHelpOpen(open);
+          if (!open) {
+            try {
+              window.localStorage.setItem("arceus.guide.seen", "1");
+            } catch {
+              /* private mode - just skip persistence */
+            }
+          }
+        }}
+      />
 
       {/* Command palette */}
       <CommandDialog open={searchOpen} onOpenChange={setSearchOpen}>
