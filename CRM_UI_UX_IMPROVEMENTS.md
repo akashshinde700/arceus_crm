@@ -15,3 +15,11 @@
 - [ ] Full accessibility pass (screen reader labels on every icon button, focus order in dialogs) - partially present, not audited end-to-end.
 - [ ] Pagination ("load more") for the leads table beyond the newest 1000 rows; today users narrow with search/filters.
 - [ ] Horizontal-overflow check is covered by `responsive.spec.ts`; no visual redesign was attempted (rule: do not rebuild).
+
+## Lead types and caller scope (follow-up request)
+| Area | Change |
+|------|--------|
+| Lead colours | Every lead shows a type badge + coloured stripe: **Hot** (orange - qualified or score 70+), **Warm** (amber - contacted), **Cold** (blue - new), **Customer** (green), **Not interested** (red - LOST or do-not-contact; row tinted red). Rule lives in `src/lib/lead-temp.ts`, shared by UI and API. |
+| Lead type chips | Clickable chips with live counts in Leads view and in the bulk contact picker (`/api/contacts?temp=HOT`, `summary=1` returns `byTemp`). |
+| Callers | Leads view opens on **My leads** for non-admins; bulk picker / counts only list their own leads; `POST /api/campaigns` only accepts a caller's own leads (server-enforced). |
+| Not interested | WhatsApp blocked on the server (`POST /api/whatsapp` returns 403, also when the number is typed by hand); red banner and disabled WhatsApp buttons in the lead drawer, lead menu and compose box. Bulk/campaign/automation already excluded them. |

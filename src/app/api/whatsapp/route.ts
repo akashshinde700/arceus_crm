@@ -4,6 +4,7 @@ import { sendWaText, sendWaMedia, waConfigured } from "@/lib/evolution";
 import { fillVars } from "@/lib/campaign-queue";
 import { pickSender } from "@/lib/wa-instances";
 import { sessionUserId } from "@/lib/auth";
+import { isMuted } from "@/lib/lead-temp";
 
 function buildWaLink(phone: string, message: string): string {
   const digits = phone.replace(/[^0-9]/g, "");
@@ -36,6 +37,28 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     if (!body.toPhone?.trim() || !body.message?.trim()) {
       return NextResponse.json({ error: "toPhone and message are required" }, { status: 400 });
+    }
+    // Not interested / do-not-contact leads never get WhatsApp - also when the
+    // number is typed by hand (matched on the last 10 digits).
+    const tail = String(body.toPhone).replace(/\D/g, "").slice(-10);
+    const muted = await db.contact.findFirst({
+      where: {
+        OR: [
+          ...(body.contactId ? [{ id: body.contactId as string }] : []),
+          ...(tail.length >= 8 ? [{ phone: { contains: tail } }] : []),
+        ],
+        AND: [{ OR: [{ doNotContact: true }, { status: "LOST" }] }],
+      },
+      select: { name: true, status: true, doNotContact: true },
+    });
+    if (muted && isMuted(muted)) {
+      return NextResponse.json(
+        {
+          error: `${muted.name} is marked Not interested - WhatsApp is blocked for this lead. Re-approach the lead (change its status) if they want to talk again.`,
+          blocked: true,
+        },
+        { status: 403 }
+      );
     }
     const settings = await db.settings.findUnique({ where: { id: "default" } });
     // Personalize {{name}}/{{company}}/{{city}}/{{machine}} when the send is

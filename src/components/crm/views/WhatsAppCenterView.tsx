@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ExternalLink, Info, Loader2, Megaphone, MessageCircle, Paperclip, Send, Sparkles } from "lucide-react";
+import { Ban, ExternalLink, Info, Loader2, Megaphone, MessageCircle, Paperclip, Send, Sparkles } from "lucide-react";
 
 import { AudienceModeTabs, ContactPicker, MAX_RECIPIENTS, SENDABLE_STATUSES, useAudienceCount, type AudienceMode } from "@/components/crm/AudiencePicker";
 import { MediaPicker } from "@/components/crm/MediaPicker";
@@ -33,6 +33,7 @@ import { apiFetch, fillTemplate, timeAgo, useApi, waLink } from "@/lib/crm-clien
 import { useCrmStore } from "@/lib/store";
 import type { Contact, Settings, WhatsAppLog } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { isMuted } from "@/lib/lead-temp";
 
 const MESSAGE_LIMIT = 1024;
 
@@ -86,6 +87,8 @@ const WA_STATUS_META: Record<string, string> = {
 interface ComposeHandlers {
   contactId: string;
   selectedContact: Contact | null;
+  /** name of the selected lead when it is Not interested -> sending blocked */
+  mutedName: string | null;
   onContactChange: (id: string) => void;
   toPhone: string;
   onToPhoneChange: (v: string) => void;
@@ -129,12 +132,25 @@ function ComposeFields({
     sending,
     onAiDraft,
     onSend,
+    mutedName,
   } = handlers;
 
   const overLimit = message.length > MESSAGE_LIMIT;
 
   return (
     <div className="space-y-4">
+      {mutedName && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg bg-rose-600 p-3 text-sm font-medium text-white dark:bg-rose-500"
+        >
+          <Ban className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>
+            {mutedName} is marked <b>Not interested</b>. WhatsApp is blocked for this lead - sending will not help.
+            Change the lead&apos;s status (Re-approach) if they want to talk again.
+          </p>
+        </div>
+      )}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor={`${idPrefix}-contact`}>Contact</Label>
@@ -151,6 +167,7 @@ function ComposeFields({
               {contactsWithPhone.map((c) => (
                 <SelectItem key={c.id} value={c.id}>
                   {c.name} - {c.company ?? "No company"}
+                  {isMuted(c) ? " (Not interested)" : ""}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -252,7 +269,7 @@ function ComposeFields({
           type="button"
           className="w-full bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-700"
           onClick={onSend}
-          disabled={!toPhone.trim() || !message.trim() || overLimit || sending}
+          disabled={!toPhone.trim() || !message.trim() || overLimit || sending || !!mutedName}
         >
           {sending ? (
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -445,6 +462,11 @@ export function WhatsAppCenterView() {
     [contacts, contactId]
   );
 
+  // The lead may be outside the newest-500 list above - fetch it to know if it is muted
+  const targetLead = useApi<Contact>(contactId && !selectedContact ? `/api/contacts/${contactId}` : null, [contactId]);
+  const leadForCheck = selectedContact ?? targetLead.data ?? null;
+  const mutedName = leadForCheck && isMuted(leadForCheck) ? leadForCheck.name : null;
+
   const sortedLogs = useMemo(
     () => [...logs].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
     [logs]
@@ -604,6 +626,7 @@ export function WhatsAppCenterView() {
   const composeHandlers: ComposeHandlers = {
     contactId,
     selectedContact,
+    mutedName,
     onContactChange: handleContactChange,
     toPhone,
     onToPhoneChange: setToPhone,

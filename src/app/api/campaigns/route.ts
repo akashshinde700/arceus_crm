@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { kickCampaign, fillVars } from "@/lib/campaign-queue";
+import { getActor } from "@/lib/admin";
+import { isMuted } from "@/lib/lead-temp";
 
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
@@ -52,12 +54,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Email subject is required" }, { status: 400 });
     }
 
+    // Callers (non-admins) may only message leads assigned to them.
+    const actor = await getActor(req);
+    const ownerScope: Record<string, unknown> = actor.isAdmin ? {} : { assignedToId: actor.userId ?? "__none__" };
+
     // Build recipient list
     let candidates;
     if (body.audience?.contactIds?.length) {
-      candidates = await db.contact.findMany({ where: { id: { in: body.audience.contactIds } } });
+      candidates = await db.contact.findMany({ where: { id: { in: body.audience.contactIds }, ...ownerScope } });
     } else {
-      const where: Record<string, unknown> = {};
+      const where: Record<string, unknown> = { ...ownerScope };
       const statuses = (body.audience?.statuses || []).filter(Boolean);
       const sources = (body.audience?.sources || []).filter(Boolean);
       if (statuses.length) where.status = { in: statuses };
@@ -71,7 +77,7 @@ export async function POST(req: NextRequest) {
 
     // Final suppression + channel-validity filter
     const recipients = candidates.filter((c) => {
-      if (c.doNotContact || c.status === "LOST") return false;
+      if (isMuted(c)) return false; // Not interested / do-not-contact: never
       if (channel === "EMAIL") return Boolean(c.email?.includes("@"));
       return Boolean(c.phone);
     });
@@ -81,8 +87,8 @@ export async function POST(req: NextRequest) {
         {
           error:
             channel === "EMAIL"
-              ? "No eligible recipients with an email address (Not-Interested leads are always excluded)"
-              : "No eligible recipients with a phone number (Not-Interested leads are always excluded)",
+              ? `No eligible recipients with an email address (Not-Interested leads are always excluded${actor.isAdmin ? "" : "; only your own leads can be messaged"})`
+              : `No eligible recipients with a phone number (Not-Interested leads are always excluded${actor.isAdmin ? "" : "; only your own leads can be messaged"})`,
         },
         { status: 400 }
       );

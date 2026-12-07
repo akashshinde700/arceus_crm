@@ -15,7 +15,8 @@ import { Separator } from "@/components/ui/separator";
 import { apiFetch, useApi, formatMoney, formatDate, formatDateTime, timeAgo, dueLabel } from "@/lib/crm-client";
 import { useCrmStore } from "@/lib/store";
 import type { Contact } from "@/lib/types";
-import { ContactAvatar, StatusBadge, SourceBadge, Stars, ScoreBar, FollowUpTypeIcon, STAGE_META, MemberAvatar } from "@/components/crm/shared";
+import { isMuted } from "@/lib/lead-temp";
+import { ContactAvatar, TempBadge, StatusBadge, SourceBadge, Stars, ScoreBar, FollowUpTypeIcon, STAGE_META, MemberAvatar } from "@/components/crm/shared";
 import { useToast } from "@/hooks/use-toast";
 import {
   Mail,
@@ -135,14 +136,23 @@ export function ContactDetailDrawer() {
                     {contact.company || "No company"} {contact.position ? `- ${contact.position}` : ""}
                   </SheetDescription>
                 </div>
-                <StatusBadge status={contact.status} />
+                <div className="flex flex-col items-end gap-1">
+                  <TempBadge contact={contact} />
+                  <StatusBadge status={contact.status} />
+                </div>
               </div>
+              {isMuted(contact) && (
+                <p role="alert" className="rounded-lg bg-rose-600 px-3 py-2 text-xs font-medium text-white dark:bg-rose-500">
+                  Not interested - WhatsApp is blocked for this lead. Messaging them will not help.
+                </p>
+              )}
               <div className="flex flex-wrap gap-1.5">
                 <Button size="sm" variant="outline" className="h-8 gap-1.5" disabled={!contact.email}
                   onClick={() => openComposeEmail({ contactId: contact.id, name: contact.name, email: contact.email })}>
                   <Mail className="h-3.5 w-3.5" /> Email
                 </Button>
-                <Button size="sm" variant="outline" className="h-8 gap-1.5 text-emerald-600 dark:text-emerald-400" disabled={!contact.phone}
+                <Button size="sm" variant="outline" className="h-8 gap-1.5 text-emerald-600 dark:text-emerald-400" disabled={!contact.phone || isMuted(contact)}
+                  title={isMuted(contact) ? "Not interested - WhatsApp blocked" : undefined}
                   onClick={() => openWhatsApp({ contactId: contact.id, name: contact.name, phone: contact.phone })}>
                   <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
                 </Button>

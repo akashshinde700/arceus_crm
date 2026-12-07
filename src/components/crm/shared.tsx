@@ -20,7 +20,13 @@ import {
   Tent,
   Radar,
   Bird,
+  Flame,
+  Sun,
+  Snowflake,
+  BadgeCheck,
+  Ban,
 } from "lucide-react";
+import { leadTemp, type LeadTemp } from "@/lib/lead-temp";
 
 /* ---------------- Avatars ---------------- */
 export function MemberAvatar({
@@ -75,6 +81,82 @@ export function StatusBadge({ status, className }: { status: string; className?:
   const meta = CONTACT_STATUS_META[status] || { label: status, cls: "bg-muted text-muted-foreground" };
   return (
     <Badge variant="outline" className={cn("border-transparent font-medium", meta.cls, className)}>
+      {meta.label}
+    </Badge>
+  );
+}
+
+/* ---------------- Lead temperature (hot / warm / cold / customer / not interested) ---------------- */
+export const TEMP_META: Record<
+  LeadTemp,
+  { label: string; hint: string; icon: React.ComponentType<{ className?: string }>; badge: string; stripe: string; row: string; card: string }
+> = {
+  HOT: {
+    label: "Hot",
+    hint: "Qualified or score 70+ - call first",
+    icon: Flame,
+    badge: "bg-orange-100 text-orange-700 dark:bg-orange-500/15 dark:text-orange-300",
+    stripe: "shadow-[inset_4px_0_0_#f97316]",
+    row: "",
+    card: "border-l-4 border-l-orange-500",
+  },
+  WARM: {
+    label: "Warm",
+    hint: "Contacted - follow up",
+    icon: Sun,
+    badge: "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300",
+    stripe: "shadow-[inset_4px_0_0_#f59e0b]",
+    row: "",
+    card: "border-l-4 border-l-amber-500",
+  },
+  COLD: {
+    label: "Cold",
+    hint: "New - not contacted yet",
+    icon: Snowflake,
+    badge: "bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300",
+    stripe: "shadow-[inset_4px_0_0_#0ea5e9]",
+    row: "",
+    card: "border-l-4 border-l-sky-500",
+  },
+  CUSTOMER: {
+    label: "Customer",
+    hint: "Already bought",
+    icon: BadgeCheck,
+    badge: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
+    stripe: "shadow-[inset_4px_0_0_#10b981]",
+    row: "",
+    card: "border-l-4 border-l-emerald-500",
+  },
+  DEAD: {
+    label: "Not interested",
+    hint: "No WhatsApp / email - messaging is blocked",
+    icon: Ban,
+    badge: "bg-rose-600 text-white dark:bg-rose-500 dark:text-white",
+    stripe: "shadow-[inset_4px_0_0_#e11d48]",
+    row: "bg-rose-50/70 hover:bg-rose-100/70 dark:bg-rose-500/10 dark:hover:bg-rose-500/15",
+    card: "border-l-4 border-l-rose-600 bg-rose-50/70 dark:bg-rose-500/10",
+  },
+};
+
+export function TempBadge({
+  contact,
+  temp,
+  className,
+}: {
+  contact?: { status: string; score?: number | null; doNotContact?: boolean | null };
+  temp?: LeadTemp;
+  className?: string;
+}) {
+  const t = temp ?? (contact ? leadTemp(contact) : "COLD");
+  const meta = TEMP_META[t];
+  const Icon = meta.icon;
+  return (
+    <Badge
+      variant="outline"
+      title={meta.hint}
+      className={cn("gap-1 border-transparent font-semibold", meta.badge, className)}
+    >
+      <Icon className="h-3 w-3" />
       {meta.label}
     </Badge>
   );

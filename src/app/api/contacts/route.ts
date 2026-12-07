@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { getActor, forbidden } from "@/lib/admin";
+import { getActor } from "@/lib/admin";
+import { LEAD_TEMPS, tempWhere, type LeadTemp } from "@/lib/lead-temp";
 
 // Only what the UI shows about the owner - never the whole TeamMember row.
 const include = { assignedTo: { select: { id: true, name: true, color: true, role: true } } };
@@ -19,18 +20,22 @@ const list = (v: string | null) =>
  *   status      one or comma list (NEW,CONTACTED,...)
  *   source      one or comma list
  *   tag         substring of tags
- *   assignedTo  member id
+ *   assignedTo  member id | UNASSIGNED | me (the signed-in user)
+ *   temp        HOT | WARM | COLD | CUSTOMER | DEAD (comma list ok) - see lib/lead-temp
  *   eligible    WHATSAPP | EMAIL - only leads a bulk send may reach
  *               (has phone / email, not LOST, not do-not-contact)
  *   limit       rows to return (default 500, max 1000)
- *   summary=1   -> { total, byStatus } instead of rows (same filters)
+ *   summary=1   -> { total, byStatus, byTemp } instead of rows (same filters;
+ *               byTemp ignores the temp filter so the chips keep their counts)
  */
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
   const search = sp.get("search")?.trim();
   const statuses = list(sp.get("status"));
   const sources = list(sp.get("source"));
-  const assignedTo = sp.get("assignedTo");
+  let assignedTo = sp.get("assignedTo");
+  if (assignedTo === "me") assignedTo = (await getActor(req)).userId ?? "UNASSIGNED";
+  const temps = list(sp.get("temp")).filter((t): t is LeadTemp => (LEAD_TEMPS as string[]).includes(t));
   const tag = sp.get("tag")?.trim();
   const eligible = sp.get("eligible");
 
@@ -57,16 +62,22 @@ export async function GET(req: NextRequest) {
       ],
     });
   }
+  // filters without temperature -> base for the temperature chip counts
+  const baseAnd = [...and];
+  if (temps.length) and.push({ OR: temps.map(tempWhere) });
   const where = and.length ? { AND: and } : {};
 
   if (sp.get("summary") === "1") {
-    const [total, groups] = await Promise.all([
+    const [total, groups, tempCounts] = await Promise.all([
       db.contact.count({ where }),
       db.contact.groupBy({ by: ["status"], where, _count: { _all: true } }),
+      Promise.all(LEAD_TEMPS.map((t) => db.contact.count({ where: { AND: [...baseAnd, tempWhere(t)] } }))),
     ]);
     const byStatus: Record<string, number> = {};
     for (const g of groups) byStatus[g.status] = g._count._all;
-    return NextResponse.json({ total, byStatus });
+    const byTemp: Record<string, number> = {};
+    LEAD_TEMPS.forEach((t, i) => (byTemp[t] = tempCounts[i]));
+    return NextResponse.json({ total, byStatus, byTemp });
   }
 
   const limit = Math.min(Math.max(Number(sp.get("limit")) || 500, 1), 1000);

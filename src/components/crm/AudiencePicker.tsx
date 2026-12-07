@@ -8,6 +8,17 @@ import { Input } from "@/components/ui/input";
 import { apiFetch, useApi } from "@/lib/crm-client";
 import { cn } from "@/lib/utils";
 import type { Contact } from "@/lib/types";
+import { useCrmStore } from "@/lib/store";
+import { TEMP_META, TempBadge } from "@/components/crm/shared";
+import type { LeadTemp } from "@/lib/lead-temp";
+
+/** Callers (non-admins) only ever see and message their own leads. */
+function useOwnerScope(): string {
+  const isAdmin = useCrmStore((s) => s.isAdmin);
+  return isAdmin ? "" : "&assignedTo=me";
+}
+
+const PICKABLE_TEMPS: LeadTemp[] = ["HOT", "WARM", "COLD", "CUSTOMER"];
 
 /** Max recipients per campaign - keep in sync with POST /api/campaigns. */
 export const MAX_RECIPIENTS = 500;
@@ -33,13 +44,14 @@ export function useAudienceCount(
   channel: BulkChannel,
   filters: { statuses?: string[]; source?: string; tag?: string } | null
 ): number | null {
+  const scope = useOwnerScope();
   const q = new URLSearchParams({ summary: "1", eligible: channel });
   if (filters?.statuses?.length) q.set("status", filters.statuses.join(","));
   if (filters?.source && filters.source !== "all") q.set("source", filters.source);
   if (filters?.tag?.trim()) q.set("tag", filters.tag.trim());
   // an empty status list means "nothing selected" -> zero, no request
   const skip = !filters || (filters.statuses && filters.statuses.length === 0);
-  const res = useApi<{ total: number }>(skip ? null : `/api/contacts?${q.toString()}`, []);
+  const res = useApi<{ total: number }>(skip ? null : `/api/contacts?${q.toString()}${scope}`, []);
   if (skip) return 0;
   return res.data?.total ?? null;
 }
@@ -85,6 +97,8 @@ export function ContactPicker({
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
+  const [temp, setTemp] = useState<LeadTemp | "ALL">("ALL");
+  const scope = useOwnerScope();
   const selected = useMemo(() => new Set(selectedIds), [selectedIds]);
 
   useEffect(() => {
@@ -92,9 +106,11 @@ export function ContactPicker({
     return () => clearTimeout(t);
   }, [input]);
 
-  const base = `/api/contacts?eligible=${channel}${query ? `&search=${encodeURIComponent(query)}` : ""}`;
+  const base = `/api/contacts?eligible=${channel}${query ? `&search=${encodeURIComponent(query)}` : ""}${
+    temp !== "ALL" ? `&temp=${temp}` : ""
+  }${scope}`;
   const rows = useApi<Contact[]>(`${base}&limit=${VISIBLE_ROWS}`, []);
-  const count = useApi<{ total: number }>(`${base}&summary=1`, []);
+  const count = useApi<{ total: number; byTemp?: Record<string, number> }>(`${base}&summary=1`, []);
   const matches = rows.data ?? [];
   const total = count.data?.total ?? matches.length;
 
@@ -133,11 +149,31 @@ export function ContactPicker({
         <Input
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Search all leads: name, company, phone, city, tag..."
+          placeholder={scope ? "Search your leads: name, company, phone, city, tag..." : "Search all leads: name, company, phone, city, tag..."}
           className="pl-8"
           aria-label="Search leads to select"
         />
       </div>
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by lead type">
+        {(["ALL", ...PICKABLE_TEMPS] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            aria-pressed={temp === t}
+            onClick={() => setTemp(t)}
+            className={cn(
+              "inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-medium transition-colors",
+              temp === t ? "border-foreground/30 bg-accent" : "bg-card hover:bg-accent/60"
+            )}
+          >
+            {t === "ALL" ? "All types" : <TempBadge temp={t} className="px-1.5 py-0 text-[10px]" />}
+            {t !== "ALL" && count.data?.byTemp && <span className="tabular-nums">{count.data.byTemp[t] ?? 0}</span>}
+          </button>
+        ))}
+      </div>
+      <p className="text-[11px] text-muted-foreground">
+        {TEMP_META.DEAD.label} leads are never listed here - WhatsApp/email to them is blocked.
+      </p>
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="font-medium tabular-nums">{selectedIds.length} selected</span>
         <span className="text-muted-foreground">- {total} matching</span>
@@ -157,7 +193,10 @@ export function ContactPicker({
               <label htmlFor={id} className="flex cursor-pointer items-center gap-2.5 px-3 py-2 hover:bg-accent/50">
                 <Checkbox id={id} checked={on} onCheckedChange={() => toggle(c.id)} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{c.name}</span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="truncate text-sm font-medium">{c.name}</span>
+                    <TempBadge contact={c} className="shrink-0 px-1.5 py-0 text-[10px]" />
+                  </span>
                   <span className="block truncate text-xs text-muted-foreground">
                     {[c.company, channel === "EMAIL" ? c.email : c.phone, c.city].filter(Boolean).join(" - ")}
                   </span>

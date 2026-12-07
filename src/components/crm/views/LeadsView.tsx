@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Search,
   Plus,
@@ -84,7 +84,10 @@ import {
   SourceBadge,
   Stars,
   StatusBadge,
+  TEMP_META,
+  TempBadge,
 } from "@/components/crm/shared";
+import { LEAD_TEMPS, leadTemp, type LeadTemp } from "@/lib/lead-temp";
 import { CONTACT_STATUSES, LEAD_SOURCES, SOURCE_LABELS, type Contact, type Settings, type TeamMember } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { LeadScraperDialog } from "./LeadScraperDialog";
@@ -904,12 +907,13 @@ function LeadActionsMenu({
           <Mail className="h-4 w-4" /> Email
         </DropdownMenuItem>
         <DropdownMenuItem
-          disabled={!contact.phone}
+          disabled={!contact.phone || leadTemp(contact) === "DEAD"}
           onClick={() =>
             openWhatsApp({ contactId: contact.id, name: contact.name, phone: contact.phone })
           }
         >
-          <MessageCircle className="h-4 w-4" /> WhatsApp
+          <MessageCircle className="h-4 w-4" />
+          {leadTemp(contact) === "DEAD" ? "WhatsApp blocked (Not interested)" : "WhatsApp"}
         </DropdownMenuItem>
         {isAdmin && (
           <DropdownMenuItem onClick={() => onForward(contact)}>
@@ -943,7 +947,19 @@ export function LeadsView() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [sourceFilter, setSourceFilter] = useState("ALL");
-  const [ownerFilter, setOwnerFilter] = useState("ALL");
+  const [ownerFilter, setOwnerFilterRaw] = useState("ALL");
+  const [tempFilter, setTempFilter] = useState<LeadTemp | "ALL">("ALL");
+  // Callers open on "My leads"; admins on everyone. Once the user picks an
+  // owner themselves we never override it.
+  const ownerTouched = useRef(false);
+  const setOwnerFilter = (v: string) => {
+    ownerTouched.current = true;
+    setOwnerFilterRaw(v);
+  };
+  useEffect(() => {
+    if (ownerTouched.current) return;
+    setOwnerFilterRaw(!isAdmin && currentUserId ? currentUserId : "ALL");
+  }, [isAdmin, currentUserId]);
 
   // Filters run on the server so search reaches every lead, not just the
   // newest page. Status chip counts come from the same filters minus status.
@@ -953,10 +969,11 @@ export function LeadsView() {
     if (sourceFilter !== "ALL") q.set("source", sourceFilter);
     if (ownerFilter !== "ALL") q.set("assignedTo", ownerFilter);
     if (withStatus && statusFilter !== "ALL") q.set("status", statusFilter);
+    if (withStatus && tempFilter !== "ALL") q.set("temp", tempFilter);
     return q.toString();
   };
   const contacts = useApi<Contact[]>(`/api/contacts?${filterQs(true)}`, [dataVersion]);
-  const summary = useApi<{ total: number; byStatus: Record<string, number> }>(
+  const summary = useApi<{ total: number; byStatus: Record<string, number>; byTemp?: Record<string, number> }>(
     `/api/contacts?summary=1&${filterQs(false)}`,
     [dataVersion]
   );
@@ -996,6 +1013,7 @@ export function LeadsView() {
       if (statusFilter !== "ALL" && c.status !== statusFilter) return false;
       if (sourceFilter !== "ALL" && c.source !== sourceFilter) return false;
       if (ownerFilter !== "ALL" && c.assignedToId !== ownerFilter) return false;
+      if (tempFilter !== "ALL" && leadTemp(c) !== tempFilter) return false;
       if (!q) return true;
       const hay = [c.name, c.company, c.phone, c.email, c.tags]
         .filter(Boolean)
@@ -1003,10 +1021,16 @@ export function LeadsView() {
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [allContacts, search, statusFilter, sourceFilter, ownerFilter]);
+  }, [allContacts, search, statusFilter, sourceFilter, ownerFilter, tempFilter]);
   // never below what is on screen (summary may still be loading)
   const matchingTotal = Math.max(
-    statusFilter === "ALL" ? summary.data?.total ?? 0 : summary.data?.byStatus[statusFilter] ?? 0,
+    tempFilter !== "ALL"
+      ? statusFilter === "ALL"
+        ? summary.data?.byTemp?.[tempFilter] ?? 0
+        : 0 // both filters: count only what is on screen
+      : statusFilter === "ALL"
+        ? summary.data?.total ?? 0
+        : summary.data?.byStatus[statusFilter] ?? 0,
     filtered.length,
   );
 
@@ -1142,6 +1166,7 @@ export function LeadsView() {
     setStatusFilter("ALL");
     setSourceFilter("ALL");
     setOwnerFilter("ALL");
+    setTempFilter("ALL");
   }
 
   function openAdd() {
@@ -1352,11 +1377,16 @@ export function LeadsView() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="ALL">All owners</SelectItem>
-            {teamMembers.map((m) => (
-              <SelectItem key={m.id} value={m.id}>
-                {m.name}
-              </SelectItem>
-            ))}
+            {currentUserId && (
+              <SelectItem value={currentUserId}>My leads</SelectItem>
+            )}
+            {teamMembers
+              .filter((m) => m.id !== currentUserId)
+              .map((m) => (
+                <SelectItem key={m.id} value={m.id}>
+                  {m.name}
+                </SelectItem>
+              ))}
           </SelectContent>
         </Select>
         <span className="ml-auto text-xs text-muted-foreground">
@@ -1415,7 +1445,36 @@ export function LeadsView() {
         </button>
       </div>
 
-      {statusFilter === "LOST" && (
+      {/* Lead type (temperature) chips - colour legend + filter */}
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by lead type">
+        <span className="text-xs font-medium text-muted-foreground">Lead type:</span>
+        {LEAD_TEMPS.map((t) => {
+          const meta = TEMP_META[t];
+          return (
+            <button
+              key={t}
+              type="button"
+              title={meta.hint}
+              aria-pressed={tempFilter === t}
+              onClick={() => setTempFilter((prev) => (prev === t ? "ALL" : t))}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors",
+                tempFilter === t ? "border-foreground/30 bg-accent ring-1 ring-foreground/10" : "bg-card hover:bg-accent"
+              )}
+            >
+              <TempBadge temp={t} />
+              <span className="font-semibold tabular-nums">{summary.data?.byTemp?.[t] ?? 0}</span>
+            </button>
+          );
+        })}
+        {tempFilter !== "ALL" && (
+          <button type="button" onClick={() => setTempFilter("ALL")} className="text-xs text-muted-foreground underline-offset-2 hover:underline">
+            Show all types
+          </button>
+        )}
+      </div>
+
+      {(statusFilter === "LOST" || tempFilter === "DEAD") && (
         <div className="flex items-start gap-2 rounded-lg bg-rose-50 p-3 text-xs text-rose-800 ring-1 ring-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:ring-rose-500/30">
           <BellOff className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <p>
@@ -1504,10 +1563,13 @@ export function LeadsView() {
                   {filtered.map((c) => (
                     <TableRow
                       key={c.id}
-                      className="cursor-pointer"
+                      className={cn("cursor-pointer", TEMP_META[leadTemp(c)].row)}
                       onClick={() => openContact(c.id)}
                     >
-                      <TableCell className="w-10 pl-4 sm:pl-6" onClick={(e) => e.stopPropagation()}>
+                      <TableCell
+                        className={cn("w-10 pl-4 sm:pl-6", TEMP_META[leadTemp(c)].stripe)}
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <Checkbox
                           checked={selectedIds.has(c.id)}
                           onCheckedChange={() => toggleSelected(c.id)}
@@ -1518,7 +1580,10 @@ export function LeadsView() {
                         <div className="flex items-center gap-3">
                           <ContactAvatar name={c.name} />
                           <div className="min-w-0">
-                            <p className="truncate font-medium">{c.name}</p>
+                            <p className="flex items-center gap-1.5">
+                              <span className="truncate font-medium">{c.name}</span>
+                              <TempBadge contact={c} className="shrink-0 px-1.5 py-0 text-[10px]" />
+                            </p>
                             <p className="truncate text-xs text-muted-foreground">
                               {[c.company, c.position].filter(Boolean).join(" · ") || "No company"}
                             </p>
@@ -1622,7 +1687,10 @@ export function LeadsView() {
                     openContact(c.id);
                   }
                 }}
-                className="cursor-pointer rounded-xl border bg-card p-4 shadow-sm transition-colors hover:bg-accent/60"
+                className={cn(
+                  "cursor-pointer rounded-xl border bg-card p-4 shadow-sm transition-colors hover:bg-accent/60",
+                  TEMP_META[leadTemp(c)].card
+                )}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
@@ -1654,6 +1722,7 @@ export function LeadsView() {
                   </div>
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <TempBadge contact={c} />
                   <StatusBadge status={c.status} />
                   <SourceBadge source={c.source} />
                   {c.status === "LOST" && (
