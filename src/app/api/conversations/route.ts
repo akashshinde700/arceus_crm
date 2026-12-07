@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { inboxScope } from "@/lib/inbox-scope";
 
 /**
  * GET /api/conversations
@@ -7,6 +8,7 @@ import { db } from "@/lib/db";
  *   ?channel=WHATSAPP|EMAIL|ALL
  *   ?q=<search name/phone/message preview>
  *   ?meta=1 -> { unreadTotal, open } only (cheap poll for the nav badge)
+ *   Callers only get their own conversations (lib/inbox-scope); admins all.
  *
  * POST /api/conversations - open (or find) a conversation for a contact
  *   body: { contactId, channel: "WHATSAPP" | "EMAIL", subject? }
@@ -16,11 +18,13 @@ export async function GET(req: NextRequest) {
   const status = sp.get("status") || "ALL";
   const channel = sp.get("channel") || "ALL";
   const q = (sp.get("q") || "").trim();
+  const scope = await inboxScope(req);
+  const scoped = (w: Record<string, unknown>) => (scope ? { AND: [w, scope] } : w);
 
   if (sp.get("meta") === "1") {
     const [unreadAgg, open] = await Promise.all([
-      db.conversation.aggregate({ _sum: { unread: true }, where: { status: "OPEN" } }),
-      db.conversation.count({ where: { status: "OPEN" } }),
+      db.conversation.aggregate({ _sum: { unread: true }, where: scoped({ status: "OPEN" }) }),
+      db.conversation.count({ where: scoped({ status: "OPEN" }) }),
     ]);
     return NextResponse.json({ unreadTotal: unreadAgg._sum.unread || 0, open });
   }
@@ -38,7 +42,7 @@ export async function GET(req: NextRequest) {
   }
 
   const conversations = await db.conversation.findMany({
-    where,
+    where: scoped(where),
     orderBy: { lastMessageAt: "desc" },
     take: 100,
     include: {
@@ -49,7 +53,7 @@ export async function GET(req: NextRequest) {
     },
   });
 
-  const unreadAgg = await db.conversation.aggregate({ _sum: { unread: true }, where: { status: "OPEN" } });
+  const unreadAgg = await db.conversation.aggregate({ _sum: { unread: true }, where: scoped({ status: "OPEN" }) });
 
   return NextResponse.json({
     conversations,

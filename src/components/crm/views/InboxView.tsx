@@ -900,7 +900,7 @@ export function InboxView() {
 
               <div className="ml-auto flex items-center gap-1.5">
                 <MemberAvatar name={thread.assignedTo?.name} color={thread.assignedTo?.color} size="sm" />
-                <Select value={thread.assignedToId || "unassigned"} onValueChange={(v) => void assignTo(v)}>
+                <Select value={thread.assignedToId || "unassigned"} onValueChange={(v) => void assignTo(v)} disabled={!isAdmin}>
                   <SelectTrigger className="h-9 w-[130px]" aria-label="Assign conversation">
                     <SelectValue />
                   </SelectTrigger>

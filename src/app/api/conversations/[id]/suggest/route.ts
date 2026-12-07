@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { canSeeConversation } from "@/lib/inbox-scope";
 import { db } from "@/lib/db";
 import { aiChat, type AiMessage } from "@/lib/ai-router";
 import { getAutoReplySettings } from "@/lib/auto-reply";
@@ -10,6 +11,7 @@ import { getAutoReplySettings } from "@/lib/auto-reply";
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  if (!(await canSeeConversation(req, id))) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const body = await req.json().catch(() => ({}));
   const instruction = (body.instruction || "").toString().slice(0, 300);
 

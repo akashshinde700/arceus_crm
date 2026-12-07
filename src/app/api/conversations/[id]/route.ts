@@ -4,6 +4,8 @@ import { sendViaSmtp, smtpConfigured } from "@/lib/mailer";
 import { sendWaText, sendWaMedia, waConfigured, normalizePhone, mimeForMediaUrl } from "@/lib/evolution";
 import { pickSender } from "@/lib/wa-instances";
 import { sessionUserId } from "@/lib/auth";
+import { canSeeConversation } from "@/lib/inbox-scope";
+import { getActor } from "@/lib/admin";
 
 /**
  * GET    /api/conversations/[id]  -> conversation + full message thread
@@ -13,8 +15,9 @@ import { sessionUserId } from "@/lib/auth";
  *                                    unconfigured channels are logged SIMULATED
  *                                    so the thread history is never lost)
  */
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  if (!(await canSeeConversation(req, id))) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const conversation = await db.conversation.findUnique({
     where: { id },
     include: {
@@ -36,6 +39,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const body = await req.json().catch(() => ({}));
+  if (!(await canSeeConversation(req, id))) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const conversation = await db.conversation.findUnique({ where: { id } });
   if (!conversation) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -43,7 +47,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const data: Record<string, unknown> = {};
   if ("unread" in body) data.unread = Math.max(0, Number(body.unread) || 0);
   if (body.status === "OPEN" || body.status === "RESOLVED" || body.status === "ARCHIVED") data.status = body.status;
-  if ("assignedToId" in body) data.assignedToId = body.assignedToId || null;
+  if ("assignedToId" in body) {
+    // handing a chat to someone else is an admin decision (same as leads)
+    if (!(await getActor(req)).isAdmin) return NextResponse.json({ error: "Only admins can reassign chats" }, { status: 403 });
+    data.assignedToId = body.assignedToId || null;
+  }
 
   const updated = await db.conversation.update({ where: { id }, data });
   return NextResponse.json(updated);
@@ -57,6 +65,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!text && !mediaUrl) {
     return NextResponse.json({ error: "Message body is empty" }, { status: 400 });
   }
+  if (!(await canSeeConversation(req, id))) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const conversation = await db.conversation.findUnique({
     where: { id },

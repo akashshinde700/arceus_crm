@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { canSeeConversation } from "@/lib/inbox-scope";
 import { db } from "@/lib/db";
 import { handleInboundMessage } from "@/lib/auto-reply";
 
@@ -10,6 +11,7 @@ import { handleInboundMessage } from "@/lib/auto-reply";
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  if (!(await canSeeConversation(req, id))) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const payload = (await req.json().catch(() => ({}))) as { body?: string; mediaUrl?: string; fromName?: string };
   const text = (payload.body || "").trim();
   if (!text) return NextResponse.json({ error: "Message body is required" }, { status: 400 });
