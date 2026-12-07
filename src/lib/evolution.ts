@@ -50,8 +50,34 @@ async function post(url: string, apiKey: string, payload: unknown, timeoutMs = 1
   }
 }
 
+/**
+ * Refuse to send while the instance is not linked. A logged-out / removed
+ * device makes every send 500 with an opaque "Connection Closed"; automations
+ * (auto-outreach, campaigns, auto-replies) would keep hammering it. The state
+ * is cached for 30s per instance so bulk sends cost one probe, not one each.
+ * If the probe itself fails, the send is attempted as before.
+ */
+const STATE_TTL_MS = 30_000;
+const stateCache = new Map<string, { state: string; at: number }>();
+
+async function linkedError(s: EvolutionSettings): Promise<string | null> {
+  const key = `${waGateway(s)}|${s.evolutionInstance}`;
+  let hit = stateCache.get(key);
+  if (!hit || Date.now() - hit.at > STATE_TTL_MS) {
+    const st = await waConnectionState(s);
+    if (!st.ok || !st.state) return null;
+    hit = { state: st.state, at: Date.now() };
+    stateCache.set(key, hit);
+  }
+  return hit.state === "open"
+    ? null
+    : `WhatsApp is disconnected (state: ${hit.state}). Relink it in Settings > WhatsApp gateway.`;
+}
+
 /** Send a plain text WhatsApp message. */
 export async function sendWaText(s: EvolutionSettings, phone: string, text: string): Promise<WaSendResult> {
+  const down = await linkedError(s);
+  if (down) return { ok: false, error: down, viaApi: false };
   const url = `${waGateway(s)}/message/sendText/${s.evolutionInstance}`;
   return post(url, s.evolutionApiKey, { number: normalizePhone(phone), text });
 }
@@ -108,6 +134,8 @@ export async function sendWaMedia(
   mediaUrl: string,
   caption?: string
 ): Promise<WaSendResult> {
+  const down = await linkedError(s);
+  if (down) return { ok: false, error: down, viaApi: false };
   const type = guessMediaType(mediaUrl);
   const base = `${waGateway(s)}/message/sendMedia/${s.evolutionInstance}`;
   const name = fileNameFromUrl(mediaUrl);
@@ -149,6 +177,7 @@ export async function sendWaMedia(
 
 /** Quick connection state check. */
 export async function waConnectionState(s: EvolutionSettings): Promise<{ ok: boolean; state?: string; error?: string }> {
+  stateCache.delete(`${waGateway(s)}|${s.evolutionInstance}`);
   try {
     const res = await fetch(`${waGateway(s)}/instance/connectionState/${s.evolutionInstance}`, {
       headers: { apikey: s.evolutionApiKey },
