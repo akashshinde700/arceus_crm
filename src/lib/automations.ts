@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { sendViaSmtp, smtpConfigured } from "@/lib/mailer";
 import { sendWaText, waConfigured } from "@/lib/evolution";
+import { pickSender } from "@/lib/wa-instances";
 import { fillVars, kickCampaign } from "@/lib/campaign-queue";
 import { runAiAgentTasks } from "@/lib/ai-agents";
 import { inSendWindow } from "@/lib/autopilot-health";
@@ -151,7 +152,7 @@ async function sendNudgeWhatsApp(
   if (!c.phone || !waConfigured(s)) return false;
   try {
     const text = fillVars(s.followUpNudgeWaBody, { name: c.name, company: c.company });
-    const res = await sendWaText(s, c.phone, text);
+    const res = await sendWaText(await pickSender(s, { contactId: c.id }), c.phone, text);
     await db.whatsAppLog.create({
       data: {
         toPhone: c.phone,
@@ -500,7 +501,7 @@ async function sendTouchWhatsApp(
   if (!c.phone || !waConfigured(s)) return false;
   try {
     const text = fillVars(s.autoTouchWaBody || "Hi {{name}}, just checking in on our earlier conversation. Are you still looking?", vars);
-    const res = await sendWaText(s, c.phone, text);
+    const res = await sendWaText(await pickSender(s, { contactId: c.id }), c.phone, text);
     await db.whatsAppLog.create({
       data: {
         toPhone: c.phone,

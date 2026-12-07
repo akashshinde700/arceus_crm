@@ -39,6 +39,10 @@ interface CrmState {
   /** Signed-in user is an admin (AI Hunter / Lead Scraper / AI Team / lead assignment) */
   isAdmin: boolean;
   setIsAdmin: (v: boolean) => void;
+  /** Leads picked on the Leads page, handed to Bulk Campaigns as the audience */
+  campaignPresetIds: string[] | null;
+  openCampaignFor: (ids: string[]) => void;
+  clearCampaignPreset: () => void;
   /** Increment to notify views to refetch */
   dataVersion: number;
   bumpDataVersion: () => void;
@@ -64,6 +68,9 @@ export const useCrmStore = create<CrmState>((set) => ({
   setCurrentUserId: (id) => set({ currentUserId: id }),
   isAdmin: false,
   setIsAdmin: (isAdmin) => set({ isAdmin }),
+  campaignPresetIds: null,
+  openCampaignFor: (ids) => set({ campaignPresetIds: ids, view: "campaigns", sidebarOpen: false }),
+  clearCampaignPreset: () => set({ campaignPresetIds: null }),
   dataVersion: 0,
   bumpDataVersion: () => set((s) => ({ dataVersion: s.dataVersion + 1 })),
 }));

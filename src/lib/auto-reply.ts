@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { aiChat, type AiMessage } from "@/lib/ai-router";
-import { sendWaText, sendWaMedia, waConfigured, normalizePhone } from "@/lib/evolution";
+import { sendWaText, sendWaMedia, waConfigured, normalizePhone, type EvolutionSettings } from "@/lib/evolution";
+import { memberForInstance, pickSender } from "@/lib/wa-instances";
 import { classifyReplyIntent, applyReplyIntent } from "@/lib/reply-intent";
 import { sendViaSmtp, smtpConfigured } from "@/lib/mailer";
 import { randomInt } from "@/lib/campaign-queue";
@@ -38,6 +39,8 @@ export interface InboundParams {
   mediaMime?: string | null;
   mediaName?: string | null;
   externalId?: string | null;
+  /** Evolution instance (WhatsApp number) the message arrived on */
+  instance?: string | null;
 }
 
 export interface InboundResult {
@@ -341,7 +344,14 @@ async function sendOutbound(p: OutboundPayload, s: AutoReplySettings, delaySec: 
       });
       return { status: "SIMULATED", error: null };
     }
-    const res = media ? await sendWaMedia(s as never, p.to, media, p.body) : await sendWaText(s as never, p.to, p.body);
+    // answer on the number the lead wrote to (falls back to owner / shared)
+    const conv = await db.conversation.findUnique({ where: { id: p.conversationId }, select: { waInstance: true, assignedToId: true } });
+    const sender = await pickSender(s as unknown as EvolutionSettings, {
+      instance: conv?.waInstance,
+      memberId: conv?.assignedToId,
+      contactId: p.contactId,
+    });
+    const res = media ? await sendWaMedia(sender, p.to, media, p.body) : await sendWaText(sender, p.to, p.body);
     await db.chatMessage.create({
       data: {
         conversationId: p.conversationId,
@@ -483,9 +493,14 @@ export async function handleInboundMessage(params: InboundParams): Promise<Inbou
       externalId: params.externalId || null,
     },
   });
+  // A lead writing to a member's own number lands in that member's inbox
+  // (unless someone already owns the thread); replies go back on that number.
+  const instanceOwner = !conversation.assignedToId ? await memberForInstance(params.instance) : null;
   await db.conversation.update({
     where: { id: conversation.id },
     data: {
+      ...(params.instance ? { waInstance: params.instance } : {}),
+      ...(instanceOwner ? { assignedToId: instanceOwner } : {}),
       status: "OPEN", // reopen RESOLVED / ARCHIVED threads on new inbound customer message
       unread: { increment: 1 },
       lastMessageAt: new Date(),

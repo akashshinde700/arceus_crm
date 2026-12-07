@@ -123,7 +123,7 @@ export async function POST(req: NextRequest) {
         preview: fillVars(body.body, recipients[0]),
         note: `Campaign started. ${recipients.length} recipients. ${
           channel === "WHATSAPP"
-            ? "WhatsApp messages go out with a random 12-60s human-like delay between each send (anti-block)."
+            ? "WhatsApp messages go out with a random 12-120s human-like delay between each send (anti-block)."
             : "Emails go out with a random 3-10s delay between each send."
         }`,
       },

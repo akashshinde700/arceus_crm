@@ -17,6 +17,7 @@ model TeamMember {
   phone        String?
   active       Boolean       @default(true)
   passwordHash String? // scrypt hash - set when the member can sign in to the CRM
+  waInstance   String?       @unique // member's own Evolution instance (their personal WhatsApp number)
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   contacts      Contact[]
@@ -275,6 +276,7 @@ model Conversation {
   assignedTo         TeamMember?   @relation("ConversationAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
   autoReplied        Int           @default(0) // how many auto replies went out on this thread
   aiHandled          Boolean       @default(false) // most recent reply was AI generated
+  waInstance         String? // Evolution instance the lead last wrote to - replies go out on the same number
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt
   messages           ChatMessage[]
@@ -519,7 +521,7 @@ model Settings {
   autoOutreachMediaUrl      String  @default("") // catalog/PDF link auto-attached to email + WhatsApp
   // Human-like bulk sending (WhatsApp anti-block)
   waDelayMinSec             Int     @default(12) // random delay lower bound between WhatsApp sends
-  waDelayMaxSec             Int     @default(60) // random delay upper bound between WhatsApp sends
+  waDelayMaxSec             Int     @default(120) // random delay upper bound between WhatsApp sends
   emailDelayMinSec          Int     @default(3)
   emailDelayMaxSec          Int     @default(10)
   // Missed follow-up automation

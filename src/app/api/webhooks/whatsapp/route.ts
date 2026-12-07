@@ -210,6 +210,7 @@ export async function POST(req: NextRequest) {
         mediaMime: media.mime,
         mediaName: media.name,
         externalId: key.id || null,
+        instance: payload.instance || null,
       });
       processed++;
       if (result.replied) autoReplies.push({ from: phone, mode: result.mode, reply: result.reply?.slice(0, 120) });

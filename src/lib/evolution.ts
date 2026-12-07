@@ -60,18 +60,22 @@ async function post(url: string, apiKey: string, payload: unknown, timeoutMs = 1
 const STATE_TTL_MS = 30_000;
 const stateCache = new Map<string, { state: string; at: number }>();
 
-async function linkedError(s: EvolutionSettings): Promise<string | null> {
+/** Link state of an instance, cached 30s; null when the gateway cannot be asked. */
+export async function cachedWaState(s: EvolutionSettings): Promise<string | null> {
   const key = `${waGateway(s)}|${s.evolutionInstance}`;
-  let hit = stateCache.get(key);
-  if (!hit || Date.now() - hit.at > STATE_TTL_MS) {
-    const st = await waConnectionState(s);
-    if (!st.ok || !st.state) return null;
-    hit = { state: st.state, at: Date.now() };
-    stateCache.set(key, hit);
-  }
-  return hit.state === "open"
+  const hit = stateCache.get(key);
+  if (hit && Date.now() - hit.at <= STATE_TTL_MS) return hit.state;
+  const st = await waConnectionState(s);
+  if (!st.ok || !st.state) return null;
+  stateCache.set(key, { state: st.state, at: Date.now() });
+  return st.state;
+}
+
+async function linkedError(s: EvolutionSettings): Promise<string | null> {
+  const state = await cachedWaState(s);
+  return !state || state === "open"
     ? null
-    : `WhatsApp is disconnected (state: ${hit.state}). Relink it in Settings > WhatsApp gateway.`;
+    : `WhatsApp number "${s.evolutionInstance}" is disconnected (state: ${state}). Relink it in Settings > WhatsApp.`;
 }
 
 /** Send a plain text WhatsApp message. */
@@ -253,4 +257,54 @@ export async function getEvolutionSettings(): Promise<EvolutionSettings | null> 
   const s = await db.settings.findUnique({ where: { id: "default" } });
   if (!waConfigured(s)) return null;
   return s as unknown as EvolutionSettings;
+}
+
+/* ------------------------------------------------------------------ */
+/* Instance management (one instance per team member's own number)    */
+/* ------------------------------------------------------------------ */
+
+/** Create an instance on the gateway; "already exists" counts as success. */
+export async function waCreateInstance(s: EvolutionSettings): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${waGateway(s)}/instance/create`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: s.evolutionApiKey },
+      body: JSON.stringify({ instanceName: s.evolutionInstance, integration: "WHATSAPP-BAILEYS", qrcode: false }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    const text = await res.text().catch(() => "");
+    if (res.ok || /already in use|already exists/i.test(text)) return { ok: true };
+    return { ok: false, error: `HTTP ${res.status}: ${text.slice(0, 180)}` };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Create instance failed" };
+  }
+}
+
+/** Remove an instance from the gateway (logs it out first). */
+export async function waDeleteInstance(s: EvolutionSettings): Promise<{ ok: boolean; error?: string }> {
+  await waLogout(s);
+  try {
+    const { res, data } = await getJson(`${waGateway(s)}/instance/delete/${s.evolutionInstance}`, s.evolutionApiKey, "DELETE", 15_000);
+    stateCache.delete(`${waGateway(s)}|${s.evolutionInstance}`);
+    return res.ok || res.status === 404 ? { ok: true } : { ok: false, error: `HTTP ${res.status}: ${JSON.stringify(data).slice(0, 180)}` };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Delete instance failed" };
+  }
+}
+
+/**
+ * Point the instance's webhook at the CRM. byEvents MUST stay false: with it
+ * on, Evolution appends "/<event>" to the URL, which lands inside the
+ * ?token= query value and every inbound message is rejected with 401.
+ * base64 on so inbound media arrives decrypted (WhatsApp's own media URLs
+ * are encrypted and unusable).
+ */
+export async function waSetWebhook(s: EvolutionSettings, url: string): Promise<{ ok: boolean; error?: string }> {
+  const events = ["MESSAGES_UPSERT", "CONNECTION_UPDATE"];
+  const target = `${waGateway(s)}/webhook/set/${s.evolutionInstance}`;
+  const nested = await post(target, s.evolutionApiKey, { webhook: { enabled: true, url, byEvents: false, base64: true, events } });
+  if (nested.ok) return { ok: true };
+  // older v2 builds take the flat shape
+  const flat = await post(target, s.evolutionApiKey, { enabled: true, url, webhookByEvents: false, webhookBase64: true, events });
+  return flat.ok ? { ok: true } : { ok: false, error: nested.error || flat.error };
 }
