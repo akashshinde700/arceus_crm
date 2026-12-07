@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { dayBounds } from "@/lib/day-range";
 
 // Owner/user info the dashboard shows - never the whole TeamMember row.
 const member = { select: { id: true, name: true, color: true, role: true } };
@@ -14,9 +15,8 @@ const member = { select: { id: true, name: true, color: true, role: true } };
  */
 export async function GET() {
   const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const endOfToday = new Date(startOfToday);
-  endOfToday.setDate(endOfToday.getDate() + 1);
+  // India's calendar day, not the server's UTC day (lib/day-range.ts)
+  const { startOfToday, startOfTomorrow: endOfToday } = dayBounds(now);
   const weekAgo = new Date(Date.now() - 7 * 86400000);
 
   // last 8 weeks, oldest first

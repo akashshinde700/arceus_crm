@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { aiChat, type AiMessage } from "@/lib/ai-router";
+import { aiChat, INTERACTIVE_AI, type AiMessage } from "@/lib/ai-router";
 import { sendWaText, sendWaMedia, waConfigured, normalizePhone, type EvolutionSettings } from "@/lib/evolution";
 import { memberForInstance, pickSender } from "@/lib/wa-instances";
 import { classifyReplyIntent, applyReplyIntent } from "@/lib/reply-intent";
@@ -295,7 +295,8 @@ async function generateAiReply(
     { role: "user", content: `Customer just said: "${incomingBody.slice(0, 600)}"\n\nWrite the reply text only (no quotes, no signature). Keep it under 60 words.` },
   ];
 
-  const res = await aiChat(messages);
+  // a customer is waiting on WhatsApp: bound the fallback chain
+  const res = await aiChat(messages, INTERACTIVE_AI);
   if (!res.ok) return { ok: false, text: "", provider: res.tried.join(",") };
   // strip wrapping quotes / signature-ish artifacts
   const text = res.content.replace(/^["'\s]+|["'\s]+$/g, "").slice(0, 900);

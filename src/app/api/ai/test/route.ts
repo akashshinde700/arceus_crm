@@ -16,7 +16,8 @@ export async function POST(req: NextRequest) {
       { role: "system", content: "You are the Arceus CRM connectivity probe. Answer in one short line." },
       { role: "user", content: "Connectivity check - reply with exactly: AI online" },
     ],
-    { maxTokens: 64 }
+    // a probe should answer fast: skip a provider that hangs
+    { maxTokens: 64, budgetMs: 60_000, perProviderMs: 25_000 }
   );
 
   if (res.ok) {

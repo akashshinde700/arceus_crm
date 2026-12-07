@@ -20,7 +20,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
-import { apiFetch, timeAgo, useApi } from "@/lib/crm-client";
+import { AI_TIMEOUT_MS, apiFetch, timeAgo, useApi } from "@/lib/crm-client";
 import { useCrmStore } from "@/lib/store";
 import type { AiAgent, AiChatMessage } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -238,10 +238,14 @@ export function AiTeamView() {
     try {
       await apiFetch<{ reply: AiChatMessage }>("/api/ai/chat", {
         method: "POST",
+        timeoutMs: AI_TIMEOUT_MS,
         body: JSON.stringify({ agentKey: activeKey, message: text }),
       });
       await chatApi.refetch();
     } catch (e) {
+      // drop the unanswered bubble and give the text back so it can be resent
+      chatApi.setData(messages);
+      setDraft((current) => current || text);
       toast({
         title: "The agent could not reply",
         description: e instanceof Error ? e.message : "Please try again.",
@@ -280,6 +284,7 @@ export function AiTeamView() {
     try {
       const res = await apiFetch<{ ok: boolean; totalTasks: number; results: { name: string; tasks: number; detail: string }[] }>("/api/ai/team/run", {
         method: "POST",
+        timeoutMs: AI_TIMEOUT_MS,
       });
       setLastRunSummary({ total: res.totalTasks, results: res.results });
       toast({
@@ -428,8 +433,8 @@ export function AiTeamView() {
                 >
                   <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
                 </span>
-                <div className="rounded-2xl rounded-bl-md border bg-card px-3.5 py-2.5 text-sm text-muted-foreground">
-                  {selectedAgent?.name ?? "Agent"} is thinking...
+                <div className="rounded-2xl rounded-bl-md border bg-card px-3.5 py-2.5 text-sm text-muted-foreground" role="status">
+                  {selectedAgent?.name ?? "Agent"} is reading your CRM and thinking... this can take up to a minute.
                 </div>
               </div>
             )}

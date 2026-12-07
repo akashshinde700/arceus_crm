@@ -35,6 +35,7 @@ import {
   Building2,
   Briefcase,
   Package,
+  CalendarClock,
 } from "lucide-react";
 
 const ACTIVITY_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -53,6 +54,9 @@ export function ContactDetailDrawer() {
   const closeContact = useCrmStore((s) => s.closeContact);
   const openComposeEmail = useCrmStore((s) => s.openComposeEmail);
   const openWhatsApp = useCrmStore((s) => s.openWhatsApp);
+  const openFollowUpFor = useCrmStore((s) => s.openFollowUpFor);
+  // refresh when something else changed this lead (e.g. a follow-up was scheduled)
+  const dataVersion = useCrmStore((s) => s.dataVersion);
   const bumpDataVersion = useCrmStore((s) => s.bumpDataVersion);
   const currentUserId = useCrmStore((s) => s.currentUserId);
   const { toast } = useToast();
@@ -66,7 +70,7 @@ export function ContactDetailDrawer() {
     activities: { id: string; type: string; content: string; createdAt: string; user?: { name: string; color: string } | null }[];
     emailLogs: unknown[];
     whatsappLogs: unknown[];
-  } | null>(url, [focusContactId]);
+  } | null>(url, [focusContactId, dataVersion]);
 
   if (!focusContactId) return null;
 
@@ -239,7 +243,21 @@ export function ContactDetailDrawer() {
 
               {/* Follow-ups */}
               <section className="space-y-2">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Follow-ups ({contact.followUps.filter((f) => f.status === "PENDING").length} open)</h3>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Follow-ups ({contact.followUps.filter((f) => f.status === "PENDING").length} open)</h3>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-8 gap-1.5"
+                    disabled={isMuted(contact)}
+                    title={isMuted(contact) ? "Not interested - no follow-ups" : undefined}
+                    onClick={() =>
+                      openFollowUpFor([{ id: contact.id, name: contact.name, status: contact.status, doNotContact: contact.doNotContact }])
+                    }
+                  >
+                    <CalendarClock className="h-3.5 w-3.5" /> Schedule
+                  </Button>
+                </div>
                 {contact.followUps.length === 0 && <p className="text-xs text-muted-foreground">Nothing scheduled</p>}
                 <div className="max-h-48 space-y-1.5 overflow-y-auto scrollbar-slim pr-1">
                   {contact.followUps.slice(0, 12).map((f) => {

@@ -43,7 +43,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
-import { apiFetch, timeAgo, useApi } from "@/lib/crm-client";
+import { AI_TIMEOUT_MS, apiFetch, timeAgo, useApi } from "@/lib/crm-client";
 import { useCrmStore } from "@/lib/store";
 import type { AutoReplyRule, ChatMessage, Contact, Conversation, TeamMember } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -481,6 +481,7 @@ export function InboxView() {
     try {
       const res = await apiFetch<SuggestResponse>(`/api/conversations/${id}/suggest`, {
         method: "POST",
+        timeoutMs: AI_TIMEOUT_MS,
         body: JSON.stringify(instruction.trim() ? { instruction: instruction.trim() } : {}),
       });
       setSuggestion(res.suggestion);
@@ -505,6 +506,7 @@ export function InboxView() {
     try {
       const res = await apiFetch<SimulateResponse>(`/api/conversations/${id}/simulate`, {
         method: "POST",
+        timeoutMs: AI_TIMEOUT_MS,
         body: JSON.stringify({ body: text }),
       });
       setSimOpen(false);

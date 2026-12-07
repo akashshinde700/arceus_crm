@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { aiChat, extractJson } from "@/lib/ai-router";
+import { aiChat, extractJson, INTERACTIVE_AI } from "@/lib/ai-router";
 
 /**
  * AI-assisted drafting for emails and WhatsApp follow-up messages.
@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
         { role: "system", content: system },
         { role: "user", content: user },
       ],
-      { maxTokens: 1200 }
+      { maxTokens: 1200, ...INTERACTIVE_AI }
     );
     if (!routed.ok) {
       return NextResponse.json({ error: routed.errors.join("; ") || "All AI providers failed" }, { status: 502 });

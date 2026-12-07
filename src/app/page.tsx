@@ -9,6 +9,7 @@ import { useToast } from "@/hooks/use-toast";
 import { pushReminderNotification } from "@/components/crm/pwa";
 import { PwaProvider } from "@/components/crm/pwa";
 import { ContactDetailDrawer } from "@/components/crm/ContactDetailDrawer";
+import { ScheduleFollowUpDialog } from "@/components/crm/ScheduleFollowUpDialog";
 import { FollowUpTypeIcon, MemberAvatar } from "@/components/crm/shared";
 import { UserMenu } from "@/components/crm/UserMenu";
 import { Button } from "@/components/ui/button";
@@ -640,6 +641,9 @@ export function CrmApp() {
 
       {/* Contact drawer */}
       <ContactDetailDrawer />
+
+      {/* Quick "Schedule follow-up" (Leads page, lead drawer) */}
+      <ScheduleFollowUpDialog />
 
       {/* Command palette */}
       <CommandDialog open={searchOpen} onOpenChange={setSearchOpen}>

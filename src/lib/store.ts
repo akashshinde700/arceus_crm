@@ -15,6 +15,14 @@ interface WaTarget {
   phone?: string | null;
 }
 
+/** A lead the quick "Schedule follow-up" dialog is opened for. */
+export interface FollowUpLead {
+  id: string;
+  name: string;
+  status?: string;
+  doNotContact?: boolean | null;
+}
+
 interface CrmState {
   view: ViewId;
   setView: (v: ViewId) => void;
@@ -43,6 +51,10 @@ interface CrmState {
   campaignPresetIds: string[] | null;
   openCampaignFor: (ids: string[]) => void;
   clearCampaignPreset: () => void;
+  /** Leads the quick "Schedule follow-up" dialog is open for (null = closed) */
+  followUpLeads: FollowUpLead[] | null;
+  openFollowUpFor: (leads: FollowUpLead[]) => void;
+  closeFollowUp: () => void;
   /** Increment to notify views to refetch */
   dataVersion: number;
   bumpDataVersion: () => void;
@@ -71,6 +83,9 @@ export const useCrmStore = create<CrmState>((set) => ({
   campaignPresetIds: null,
   openCampaignFor: (ids) => set({ campaignPresetIds: ids, view: "campaigns", sidebarOpen: false }),
   clearCampaignPreset: () => set({ campaignPresetIds: null }),
+  followUpLeads: null,
+  openFollowUpFor: (leads) => set({ followUpLeads: leads.length ? leads : null }),
+  closeFollowUp: () => set({ followUpLeads: null }),
   dataVersion: 0,
   bumpDataVersion: () => set((s) => ({ dataVersion: s.dataVersion + 1 })),
 }));

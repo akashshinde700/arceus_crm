@@ -6,13 +6,15 @@ import ZAI from "z-ai-web-dev-sdk";
  *
  * Order (first available wins, next on failure) - USER KEYS FIRST:
  *  1. glm      - Zhipu BigModel API      (settings.glmApiKey)    model settings.glmModel (default glm-4-flash)
- *  2. claude   - Anthropic               (settings.claudeApiKey) model settings.claudeModel (default claude-3-5-haiku)
+ *  2. claude   - Anthropic               (settings.claudeApiKey) model settings.claudeModel (default claude-haiku-5-5)
  *  3. openrouter - openrouter.ai         (settings.openrouterApiKey) free ":free" models
  *  4. gemini   - Google AI Studio        (settings.geminiApiKey) model gemini-2.0-flash (free tier)
  *  5. nvidia   - build.nvidia.com        (settings.nvidiaApiKey) model mistralai/mistral-large-4-1t-a52b (free tier)
  *  6. glm-sdk  - built-in z-ai-web-dev-sdk (always-on final fallback, no key needed)
  *
  * Every call has a timeout; a failing/dead provider never blocks the chain.
+ * Interactive callers (chat, drafts, reply suggestions) also pass a total
+ * time budget so the user gets an answer or a clear error instead of a hang.
  */
 
 export interface AiMessage {
@@ -31,14 +33,35 @@ export interface AiRouteResult {
 // 120s per provider: hunting/extraction prompts are large and reasoning
 // models can take a while - a slow provider must never abort the whole chain.
 const TIMEOUT_MS = 120_000;
+// Never start a provider with less time than this left in the budget.
+const MIN_PROVIDER_MS = 4_000;
 
-async function postJson(url: string, headers: Record<string, string>, payload: unknown): Promise<{ ok: boolean; status: number; json: unknown; text: string }> {
+export interface AiChatOptions {
+  temperature?: number;
+  maxTokens?: number;
+  /** Total time for the whole fallback chain (default: no limit). */
+  budgetMs?: number;
+  /** Most time one provider may take (default 120s). */
+  perProviderMs?: number;
+}
+
+/** Bounded settings for screens where a person is waiting for the answer. */
+export const INTERACTIVE_AI: Pick<AiChatOptions, "budgetMs" | "perProviderMs"> = {
+  budgetMs: 90_000,
+  perProviderMs: 45_000,
+};
+
+function msLeft(deadline: number): number {
+  return Math.max(1_000, deadline - Date.now());
+}
+
+async function postJson(url: string, headers: Record<string, string>, payload: unknown, deadline: number): Promise<{ ok: boolean; status: number; json: unknown; text: string }> {
   try {
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...headers },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(msLeft(deadline)),
     });
     const text = await res.text();
     let json: unknown = null;
@@ -49,22 +72,32 @@ async function postJson(url: string, headers: Record<string, string>, payload: u
     }
     return { ok: res.ok, status: res.status, json, text };
   } catch (e) {
-    return { ok: false, status: 0, json: null, text: e instanceof Error ? e.message : "request failed" };
+    const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+    return { ok: false, status: 0, json: null, text: timedOut ? "timed out" : e instanceof Error ? e.message : "request failed" };
   }
+}
+
+/** Reject when the deadline passes (for the SDK, which takes no abort signal). */
+function withDeadline<T>(work: Promise<T>, deadline: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("timed out")), msLeft(deadline));
+  });
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
 }
 
 /* ---------------- Provider: built-in SDK (GLM powered, no key) ---------------- */
 
-async function callSdk(messages: AiMessage[]): Promise<string> {
-  const zai = await ZAI.create();
-  const completion = await zai.chat.completions.create({
+async function callSdk(messages: AiMessage[], deadline: number): Promise<string> {
+  const zai = await withDeadline(ZAI.create(), deadline);
+  const completion = await withDeadline(zai.chat.completions.create({
     model: "glm-4.5-flash",
     messages: messages.map((m, i) => ({
       role: m.role === "system" && i === 0 ? "assistant" : m.role,
       content: m.content,
     })),
     thinking: { type: "disabled" },
-  });
+  }), deadline);
   const content =
     completion?.choices?.[0]?.message?.content ??
     completion?.choices?.[0]?.message?.reasoning_content ??
@@ -75,7 +108,7 @@ async function callSdk(messages: AiMessage[]): Promise<string> {
 
 /* ---------------- Provider: Zhipu GLM (api.z.ai / open.bigmodel.cn) ---------------- */
 
-async function callGlm(key: string, model: string, messages: AiMessage[], maxTokens: number): Promise<string> {
+async function callGlm(key: string, model: string, messages: AiMessage[], maxTokens: number, deadline: number): Promise<string> {
   // z.ai keys are "<id>.<secret>"; bigmodel.cn keys are plain hex
   const base = key.includes(".") ? "https://api.z.ai/api/paas/v4" : "https://open.bigmodel.cn/api/paas/v4";
   const res = await postJson(
@@ -83,7 +116,8 @@ async function callGlm(key: string, model: string, messages: AiMessage[], maxTok
     { Authorization: `Bearer ${key}` },
     // thinking disabled: glm-4.5-* are reasoning models; without this they
     // burn minutes + max_tokens on hidden reasoning_content and time out.
-    { model, messages, temperature: 0.4, max_tokens: maxTokens, thinking: { type: "disabled" } }
+    { model, messages, temperature: 0.4, max_tokens: maxTokens, thinking: { type: "disabled" } },
+    deadline
   );
   const msg = (res.json as never as { choices?: { message?: { content?: string; reasoning_content?: string } }[] })?.choices?.[0]?.message;
   const content = msg?.content || msg?.reasoning_content;
@@ -101,7 +135,7 @@ function toGeminiContents(messages: AiMessage[]) {
   return { system, contents };
 }
 
-async function callGemini(key: string, messages: AiMessage[], maxTokens: number): Promise<string> {
+async function callGemini(key: string, messages: AiMessage[], maxTokens: number, deadline: number): Promise<string> {
   const { system, contents } = toGeminiContents(messages);
   const res = await postJson(
     `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(key)}`,
@@ -110,7 +144,8 @@ async function callGemini(key: string, messages: AiMessage[], maxTokens: number)
       contents,
       ...(system ? { system_instruction: { parts: [{ text: system }] } } : {}),
       generationConfig: { temperature: 0.4, maxOutputTokens: maxTokens },
-    }
+    },
+    deadline
   );
   const content = (res.json as never as { candidates?: { content?: { parts?: { text?: string }[] } }[] })?.candidates?.[0]?.content?.parts
     ?.map((p) => p.text || "")
@@ -124,11 +159,12 @@ async function callGemini(key: string, messages: AiMessage[], maxTokens: number)
 // live NIM chat model (llama-3.3-70b reached end-of-life on 2026-08-26 -> 410)
 const NVIDIA_MODEL = "mistralai/mistral-large-4-1t-a52b";
 
-async function callNvidia(key: string, messages: AiMessage[], maxTokens: number): Promise<string> {
+async function callNvidia(key: string, messages: AiMessage[], maxTokens: number, deadline: number): Promise<string> {
   const res = await postJson(
     "https://integrate.api.nvidia.com/v1/chat/completions",
     { Authorization: `Bearer ${key}` },
-    { model: NVIDIA_MODEL, messages, temperature: 0.4, max_tokens: maxTokens }
+    { model: NVIDIA_MODEL, messages, temperature: 0.4, max_tokens: maxTokens },
+    deadline
   );
   const content = (res.json as never as { choices?: { message?: { content?: string } }[] })?.choices?.[0]?.message?.content;
   if (!res.ok || !content) throw new Error(`NVIDIA HTTP ${res.status}: ${res.text.slice(0, 140)}`);
@@ -145,7 +181,7 @@ const OPENROUTER_FREE_FALLBACKS = [
   "~recursive/flint-latest:free",
 ];
 
-async function callOpenrouter(key: string, model: string, messages: AiMessage[], maxTokens: number): Promise<string> {
+async function callOpenrouter(key: string, model: string, messages: AiMessage[], maxTokens: number, deadline: number): Promise<string> {
   const models = [model, ...OPENROUTER_FREE_FALLBACKS.filter((m) => m !== model)].slice(0, 2);
   let lastErr = "";
   for (const m of models) {
@@ -156,28 +192,56 @@ async function callOpenrouter(key: string, model: string, messages: AiMessage[],
         "HTTP-Referer": "https://www.arceuscrm.in",
         "X-Title": "Arceus CRM",
       },
-      { model: m, messages, temperature: 0.4, max_tokens: maxTokens }
+      { model: m, messages, temperature: 0.4, max_tokens: maxTokens },
+      deadline
     );
     const content = (res.json as never as { choices?: { message?: { content?: string } }[] })?.choices?.[0]?.message?.content;
     if (res.ok && content) return content;
     lastErr = `OpenRouter ${m} HTTP ${res.status}: ${res.text.slice(0, 120)}`;
-    // auth/rejection errors will not improve by switching models
-    if (res.status === 401 || res.status === 403) break;
+    // auth/rejection errors will not improve by switching models; a timeout
+    // has used up this provider's time
+    if (res.status === 401 || res.status === 403 || res.status === 0) break;
   }
   throw new Error(lastErr || "OpenRouter failed");
 }
 
 /* ---------------- Provider: Anthropic Claude ---------------- */
 
-async function callClaude(key: string, model: string, messages: AiMessage[], maxTokens: number): Promise<string> {
+/** Current fast, low-cost Claude model. */
+export const DEFAULT_CLAUDE_MODEL = "claude-haiku-5-5";
+
+// Claude models Anthropic has retired: requests for them fail, so a saved
+// setting that still names one is moved to the current Haiku.
+const RETIRED_CLAUDE_MODELS = [
+  /^claude-(2|3|instant)/,
+  /^claude-(opus|sonnet)-4(-0)?(-\d{8})?$/,
+  /^claude-opus-4-1(-\d{8})?$/,
+  /^claude-sonnet-4-5(-\d{8})?$/,
+];
+
+export function resolveClaudeModel(configured?: string | null): string {
+  const model = (configured ?? "").trim();
+  if (!model || RETIRED_CLAUDE_MODELS.some((re) => re.test(model))) return DEFAULT_CLAUDE_MODEL;
+  return model;
+}
+
+async function callClaude(key: string, model: string, messages: AiMessage[], maxTokens: number, deadline: number): Promise<string> {
   const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n") || undefined;
   const rest = messages
     .filter((m) => m.role !== "system")
     .map((m) => ({ role: m.role === "assistant" ? ("assistant" as const) : ("user" as const), content: m.content }));
+  // The conversation must start with the user (saved chat history can begin
+  // with an assistant reply) and end with the user (current models reject a
+  // trailing assistant turn).
+  while (rest.length && rest[0].role === "assistant") rest.shift();
+  if (!rest.length || rest[rest.length - 1].role !== "user") throw new Error("Claude: conversation must end with a user message");
   const res = await postJson(
     "https://api.anthropic.com/v1/messages",
     { "x-api-key": key, "anthropic-version": "2023-06-01" },
-    { model, max_tokens: maxTokens, ...(system ? { system } : {}), messages: rest }
+    // current models think before answering and that counts toward
+    // max_tokens, so leave room for it even when the reply is short
+    { model, max_tokens: Math.max(maxTokens, 1024), ...(system ? { system } : {}), messages: rest },
+    deadline
   );
   const content = (res.json as never as { content?: { type?: string; text?: string }[] })?.content
     ?.filter((b) => b.type === "text")
@@ -193,41 +257,49 @@ interface ProviderCandidate {
   id: string;
   label: string;
   available: boolean;
-  run: () => Promise<string>;
+  run: (deadline: number) => Promise<string>;
 }
 
-export async function aiChat(messages: AiMessage[], opts?: { temperature?: number; maxTokens?: number }): Promise<AiRouteResult> {
+export async function aiChat(messages: AiMessage[], opts?: AiChatOptions): Promise<AiRouteResult> {
+  const started = Date.now();
+  const budgetMs = opts?.budgetMs && opts.budgetMs > 0 ? opts.budgetMs : Infinity;
+  const perProviderMs = opts?.perProviderMs && opts.perProviderMs > 0 ? opts.perProviderMs : TIMEOUT_MS;
   const settings = await db.settings.findUnique({ where: { id: "default" } });
   const maxTokens = Math.max(256, Math.min(8192, Number(opts?.maxTokens) || 2048));
   const glmModel = settings?.glmModel?.trim() || "glm-4-flash";
-  const claudeModel = settings?.claudeModel?.trim() || "claude-3-5-haiku-20241022";
+  const claudeModel = resolveClaudeModel(settings?.claudeModel);
   const openrouterModel = settings?.openrouterModel?.trim() || "nvidia/nemotron-3.5-lightning:free";
 
   const candidates: ProviderCandidate[] = [
     ...(settings?.glmApiKey
-      ? [{ id: "glm", label: `GLM ${glmModel}`, available: true, run: () => callGlm(settings.glmApiKey, glmModel, messages, maxTokens) }]
+      ? [{ id: "glm", label: `GLM ${glmModel}`, available: true, run: (d: number) => callGlm(settings.glmApiKey, glmModel, messages, maxTokens, d) }]
       : []),
     ...(settings?.claudeApiKey
-      ? [{ id: "claude", label: `Claude ${claudeModel.replace(/-\d{8}$/, "")}`, available: true, run: () => callClaude(settings.claudeApiKey, claudeModel, messages, maxTokens) }]
+      ? [{ id: "claude", label: `Claude ${claudeModel.replace(/-\d{8}$/, "")}`, available: true, run: (d: number) => callClaude(settings.claudeApiKey, claudeModel, messages, maxTokens, d) }]
       : []),
     ...(settings?.openrouterApiKey
-      ? [{ id: "openrouter", label: `OpenRouter ${openrouterModel.split("/").pop()}`, available: true, run: () => callOpenrouter(settings.openrouterApiKey, openrouterModel, messages, maxTokens) }]
+      ? [{ id: "openrouter", label: `OpenRouter ${openrouterModel.split("/").pop()}`, available: true, run: (d: number) => callOpenrouter(settings.openrouterApiKey, openrouterModel, messages, maxTokens, d) }]
       : []),
     ...(settings?.geminiApiKey
-      ? [{ id: "gemini", label: "Gemini 2.0 Flash", available: true, run: () => callGemini(settings.geminiApiKey, messages, maxTokens) }]
+      ? [{ id: "gemini", label: "Gemini 2.0 Flash", available: true, run: (d: number) => callGemini(settings.geminiApiKey, messages, maxTokens, d) }]
       : []),
     ...(settings?.nvidiaApiKey
-      ? [{ id: "nvidia", label: "NVIDIA mistral-large-4.1", available: true, run: () => callNvidia(settings.nvidiaApiKey, messages, maxTokens) }]
+      ? [{ id: "nvidia", label: "NVIDIA mistral-large-4.1", available: true, run: (d: number) => callNvidia(settings.nvidiaApiKey, messages, maxTokens, d) }]
       : []),
-    { id: "glm-sdk", label: "Built-in GLM (SDK)", available: true, run: () => callSdk(messages) },
+    { id: "glm-sdk", label: "Built-in GLM (SDK)", available: true, run: (d: number) => callSdk(messages, d) },
   ];
 
   const tried: string[] = [];
   const errors: string[] = [];
   for (const c of candidates) {
+    const left = budgetMs - (Date.now() - started);
+    if (left < MIN_PROVIDER_MS) {
+      errors.push(`${c.id}: skipped - no time left`);
+      break;
+    }
     tried.push(c.id);
     try {
-      const content = await c.run();
+      const content = await c.run(Date.now() + Math.min(perProviderMs, left));
       return { ok: true, content, provider: c.id, tried, errors };
     } catch (e) {
       errors.push(`${c.id}: ${e instanceof Error ? e.message : "failed"}`);

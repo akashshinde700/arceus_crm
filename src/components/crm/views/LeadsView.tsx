@@ -23,6 +23,7 @@ import {
   Share2,
   Radar,
   Megaphone,
+  CalendarClock,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -883,7 +884,9 @@ function LeadActionsMenu({
 }) {
   const openComposeEmail = useCrmStore((s) => s.openComposeEmail);
   const openWhatsApp = useCrmStore((s) => s.openWhatsApp);
+  const openFollowUpFor = useCrmStore((s) => s.openFollowUpFor);
   const isAdmin = useCrmStore((s) => s.isAdmin);
+  const dead = leadTemp(contact) === "DEAD";
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -897,7 +900,7 @@ function LeadActionsMenu({
           <MoreHorizontal className="h-4 w-4" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-44" onClick={(e) => e.stopPropagation()}>
+      <DropdownMenuContent align="end" className="w-56" onClick={(e) => e.stopPropagation()}>
         <DropdownMenuItem
           disabled={!contact.email}
           onClick={() =>
@@ -914,6 +917,15 @@ function LeadActionsMenu({
         >
           <MessageCircle className="h-4 w-4" />
           {leadTemp(contact) === "DEAD" ? "WhatsApp blocked (Not interested)" : "WhatsApp"}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={dead}
+          onClick={() =>
+            openFollowUpFor([{ id: contact.id, name: contact.name, status: contact.status, doNotContact: contact.doNotContact }])
+          }
+        >
+          <CalendarClock className="h-4 w-4" />
+          {dead ? "No follow-up (Not interested)" : "Schedule follow-up"}
         </DropdownMenuItem>
         {isAdmin && (
           <DropdownMenuItem onClick={() => onForward(contact)}>
@@ -942,6 +954,7 @@ export function LeadsView() {
   const currentUserId = useCrmStore((s) => s.currentUserId);
   const isAdmin = useCrmStore((s) => s.isAdmin);
   const openCampaignFor = useCrmStore((s) => s.openCampaignFor);
+  const openFollowUpFor = useCrmStore((s) => s.openFollowUpFor);
 
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
@@ -1223,6 +1236,22 @@ export function LeadsView() {
         onClick={() => openCampaignFor([...selectedIds])}
       >
         <Megaphone className="h-4 w-4" /> Bulk send
+      </Button>
+      <Button
+        variant="outline"
+        className="h-11 md:h-9"
+        disabled={bulkBusy}
+        onClick={() => {
+          const byId = new Map(allContacts.map((c) => [c.id, c]));
+          openFollowUpFor(
+            [...selectedIds].map((id) => {
+              const c = byId.get(id);
+              return c ? { id, name: c.name, status: c.status, doNotContact: c.doNotContact } : { id, name: "" };
+            })
+          );
+        }}
+      >
+        <CalendarClock className="h-4 w-4" /> Schedule follow-up
       </Button>
       {isAdmin && (
         <Button

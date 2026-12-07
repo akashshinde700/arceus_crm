@@ -2,24 +2,40 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+/** Requests that wait for an AI answer: the server gives the AI up to 90s. */
+export const AI_TIMEOUT_MS = 120_000;
+/** Long admin jobs (enrichment passes) that run while the button waits. */
+export const LONG_JOB_TIMEOUT_MS = 300_000;
+
+export type ApiFetchOptions = RequestInit & {
+  /** How long to wait before giving up (default 20s). */
+  timeoutMs?: number;
+};
+
 /** Small fetch helper with JSON + error handling.
- * Adds a 20s timeout so buttons never hang forever on flaky mobile networks,
- * and a friendly message when the device is offline. */
-export async function apiFetch<T>(url: string, options?: RequestInit): Promise<T> {
+ * Adds a 20s timeout (override with `timeoutMs`, e.g. AI calls) so buttons
+ * never hang forever on flaky mobile networks, and a friendly message when
+ * the device is offline. */
+export async function apiFetch<T>(url: string, options?: ApiFetchOptions): Promise<T> {
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     throw new Error("You are offline. Check your internet connection and try again.");
   }
-  const timeoutSignal = typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(20000) : undefined;
+  const { timeoutMs = 20_000, ...init } = options ?? {};
+  const timeoutSignal = typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(timeoutMs) : undefined;
   const res = await fetch(url, {
-    ...options,
+    ...init,
     headers: {
       "Content-Type": "application/json",
-      ...(options?.headers || {}),
+      ...(init.headers || {}),
     },
-    ...(timeoutSignal && !options?.signal ? { signal: timeoutSignal } : {}),
+    ...(timeoutSignal && !init.signal ? { signal: timeoutSignal } : {}),
   }).catch((e: unknown) => {
     if (e instanceof DOMException && e.name === "TimeoutError") {
-      throw new Error("Request timed out. Please try again.");
+      throw new Error(
+        timeoutMs > 20_000
+          ? "This is taking longer than usual. Please try again in a minute."
+          : "Request timed out. Please try again."
+      );
     }
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       throw new Error("You are offline. Check your internet connection and try again.");

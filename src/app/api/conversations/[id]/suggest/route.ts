@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { canSeeConversation } from "@/lib/inbox-scope";
 import { db } from "@/lib/db";
-import { aiChat, type AiMessage } from "@/lib/ai-router";
+import { aiChat, INTERACTIVE_AI, type AiMessage } from "@/lib/ai-router";
 import { getAutoReplySettings } from "@/lib/auto-reply";
 
 /**
@@ -43,7 +43,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     },
   ];
 
-  const res = await aiChat(messages);
+  const res = await aiChat(messages, INTERACTIVE_AI);
   if (!res.ok) {
     return NextResponse.json({ error: `AI unavailable (${res.tried.join(", ")})`, details: res.errors.join(" | ").slice(0, 300) }, { status: 502 });
   }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin";
+import { resolveClaudeModel } from "@/lib/ai-router";
 import { db } from "@/lib/db";
 import { startHunterRun } from "@/lib/ai-hunter";
 
@@ -49,7 +50,7 @@ export async function GET(req: NextRequest) {
         nvidia: Boolean(settings?.nvidiaApiKey),
         sdk: true,
         glmModel: settings?.glmModel || "glm-4-flash",
-        claudeModel: settings?.claudeModel || "claude-3-5-haiku-20241022",
+        claudeModel: resolveClaudeModel(settings?.claudeModel),
       },
     });
   } catch (e) {

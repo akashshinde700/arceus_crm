@@ -39,7 +39,7 @@ import { PageHeader } from "@/components/crm/shared";
 import { MediaPicker } from "@/components/crm/MediaPicker";
 import { WaLinkPanel } from "@/components/crm/WaLinkPanel";
 import { useToast } from "@/hooks/use-toast";
-import { apiFetch, formatMoney, useApi } from "@/lib/crm-client";
+import { apiFetch, formatMoney, LONG_JOB_TIMEOUT_MS, useApi } from "@/lib/crm-client";
 import { useCrmStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import type { Contact, DashboardStats, Settings } from "@/lib/types";
@@ -349,7 +349,7 @@ export function SettingsView() {
       setOpenrouterApiKey(settings.openrouterApiKey || "");
       setOpenrouterModel(settings.openrouterModel || "");
       setClaudeApiKey(settings.claudeApiKey || "");
-      setClaudeModel(settings.claudeModel || "claude-3-5-haiku-20241022");
+      setClaudeModel(settings.claudeModel || "claude-haiku-5-5");
       setAutoReplyEnabled(Boolean(settings.autoReplyEnabled));
       setAutoReplyAiEnabled(Boolean(settings.autoReplyAiEnabled));
       setAutoReplyGreeting(settings.autoReplyGreeting || "");
@@ -540,6 +540,7 @@ export function SettingsView() {
     try {
       const res = await apiFetch<{ checked: number; enriched: number; skipped: number; enrolled: number; note: string }>("/api/enrich", {
         method: "POST",
+        timeoutMs: LONG_JOB_TIMEOUT_MS,
         body: JSON.stringify({ limit: 8 }),
       });
       toast({ title: `Enrichment pass: ${res.enriched} enriched`, description: res.note });
@@ -582,7 +583,7 @@ export function SettingsView() {
       openrouterApiKey: openrouterApiKey.trim(),
       openrouterModel: openrouterModel.trim() || "nvidia/nemotron-3.5-lightning:free",
       claudeApiKey: claudeApiKey.trim(),
-      claudeModel: claudeModel.trim() || "claude-3-5-haiku-20241022",
+      claudeModel: claudeModel.trim() || "claude-haiku-5-5",
     });
     setSavingAi(false);
   };
@@ -1002,14 +1003,14 @@ export function SettingsView() {
                 <Field
                   label="Claude model"
                   htmlFor="claude-model"
-                  hint="claude-3-5-haiku-20241022 | claude-sonnet-4-20250514 | claude-opus-4-20250514"
+                  hint="claude-haiku-5-5 (fast, low cost) | claude-sonnet-5-5 | claude-opus-5-5. Retired models are switched to claude-haiku-5-5 automatically."
                 >
                   <Input
                     id="claude-model"
                     aria-label="Claude model"
                     value={claudeModel}
                     onChange={(e) => setClaudeModel(e.target.value)}
-                    placeholder="claude-3-5-haiku-20241022"
+                    placeholder="claude-haiku-5-5"
                   />
                 </Field>
               </div>

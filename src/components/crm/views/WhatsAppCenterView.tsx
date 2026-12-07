@@ -29,7 +29,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
-import { apiFetch, fillTemplate, timeAgo, useApi, waLink } from "@/lib/crm-client";
+import { AI_TIMEOUT_MS, apiFetch, fillTemplate, timeAgo, useApi, waLink } from "@/lib/crm-client";
 import { useCrmStore } from "@/lib/store";
 import type { Contact, Settings, WhatsAppLog } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -516,6 +516,7 @@ export function WhatsAppCenterView() {
     try {
       const draft = await apiFetch<{ message: string }>("/api/ai/draft", {
         method: "POST",
+        timeoutMs: AI_TIMEOUT_MS,
         body: JSON.stringify({
           channel: "whatsapp",
           contactId: contactId || undefined,

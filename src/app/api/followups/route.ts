@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { dayBounds, parseTzOffset } from "@/lib/day-range";
 
 const include = { contact: true, deal: true, assignedTo: true };
 
@@ -16,10 +17,9 @@ export async function GET(req: NextRequest) {
   if (dealId) where.dealId = dealId;
   if (assignedTo && assignedTo !== "ALL") where.assignedToId = assignedTo;
 
-  const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const endOfToday = new Date(startOfToday);
-  endOfToday.setDate(endOfToday.getDate() + 1);
+  // "today" in the user's time zone (the browser sends ?tz=), not the
+  // server's UTC day - see lib/day-range.ts
+  const { startOfToday, startOfTomorrow: endOfToday } = dayBounds(new Date(), parseTzOffset(sp.get("tz")));
 
   if (bucket === "overdue") {
     where.status = "PENDING";

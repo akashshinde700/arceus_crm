@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { apiFetch, formatDateTime } from "@/lib/crm-client";
+import { apiFetch, formatDateTime, LONG_JOB_TIMEOUT_MS } from "@/lib/crm-client";
 import { useToast } from "@/hooks/use-toast";
 import { useCrmStore } from "@/lib/store";
 import type { ClientProfile, ClientHunt, Contact } from "@/lib/types";
@@ -240,7 +240,7 @@ export function ClientsView() {
     try {
       const res = await apiFetch<{ checked: number; enriched: number; note: string }>(
         `/api/clients/${detail.id}/enrich`,
-        { method: "POST", body: JSON.stringify({ limit: 12 }) }
+        { method: "POST", timeoutMs: LONG_JOB_TIMEOUT_MS, body: JSON.stringify({ limit: 12 }) }
       );
       toast({ title: "Contact enrichment done", description: res.note });
       await refreshDetail(detail.id);

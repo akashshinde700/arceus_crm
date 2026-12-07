@@ -64,8 +64,9 @@ import {
 } from "@/components/crm/shared";
 import { useToast } from "@/hooks/use-toast";
 import { apiFetch, dueLabel, formatDate, useApi } from "@/lib/crm-client";
+import { LeadPicker } from "@/components/crm/LeadPicker";
 import { useCrmStore } from "@/lib/store";
-import { FOLLOWUP_TYPES, PRIORITIES, type Contact, type Deal, type FollowUp, type TeamMember } from "@/lib/types";
+import { FOLLOWUP_TYPES, PRIORITIES, type Deal, type FollowUp, type TeamMember } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const NONE = "NONE";
@@ -312,11 +313,25 @@ function ListSkeleton() {
 export function FollowUpsView() {
   const { toast } = useToast();
   const currentUserId = useCrmStore((s) => s.currentUserId);
+  const isAdmin = useCrmStore((s) => s.isAdmin);
   const bumpDataVersion = useCrmStore((s) => s.bumpDataVersion);
   const dataVersion = useCrmStore((s) => s.dataVersion);
 
-  const [bucket, setBucket] = useState<Bucket>("overdue");
-  const [owner, setOwner] = useState("ALL");
+  // Until the user picks a tab, open the first one that has work in it
+  // (Overdue, then Today, then Upcoming) instead of an empty "Overdue".
+  const [chosenBucket, setBucket] = useState<Bucket | null>(null);
+  // Callers start on their own follow-ups, admins on everyone's; once the
+  // user picks an owner we never override it.
+  const [owner, setOwnerRaw] = useState("ALL");
+  const ownerTouched = useRef(false);
+  const setOwner = (v: string) => {
+    ownerTouched.current = true;
+    setOwnerRaw(v);
+  };
+  useEffect(() => {
+    if (ownerTouched.current) return;
+    setOwnerRaw(!isAdmin && currentUserId ? currentUserId : "ALL");
+  }, [isAdmin, currentUserId]);
   const [notif, setNotif] = useState<NotifState>("default");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<FollowUp | null>(null);
@@ -334,11 +349,10 @@ export function FollowUpsView() {
   });
 
   const teamApi = useApi<TeamMember[]>("/api/team", [dataVersion]);
-  const contactsApi = useApi<Contact[]>("/api/contacts", [dataVersion]);
-  const ownerQuery = owner === "ALL" ? "" : `assignedTo=${encodeURIComponent(owner)}`;
-  const listUrl = `/api/followups?bucket=${bucket}${ownerQuery ? `&${ownerQuery}` : ""}`;
-  const listApi = useApi<FollowUp[]>(listUrl, [dataVersion]);
-  const allUrl = `/api/followups${ownerQuery ? `?${ownerQuery}` : ""}`;
+  // "today" on the server = today in this browser's time zone
+  const [tz] = useState(() => new Date().getTimezoneOffset());
+  const ownerQuery = owner === "ALL" ? "" : `&assignedTo=${encodeURIComponent(owner)}`;
+  const allUrl = `/api/followups?tz=${tz}${ownerQuery}`;
   const allApi = useApi<FollowUp[]>(allUrl, [dataVersion]);
   const dealOptionsUrl = dialogOpen
     ? form.contactId !== NONE
@@ -348,7 +362,6 @@ export function FollowUpsView() {
   const dealOptionsApi = useApi<Deal[]>(dealOptionsUrl, [dataVersion]);
 
   const team = teamApi.data ?? [];
-  const contacts = contactsApi.data ?? [];
   const dealOptions = dealOptionsApi.data ?? [];
 
   /* ----- notification permission ----- */
@@ -422,6 +435,11 @@ export function FollowUpsView() {
     }
     return result;
   }, [allApi.data]);
+
+  const autoBucket: Bucket = counts.overdue > 0 ? "overdue" : counts.today > 0 ? "today" : counts.upcoming > 0 ? "upcoming" : "today";
+  const bucket: Bucket = chosenBucket ?? (allApi.data ? autoBucket : "today");
+  const listUrl = `/api/followups?bucket=${bucket}&tz=${tz}${ownerQuery}`;
+  const listApi = useApi<FollowUp[]>(listUrl, [dataVersion]);
 
   /* ----- group overdue/today by due date ----- */
 
@@ -751,24 +769,24 @@ export function FollowUpsView() {
               />
             </div>
             <div className="grid grid-cols-1 gap-2">
-              <Label htmlFor="fu-contact">Contact</Label>
-              <Select
+              <Label htmlFor="fu-contact">Lead</Label>
+              <LeadPicker
+                id="fu-contact"
                 value={form.contactId}
-                onValueChange={(v) => setForm((f) => ({ ...f, contactId: v, dealId: NONE }))}
-              >
-                <SelectTrigger id="fu-contact" className="w-full">
-                  <SelectValue placeholder="No contact" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NONE}>No contact</SelectItem>
-                  {contacts.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.name}
-                      {c.company ? ` - ${c.company}` : ""}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                noneValue={NONE}
+                noneLabel="No lead"
+                current={editing?.contact ?? null}
+                onChange={(id, lead) =>
+                  setForm((f) => ({
+                    ...f,
+                    contactId: id,
+                    dealId: NONE,
+                    // a new follow-up goes to the lead's owner by default
+                    assignedToId: !editing && lead?.assignedToId ? lead.assignedToId : f.assignedToId,
+                    title: !editing && !f.title.trim() && lead ? `${FOLLOWUP_TYPE_META[f.type]?.label ?? "Follow up"}: ${lead.name}` : f.title,
+                  }))
+                }
+              />
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="grid grid-cols-1 gap-2">

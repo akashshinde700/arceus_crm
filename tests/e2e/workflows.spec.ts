@@ -339,3 +339,133 @@ test.describe("Inbox: WhatsApp any number", () => {
     for (const c of list.conversations) await request.patch(`/api/conversations/${c.id}`, { data: { status: "ARCHIVED" } });
   });
 });
+
+test.describe("Follow-ups from leads", () => {
+  type Lead = { id: string; name: string; phone?: string | null; status: string; score: number; doNotContact: boolean };
+  type Fu = { id: string; title: string; contactId: string | null; assignedToId: string | null; type: string; priority: string };
+  const isDead = (c: Lead) => c.doNotContact || c.status === "LOST";
+
+  test("bulk API schedules one per lead, skips Not interested, and validates input", async ({ request }) => {
+    const pool: Lead[] = await (await request.get("/api/contacts?limit=60&sort=temp")).json();
+    const live = pool.filter((c) => !isDead(c)).slice(0, 2);
+    test.skip(live.length < 2, "needs at least two active leads in the dev database");
+    const dead: Lead | undefined = ((await (await request.get("/api/contacts?limit=1&temp=DEAD")).json()) as Lead[])[0];
+
+    const stamp = `PW bulk ${Date.now()}`;
+    const due = new Date(Date.now() + 2 * 86_400_000);
+    const res = await request.post("/api/followups/bulk", {
+      data: {
+        contactIds: [...live.map((l) => l.id), ...(dead ? [dead.id] : []), "no-such-lead"],
+        title: `${stamp} {name}`,
+        type: "WHATSAPP",
+        dueDate: due.toISOString(),
+        priority: "HIGH",
+      },
+    });
+    expect(res.status()).toBe(201);
+    const body = await res.json();
+    expect(body.created).toBe(2);
+    expect(body.skipped.notInterested).toBe(dead ? 1 : 0);
+    expect(body.skipped.notFound).toBe(1);
+
+    for (const lead of live) {
+      const list: Fu[] = await (await request.get(`/api/followups?contactId=${lead.id}`)).json();
+      const mine = list.filter((f) => f.title.startsWith(stamp));
+      expect(mine).toHaveLength(1);
+      expect(mine[0].title).toBe(`${stamp} ${lead.name}`); // {name} filled per lead
+      expect(mine[0].type).toBe("WHATSAPP");
+      expect(mine[0].priority).toBe("HIGH");
+      for (const f of mine) await request.delete(`/api/followups/${f.id}`); // tidy up test records
+    }
+    if (dead) {
+      const list: Fu[] = await (await request.get(`/api/followups?contactId=${dead.id}`)).json();
+      expect(list.filter((f) => f.title.startsWith(stamp))).toHaveLength(0);
+    }
+
+    const bad = async (data: Record<string, unknown>) => (await request.post("/api/followups/bulk", { data })).status();
+    expect(await bad({ contactIds: [], title: "x", dueDate: due.toISOString() })).toBe(400);
+    expect(await bad({ contactIds: [live[0].id], title: " ", dueDate: due.toISOString() })).toBe(400);
+    expect(await bad({ contactIds: [live[0].id], title: "x", dueDate: "not a date" })).toBe(400);
+    const tooMany = Array.from({ length: 501 }, (_, i) => `id-${i}`);
+    expect(await bad({ contactIds: tooMany, title: "x", dueDate: due.toISOString() })).toBe(400);
+  });
+
+  test("Leads row menu -> Schedule follow-up -> shows up in Follow-ups", async ({ page, request }) => {
+    const title = `PW quick ${Date.now()}`;
+    await page.goto("/");
+    await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Leads", exact: true }).click();
+    await expect(page.getByRole("navigation", { name: "Leads pages" })).toBeVisible();
+    // Hot leads are listed first, so the first row is never a Not-interested lead
+    await page.getByRole("button", { name: /^Lead actions for / }).first().click();
+    await page.getByRole("menuitem", { name: "Schedule follow-up" }).click();
+
+    const dialog = page.getByRole("dialog", { name: "Schedule follow-up" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByLabel("Title")).toHaveValue(/^Call /);
+    await dialog.getByRole("button", { name: "Meeting" }).click();
+    await expect(dialog.getByLabel("Title")).toHaveValue(/^Meeting with /); // title follows the type until edited
+    await dialog.getByLabel("Title").fill(title);
+    await dialog.getByRole("button", { name: "Tomorrow 10 AM" }).click();
+    await dialog.getByRole("button", { name: "Schedule", exact: true }).click();
+    await expect(page.getByText("Follow-up scheduled", { exact: true })).toBeVisible();
+    await expect(dialog).toBeHidden();
+
+    await page.goto("/?view=followups");
+    await page.getByRole("tab", { name: /Upcoming/ }).click();
+    await expect(page.getByText(title, { exact: true }).first()).toBeVisible();
+
+    const upcoming: Fu[] = await (await request.get("/api/followups?bucket=upcoming")).json();
+    for (const f of upcoming.filter((x) => x.title === title)) await request.delete(`/api/followups/${f.id}`);
+  });
+
+  test("New Follow-up finds any lead by search, not only the newest", async ({ page, request }) => {
+    const summary = await (await request.get("/api/contacts?summary=1")).json();
+    test.skip(summary.total < 1, "needs a lead in the dev database");
+    // the very last lead in the list - never among the first results
+    const [far]: Lead[] = await (await request.get(`/api/contacts?sort=updated&offset=${summary.total - 1}&limit=1`)).json();
+    const title = `PW picker ${Date.now()}`;
+
+    await page.goto("/?view=followups");
+    await page.getByRole("button", { name: "New Follow-up" }).first().click();
+    const dialog = page.getByRole("dialog");
+    await dialog.locator("#fu-title").fill(title);
+    const searched = page.waitForResponse((r) => r.url().includes("/api/contacts?") && r.url().includes("search="));
+    await dialog.getByLabel("Search leads").fill(far.name);
+    await searched;
+    await dialog.getByLabel("Select lead").click();
+    await page.getByRole("option", { name: new RegExp(far.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }).first().click();
+    await dialog.getByRole("button", { name: "Create follow-up" }).click();
+    await expect(page.getByText("Follow-up created", { exact: true })).toBeVisible();
+
+    const list: Fu[] = await (await request.get(`/api/followups?contactId=${far.id}`)).json();
+    const created = list.filter((f) => f.title === title);
+    // the search may also match a lead with the same name/phone; the follow-up must be on a matching lead
+    if (created.length === 0) {
+      const all: (Fu & { contact?: { name: string } | null })[] = await (await request.get("/api/followups?bucket=upcoming")).json();
+      const mine = all.filter((f) => f.title === title);
+      expect(mine).toHaveLength(1);
+      expect(mine[0].contact?.name).toBe(far.name);
+      for (const f of mine) await request.delete(`/api/followups/${f.id}`);
+    } else {
+      expect(created).toHaveLength(1);
+      for (const f of created) await request.delete(`/api/followups/${f.id}`);
+    }
+  });
+
+  test("Follow-ups opens on a tab that has work in it", async ({ page }) => {
+    // the counts come from the all-follow-ups request; wait for it
+    const counted = page.waitForResponse((r) => /\/api\/followups\?tz=/.test(r.url()));
+    await page.goto("/?view=followups");
+    await expect(page.getByRole("heading", { level: 2, name: "Follow-ups" })).toBeVisible();
+    await counted;
+    const count = async (name: RegExp) => Number(((await page.getByRole("tab", { name }).textContent()) ?? "").replace(/\D/g, "") || 0);
+    await expect(async () => {
+      const [overdue, today, upcoming] = [await count(/^Overdue/), await count(/^Today/), await count(/^Upcoming/)];
+      const selected = (await page.getByRole("tab", { selected: true }).textContent()) ?? "";
+      if (overdue > 0) expect(selected).toMatch(/^Overdue/);
+      else if (today > 0) expect(selected).toMatch(/^Today/);
+      else if (upcoming > 0) expect(selected).toMatch(/^Upcoming/);
+      else expect(selected).toMatch(/^Today/);
+    }).toPass({ timeout: 10_000 });
+  });
+});
