@@ -36,6 +36,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -703,25 +704,52 @@ export function InboxView() {
 
   /* ------- new chat dialog ------- */
   const [newChatOpen, setNewChatOpen] = useState(false);
-  const contactsApi = useApi<Contact[]>(newChatOpen ? "/api/contacts" : null, [newChatOpen]);
+  // "lead" = pick an existing lead, "number" = WhatsApp any number (lead or not)
+  const [newMode, setNewMode] = useState<"lead" | "number">("lead");
+  const [newPhone, setNewPhone] = useState("");
+  const [leadSearchInput, setLeadSearchInput] = useState("");
+  const [leadSearch, setLeadSearch] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setLeadSearch(leadSearchInput.trim()), 300);
+    return () => clearTimeout(t);
+  }, [leadSearchInput]);
+  // server search across ALL leads (callers: their own)
+  const contactsApi = useApi<Contact[]>(
+    newChatOpen && newMode === "lead"
+      ? `/api/contacts?limit=30${leadSearch ? `&search=${encodeURIComponent(leadSearch)}` : ""}${isAdmin ? "" : "&assignedTo=me"}`
+      : null,
+    [newChatOpen, newMode]
+  );
   const contacts = useMemo(() => contactsApi.data ?? [], [contactsApi.data]);
   const [newContactId, setNewContactId] = useState("");
   const [newChannel, setNewChannel] = useState<"WHATSAPP" | "EMAIL">("WHATSAPP");
   const [creatingChat, setCreatingChat] = useState(false);
+  const newPhoneDigits = newPhone.replace(/\D/g, "");
+  const canStartChat = newMode === "lead" ? Boolean(newContactId) : newPhoneDigits.length >= 10;
 
   const createChat = useCallback(async () => {
-    if (!newContactId || creatingChat) return;
+    if (!canStartChat || creatingChat) return;
     setCreatingChat(true);
     try {
       const conv = await apiFetch<Conversation>("/api/conversations", {
         method: "POST",
-        body: JSON.stringify({ contactId: newContactId, channel: newChannel }),
+        body: JSON.stringify(
+          newMode === "lead"
+            ? { contactId: newContactId, channel: newChannel }
+            : { phone: newPhone, channel: "WHATSAPP" }
+        ),
       });
       setNewChatOpen(false);
       setNewContactId("");
+      setNewPhone("");
       setSelectedId(conv.id);
       await refetchList();
-      toast({ title: "Conversation ready", description: conv.contact?.name ? `Thread with ${conv.contact.name} is open.` : "Thread is open." });
+      toast({
+        title: "Conversation ready",
+        description: conv.contact?.name
+          ? `Thread with ${conv.contact.name} is open - type your message below.`
+          : `Chat with +${conv.identifier} is open - type your message below.`,
+      });
     } catch (e) {
       toast({
         title: "Could not start chat",
@@ -731,7 +759,7 @@ export function InboxView() {
     } finally {
       setCreatingChat(false);
     }
-  }, [newContactId, newChannel, creatingChat, refetchList, toast]);
+  }, [canStartChat, newMode, newContactId, newChannel, newPhone, creatingChat, refetchList, toast]);
 
   /* --------------------------------- render --------------------------------- */
 
@@ -1412,40 +1440,94 @@ export function InboxView() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>New conversation</DialogTitle>
-            <DialogDescription>Pick a lead and a channel. WhatsApp needs a phone number, email needs an address.</DialogDescription>
+            <DialogDescription>Message a lead, or WhatsApp any number - even if it is not a lead.</DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
-            <Select value={newContactId} onValueChange={(v) => setNewContactId(v)}>
-              <SelectTrigger className="w-full" aria-label="Select contact">
-                <SelectValue placeholder="Choose a contact" />
-              </SelectTrigger>
-              <SelectContent className="max-h-60">
-                {contacts.length === 0 ? (
-                  <div className="px-2 py-3 text-xs text-muted-foreground">No contacts found.</div>
-                ) : (
-                  contacts.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.name}
-                      {c.company ? ` - ${c.company}` : ""}
-                    </SelectItem>
-                  ))
-                )}
-              </SelectContent>
-            </Select>
-            <Select value={newChannel} onValueChange={(v) => setNewChannel(v as "WHATSAPP" | "EMAIL")}>
-              <SelectTrigger className="w-full" aria-label="Select channel">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="WHATSAPP">WhatsApp</SelectItem>
-                <SelectItem value="EMAIL">Email</SelectItem>
-              </SelectContent>
-            </Select>
+            <div role="tablist" aria-label="Who to message" className="inline-flex rounded-lg border bg-muted/40 p-0.5">
+              {(
+                [
+                  ["lead", "Lead"],
+                  ["number", "Any number"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={newMode === id}
+                  onClick={() => setNewMode(id)}
+                  className={cn(
+                    "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+                    newMode === id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {newMode === "number" ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="new-chat-phone">WhatsApp number</Label>
+                <Input
+                  id="new-chat-phone"
+                  type="tel"
+                  inputMode="tel"
+                  autoFocus
+                  placeholder="98765 43210 or +971 50 123 4567"
+                  value={newPhone}
+                  onChange={(e) => setNewPhone(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void createChat();
+                  }}
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  10-digit Indian numbers get +91 automatically; add the country code for other countries. If they
+                  reply, they are added to your leads automatically.
+                </p>
+              </div>
+            ) : (
+              <>
+                <Input
+                  value={leadSearchInput}
+                  onChange={(e) => setLeadSearchInput(e.target.value)}
+                  placeholder="Search leads: name, company, phone..."
+                  aria-label="Search leads"
+                />
+                <Select value={newContactId} onValueChange={(v) => setNewContactId(v)}>
+                  <SelectTrigger className="w-full" aria-label="Select contact">
+                    <SelectValue placeholder={contactsApi.loading ? "Searching..." : "Choose a lead"} />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-60">
+                    {contacts.length === 0 ? (
+                      <div className="px-2 py-3 text-xs text-muted-foreground">No leads found.</div>
+                    ) : (
+                      contacts.map((c) => (
+                        <SelectItem key={c.id} value={c.id}>
+                          {c.name}
+                          {c.company ? ` - ${c.company}` : ""}
+                          {c.phone ? ` - ${c.phone}` : ""}
+                        </SelectItem>
+                      ))
+                    )}
+                  </SelectContent>
+                </Select>
+                <Select value={newChannel} onValueChange={(v) => setNewChannel(v as "WHATSAPP" | "EMAIL")}>
+                  <SelectTrigger className="w-full" aria-label="Select channel">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="WHATSAPP">WhatsApp</SelectItem>
+                    <SelectItem value="EMAIL">Email</SelectItem>
+                  </SelectContent>
+                </Select>
+              </>
+            )}
             <div className="flex justify-end gap-2 pt-1">
               <Button variant="outline" className="h-9" onClick={() => setNewChatOpen(false)}>
                 Cancel
               </Button>
-              <Button className="h-9" onClick={() => void createChat()} disabled={!newContactId || creatingChat}>
+              <Button className="h-9" onClick={() => void createChat()} disabled={!canStartChat || creatingChat}>
                 {creatingChat ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                 Start chat
               </Button>

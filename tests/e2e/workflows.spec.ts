@@ -305,3 +305,37 @@ test.describe("Leads pagination & lead types", () => {
     await expect(page.getByLabel("Filter by owner")).toContainText(/\(\d[\d,]*\)/);
   });
 });
+
+test.describe("Inbox: WhatsApp any number", () => {
+  test("API opens a chat for a number that is not a lead, reuses it, and rejects bad numbers", async ({ request }) => {
+    const local = `9${String(Date.now()).slice(-9)}`; // unique 10-digit Indian mobile
+    const first = await request.post("/api/conversations", { data: { phone: local, channel: "WHATSAPP" } });
+    expect(first.status()).toBe(201);
+    const conv = await first.json();
+    expect(conv.identifier).toBe(`91${local}`); // same format inbound replies use
+    expect(conv.contact).toBeNull();
+
+    const again = await request.post("/api/conversations", { data: { phone: `+91 ${local}`, channel: "WHATSAPP" } });
+    expect(again.status()).toBe(200);
+    expect((await again.json()).id).toBe(conv.id);
+
+    const bad = await request.post("/api/conversations", { data: { phone: "12345", channel: "WHATSAPP" } });
+    expect(bad.status()).toBe(400);
+
+    // tidy up: archive the test thread
+    await request.patch(`/api/conversations/${conv.id}`, { data: { status: "ARCHIVED" } });
+  });
+
+  test("New chat dialog has an 'Any number' tab that opens the thread", async ({ page, request }) => {
+    const local = `8${String(Date.now()).slice(-9)}`;
+    await page.goto("/?view=inbox");
+    await page.getByRole("button", { name: "New chat" }).click();
+    await page.getByRole("tab", { name: "Any number" }).click();
+    await page.getByLabel("WhatsApp number").fill(local);
+    await page.getByRole("button", { name: "Start chat" }).click();
+    await expect(page.getByText(`91${local}`).first()).toBeVisible();
+
+    const list = await (await request.get(`/api/conversations?q=91${local}`)).json();
+    for (const c of list.conversations) await request.patch(`/api/conversations/${c.id}`, { data: { status: "ARCHIVED" } });
+  });
+});
