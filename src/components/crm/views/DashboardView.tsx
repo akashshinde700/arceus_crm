@@ -31,6 +31,7 @@ import {
   Building2,
   CalendarClock,
   CalendarCheck,
+  Inbox as InboxIcon,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
@@ -166,6 +167,51 @@ function StageBadge({ stage }: { stage: string }) {
   );
 }
 
+/** Big tappable tile for the simple dashboard's quick actions. */
+function QuickAction({
+  icon: Icon,
+  iconCls,
+  label,
+  hint,
+  badge,
+  badgeCls,
+  onClick,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  iconCls: string;
+  label: string;
+  hint: string;
+  badge?: string;
+  badgeCls?: string;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      variant="outline"
+      className="h-auto w-full justify-start gap-3 p-3 sm:p-4"
+      onClick={onClick}
+    >
+      <span className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-full", iconCls)}>
+        <Icon className="h-4 w-4" />
+      </span>
+      <span className="min-w-0 flex-1 text-left">
+        <span className="block truncate text-sm font-medium">{label}</span>
+        <span className="block truncate text-xs text-muted-foreground">{hint}</span>
+      </span>
+      {badge && (
+        <span
+          className={cn(
+            "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold",
+            badgeCls ?? "bg-muted text-muted-foreground"
+          )}
+        >
+          {badge}
+        </span>
+      )}
+    </Button>
+  );
+}
+
 /* ---------- main view ---------- */
 
 export function DashboardView() {
@@ -174,6 +220,7 @@ export function DashboardView() {
   const dataVersion = useCrmStore((s) => s.dataVersion);
   const bumpDataVersion = useCrmStore((s) => s.bumpDataVersion);
   const openContact = useCrmStore((s) => s.openContact);
+  const setView = useCrmStore((s) => s.setView);
 
   const stats = useApi<DashboardStats>("/api/stats", [dataVersion]);
   const team = useApi<TeamMember[]>("/api/team", [dataVersion]);
@@ -182,6 +229,28 @@ export function DashboardView() {
   const [greeting, setGreeting] = useState("Welcome back");
   const [completingId, setCompletingId] = useState<string | null>(null);
   const dueRef = useRef<HTMLDivElement>(null);
+
+  // "Simple view" (default) shows only today's focus and the key numbers.
+  // "Full dashboard" keeps charts, pipeline, activity and reports.
+  const [mode, setMode] = useState<"simple" | "full">("simple");
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try {
+        if (window.localStorage.getItem("arceus.dashboard.mode") === "full") setMode("full");
+      } catch {
+        /* private mode - default to simple */
+      }
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
+  function switchMode(next: "simple" | "full") {
+    setMode(next);
+    try {
+      window.localStorage.setItem("arceus.dashboard.mode", next);
+    } catch {
+      /* private mode - just skip persistence */
+    }
+  }
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -226,6 +295,7 @@ export function DashboardView() {
   const s = stats.data;
   const loading = stats.loading;
   const dueSoon = (s?.followups.dueSoon ?? []).slice(0, 6);
+  const focusList = (s?.followups.dueSoon ?? []).slice(0, 8);
   const weekData = s?.weekSeries ?? [];
   const thisWeekLeads = weekData.length > 0 ? weekData[weekData.length - 1].leads : 0;
 
@@ -268,15 +338,30 @@ export function DashboardView() {
             {companyName} - here is how your team is doing
           </p>
         </div>
-        {currentUser && (
-          <div className="flex items-center gap-3">
-            <MemberAvatar name={currentUser.name} color={currentUser.color} size="lg" />
-            <div className="hidden sm:block">
-              <p className="text-sm font-medium">{currentUser.name}</p>
-              <p className="text-xs text-muted-foreground">{currentUser.role}</p>
-            </div>
-          </div>
-        )}
+        <div className="flex items-center gap-3">
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-9"
+            onClick={() => switchMode(mode === "simple" ? "full" : "simple")}
+            title={
+              mode === "simple"
+                ? "Charts, pipeline, activity - the complete dashboard"
+                : "Only today's focus and the key numbers"
+            }
+          >
+            {mode === "simple" ? "Full dashboard" : "Simple view"}
+          </Button>
+          {currentUser && (
+            <>
+              <MemberAvatar name={currentUser.name} color={currentUser.color} size="lg" />
+              <div className="hidden sm:block">
+                <p className="text-sm font-medium">{currentUser.name}</p>
+                <p className="text-xs text-muted-foreground">{currentUser.role}</p>
+              </div>
+            </>
+          )}
+        </div>
       </div>
 
       {stats.error && (
@@ -334,6 +419,174 @@ export function DashboardView() {
         </motion.div>
       )}
 
+      {/* SIMPLE VIEW - quick actions, key numbers, today's focus */}
+      {mode === "simple" && (
+        <div className="space-y-4 sm:space-y-6">
+          {/* Quick actions - the 4 daily destinations */}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <QuickAction
+              icon={CalendarCheck}
+              iconCls="bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400"
+              label="Follow-ups"
+              hint="Today's calls & tasks"
+              badge={
+                s && s.followups.overdue > 0
+                  ? `${s.followups.overdue} overdue`
+                  : s && s.followups.today > 0
+                    ? `${s.followups.today} today`
+                    : undefined
+              }
+              badgeCls={
+                s && s.followups.overdue > 0
+                  ? "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300"
+                  : "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
+              }
+              onClick={() => setView("followups")}
+            />
+            <QuickAction
+              icon={Users}
+              iconCls="bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400"
+              label="Leads"
+              hint="All clients & enquiries"
+              onClick={() => setView("leads")}
+            />
+            <QuickAction
+              icon={InboxIcon}
+              iconCls="bg-teal-50 text-teal-600 dark:bg-teal-500/10 dark:text-teal-400"
+              label="Inbox"
+              hint="Client chats"
+              onClick={() => setView("inbox")}
+            />
+            <QuickAction
+              icon={MessageCircle}
+              iconCls="bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400"
+              label="WhatsApp"
+              hint="Send updates"
+              onClick={() => setView("whatsapp")}
+            />
+          </div>
+
+          {/* Key numbers - just three */}
+          <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-3">
+            {loading || !s ? (
+              Array.from({ length: 3 }).map((_, i) => (
+                <Panel key={i} className="flex flex-col gap-3">
+                  <Skeleton className="h-4 w-24" />
+                  <Skeleton className="h-8 w-28" />
+                  <Skeleton className="h-3 w-36" />
+                </Panel>
+              ))
+            ) : (
+              <>
+                <StatCard
+                  label="Total Leads"
+                  value={String(s.contacts.total)}
+                  icon={Users}
+                  iconCls="bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400"
+                  delta={`${thisWeekLeads} added this week`}
+                />
+                <StatCard
+                  label="Open Pipeline"
+                  value={formatMoney(s.deals.openValue)}
+                  icon={TrendingUp}
+                  iconCls="bg-teal-50 text-teal-600 dark:bg-teal-500/10 dark:text-teal-400"
+                  delta={`${openDealCount} open deal${openDealCount === 1 ? "" : "s"}`}
+                />
+                <StatCard
+                  label="Won Revenue"
+                  value={formatMoney(s.deals.wonValue)}
+                  icon={Trophy}
+                  iconCls="bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-400"
+                  delta={`${s.conversionRate}% conversion rate`}
+                />
+              </>
+            )}
+          </div>
+
+          {/* Today's focus - the only list a busy day needs */}
+          <Panel>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold tracking-tight sm:text-base">Today&apos;s focus</h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {s && s.followups.overdue > 0
+                    ? `${s.followups.overdue} overdue - ${s.followups.today} due today`
+                    : "Follow-ups that need action"}
+                </p>
+              </div>
+              <Button size="sm" variant="outline" className="h-8" onClick={() => setView("followups")}>
+                Open Follow-ups
+              </Button>
+            </div>
+            {loading || !s ? (
+              <div className="space-y-3">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="flex items-center gap-3">
+                    <Skeleton className="h-7 w-7 rounded-lg" />
+                    <div className="flex-1 space-y-1.5">
+                      <Skeleton className="h-3.5 w-3/4" />
+                      <Skeleton className="h-3 w-1/2" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : focusList.length === 0 ? (
+              <p className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">
+                You are all caught up - nothing due right now.
+              </p>
+            ) : (
+              <ul className="-mr-2 max-h-[340px] space-y-1 overflow-y-auto pr-2 scrollbar-slim">
+                {focusList.map((fu) => {
+                  const due = dueLabel(fu.dueDate);
+                  return (
+                    <li
+                      key={fu.id}
+                      className="flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-accent/60"
+                    >
+                      <FollowUpTypeIcon type={fu.type} />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">{fu.title}</p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {fu.contact?.name ?? fu.deal?.title ?? "No linked record"}
+                        </p>
+                      </div>
+                      <span className={cn("shrink-0 text-xs font-medium tabular-nums", DUE_TONE_CLS[due.tone])}>
+                        {due.text}
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 shrink-0 text-muted-foreground hover:text-emerald-600"
+                        aria-label={`Mark follow-up "${fu.title}" as complete`}
+                        disabled={completingId === fu.id}
+                        onClick={() => completeFollowUp(fu)}
+                      >
+                        <CheckCircle2 className="h-4 w-4" />
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Panel>
+
+          <p className="text-center text-xs text-muted-foreground">
+            Simple view shows only today&apos;s work.{" "}
+            <button
+              type="button"
+              className="font-medium text-primary underline underline-offset-2"
+              onClick={() => switchMode("full")}
+            >
+              See the full dashboard
+            </button>{" "}
+            for charts, pipeline and reports.
+          </p>
+        </div>
+      )}
+
+      {/* FULL DASHBOARD - charts, pipeline, sources, activity, deals */}
+      {mode === "full" && (
+        <>
       {/* Autopilot health - engine heartbeat, quiet hours, hunts, queue */}
       <AutopilotHealthPanel />
 
@@ -720,6 +973,8 @@ export function DashboardView() {
           </>
         )}
       </Panel>
+        </>
+      )}
     </div>
   );
 }
