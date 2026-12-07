@@ -21,6 +21,9 @@ export const db = new Proxy(
           { get: (_t, m) => (m === "findUnique" ? async () => globalThis.__mockMember ?? null : async () => null) }
         );
       }
+      // tests can stub a whole model: globalThis.__mockModel.followUp = { findMany: async () => [...] }
+      const stubs = globalThis.__mockModel;
+      if (stubs && stubs[prop]) return stubs[prop];
       return noopModel;
     },
   }

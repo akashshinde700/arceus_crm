@@ -34,7 +34,7 @@ const STEPS: {
     icon: CalendarCheck,
     cls: "bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400",
     title: "2. Follow-ups - your daily work list",
-    body: "Every morning open Follow-ups. The \"Mine\" switch shows only your calls. Work from the top: call, email or WhatsApp the lead, then tick it done. Postponed? Snooze it.",
+    body: "Every morning open Follow-ups. It opens on whatever needs you first (Overdue, then Today) and callers see their own list by default. Work from the top: call, email or WhatsApp the lead, then tick it done. Postponed? Snooze it.",
   },
   {
     icon: MessageCircle,
@@ -46,7 +46,7 @@ const STEPS: {
     icon: LayoutDashboard,
     cls: "bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-400",
     title: "4. Dashboard - only what matters today",
-    body: "Simple view shows today's follow-ups and 3 key numbers - that is all you need for daily work. Use \"Full dashboard\" when you want charts and reports.",
+    body: "Simple view shows today's plan and 3 key numbers - that is all you need for daily work. Use \"Full\" when you want charts, pipeline and reports.",
   },
 ];
 

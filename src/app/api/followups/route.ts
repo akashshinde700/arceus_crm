@@ -7,7 +7,7 @@ const include = { contact: true, deal: true, assignedTo: true };
 
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
-  const bucket = sp.get("bucket"); // overdue | today | upcoming | completed
+  const bucket = sp.get("bucket"); // overdue | today | due | upcoming | completed
   const status = sp.get("status");
   const assignedTo = sp.get("assignedTo");
   const contactId = sp.get("contactId");
@@ -31,6 +31,11 @@ export async function GET(req: NextRequest) {
   } else if (bucket === "today") {
     where.status = "PENDING";
     where.dueDate = { gte: startOfToday, lt: endOfToday };
+  } else if (bucket === "due") {
+    // Overdue + today combined - the dashboard's simple view works from this
+    // one list ("what needs me now"), bucketed in the UI by the same bounds.
+    where.status = "PENDING";
+    where.dueDate = { lt: endOfToday };
   } else if (bucket === "upcoming") {
     where.status = "PENDING";
     where.dueDate = { gte: endOfToday };

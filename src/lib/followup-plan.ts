@@ -1,4 +1,7 @@
 import { isMuted } from "@/lib/lead-temp";
+// One definition of the follow-up types (lib/types.ts, used by every dialog);
+// the old duplicate here could drift out of sync with the UI.
+import { FOLLOWUP_TYPES, PRIORITIES } from "@/lib/types";
 
 /**
  * Who gets a follow-up when one is scheduled for one or many leads
@@ -11,9 +14,8 @@ import { isMuted } from "@/lib/lead-temp";
  *    the lead has no owner yet.
  */
 
-// same list as lib/types FOLLOWUP_TYPES (the UI)
-export const FOLLOWUP_TYPES = ["CALL", "EMAIL", "WHATSAPP", "MEETING", "SITE_VISIT", "TASK"] as const;
-export const FOLLOWUP_PRIORITIES = ["LOW", "MEDIUM", "HIGH"] as const;
+export { FOLLOWUP_TYPES };
+export const FOLLOWUP_PRIORITIES = PRIORITIES;
 export type FollowUpType = (typeof FOLLOWUP_TYPES)[number];
 export type FollowUpPriority = (typeof FOLLOWUP_PRIORITIES)[number];
 
