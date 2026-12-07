@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin";
 import { db } from "@/lib/db";
 
 /**
@@ -52,13 +53,17 @@ async function ensureSeeded() {
   await db.aiAgent.createMany({ data: DEFAULT_AGENTS as never });
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   await ensureSeeded();
   const agents = await db.aiAgent.findMany({ orderBy: { createdAt: "asc" } });
   return NextResponse.json(agents);
 }
 
 export async function PATCH(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   try {
     const body = await req.json();
     if (!body.key) return NextResponse.json({ error: "key is required" }, { status: 400 });

@@ -419,6 +419,7 @@ export function TeamView() {
   const bumpDataVersion = useCrmStore((s) => s.bumpDataVersion);
   const currentUserId = useCrmStore((s) => s.currentUserId);
   const setCurrentUserId = useCrmStore((s) => s.setCurrentUserId);
+  const canAssignLeads = useCrmStore((s) => s.isAdmin);
 
   const { data: members, loading, error, refetch } = useApi<TeamMemberWithStats[]>("/api/team", [dataVersion]);
 
@@ -583,9 +584,11 @@ export function TeamView() {
         description="Everyone bringing clients, closing deals and sending follow-ups"
         actions={
           <>
-            <Button variant="outline" onClick={() => setSplitOpen(true)}>
-              <Share2 className="h-4 w-4" /> Split leads
-            </Button>
+            {canAssignLeads && (
+              <Button variant="outline" onClick={() => setSplitOpen(true)}>
+                <Share2 className="h-4 w-4" /> Split leads
+              </Button>
+            )}
             <Button onClick={openAdd}>
               <UserPlus className="h-4 w-4" /> Add member
             </Button>

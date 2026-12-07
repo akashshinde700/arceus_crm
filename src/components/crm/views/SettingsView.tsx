@@ -61,6 +61,142 @@ interface WaTestResult {
   error?: string;
 }
 
+interface WaLinkResult {
+  ok: boolean;
+  state?: string;
+  qr?: string;
+  pairingCode?: string;
+  error?: string;
+}
+
+/**
+ * Live link status of the saved WhatsApp instance + relink flow (QR or
+ * pairing code). Polls the state while a QR is shown until it turns "open".
+ */
+function WaLinkPanel() {
+  const [state, setState] = useState<string | null>(null);
+  const [phone, setPhone] = useState("");
+  const [linking, setLinking] = useState(false);
+  const [link, setLink] = useState<WaLinkResult | null>(null);
+
+  const refresh = async () => {
+    try {
+      const r = await apiFetch<{ configured: boolean; state: string }>("/api/whatsapp/connection");
+      setState(r.state);
+      return r.state;
+    } catch {
+      setState("unknown");
+      return "unknown";
+    }
+  };
+
+  useEffect(() => {
+    void refresh();
+  }, []);
+
+  // While a QR / pairing code is on screen, poll until the phone links it.
+  useEffect(() => {
+    if (!link?.qr && !link?.pairingCode) return;
+    let tries = 0;
+    const t = setInterval(async () => {
+      tries += 1;
+      const s = await refresh();
+      if (s === "open" || tries >= 40) {
+        clearInterval(t);
+        if (s === "open") setLink(null);
+      }
+    }, 4000);
+    return () => clearInterval(t);
+  }, [link]);
+
+  const startLink = async () => {
+    setLinking(true);
+    setLink(null);
+    try {
+      const res = await fetch("/api/whatsapp/connection", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: phone.trim() || undefined }),
+        signal: AbortSignal.timeout(60_000),
+      });
+      const data = (await res.json().catch(() => ({}))) as WaLinkResult;
+      setLink(res.ok ? data : { ok: false, error: data.error || `HTTP ${res.status}` });
+      if (data.state) setState(data.state);
+    } catch (e) {
+      setLink({ ok: false, error: e instanceof Error ? e.message : "Relink failed" });
+    } finally {
+      setLinking(false);
+    }
+  };
+
+  const open = state === "open";
+  const notConfigured = state === "not_configured";
+
+  return (
+    <div className="space-y-3 rounded-lg border p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-medium">WhatsApp link status:</span>
+        {state === null ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : open ? (
+          <Badge className="border-transparent bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+            Connected
+          </Badge>
+        ) : (
+          <Badge className="border-transparent bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
+            {notConfigured ? "Not configured" : `Disconnected (${state})`}
+          </Badge>
+        )}
+        <Button variant="ghost" size="sm" onClick={() => void refresh()}>
+          Refresh
+        </Button>
+      </div>
+
+      {!open && !notConfigured && state !== null && (
+        <>
+          <p className="text-xs text-muted-foreground">
+            Messages and media cannot be sent until the number is linked again. Optionally enter the WhatsApp number
+            to also get a pairing code (WhatsApp &gt; Linked devices &gt; Link a device &gt; Link with phone number instead).
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              className="max-w-[220px]"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="WhatsApp number (optional)"
+              inputMode="tel"
+            />
+            <Button onClick={startLink} disabled={linking}>
+              {linking ? <Loader2 className="h-4 w-4 animate-spin" /> : <MessageCircle className="h-4 w-4" />}
+              {link?.qr || link?.pairingCode ? "Get new code" : "Relink WhatsApp"}
+            </Button>
+          </div>
+        </>
+      )}
+
+      {link && !link.ok && (
+        <p className="text-xs font-medium text-rose-600 dark:text-rose-400" role="alert">
+          {link.error || "Relink failed"}
+        </p>
+      )}
+      {link?.pairingCode && (
+        <p className="text-sm">
+          Pairing code: <span className="font-mono text-lg font-semibold tracking-widest">{link.pairingCode}</span>
+        </p>
+      )}
+      {link?.qr && (
+        <div className="space-y-1">
+          <img src={link.qr} alt="WhatsApp link QR code" className="h-56 w-56 rounded border bg-white p-2" />
+          <p className="text-xs text-muted-foreground">
+            Scan from WhatsApp &gt; Linked devices &gt; Link a device. Codes expire in about a minute - click
+            &quot;Get new code&quot; if it stops working. This panel updates automatically once linked.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface AutomationRunResult {
   ownerAlerts: number;
   customerNudges: { whatsapp: boolean; email: boolean; contact: string }[];
@@ -823,6 +959,7 @@ export function SettingsView() {
                     </span>
                   ))}
               </div>
+              <WaLinkPanel />
               <p className="text-xs leading-relaxed text-muted-foreground">
                 When connected, WhatsApp messages are sent automatically via your self-hosted Evolution API
                 (github.com/EvolutionAPI/evolution-api). Otherwise one-tap wa.me deep links are used.

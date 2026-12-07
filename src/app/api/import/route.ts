@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { getActor, forbidden } from "@/lib/admin";
 import { enrollAutoOutreach } from "@/lib/automations";
 import { dedupeIdentity, findExistingDuplicate } from "@/lib/dedupe";
 
@@ -13,6 +14,10 @@ export async function POST(req: NextRequest) {
     const rows = Array.isArray(body.rows) ? body.rows : [];
     if (rows.length === 0) return NextResponse.json({ error: "No rows to import" }, { status: 400 });
     if (rows.length > 500) return NextResponse.json({ error: "Max 500 rows per import" }, { status: 400 });
+
+    // Non-admins cannot import leads into someone else's name.
+    const actor = await getActor(req);
+    const assignTo: string | null = actor.isAdmin ? body.assignedToId || null : actor.userId;
 
     const created: string[] = [];
     const skipped: string[] = [];
@@ -53,7 +58,7 @@ export async function POST(req: NextRequest) {
           source: body.source || "IMPORT",
           status: "NEW",
           tags: body.tags || "",
-          assignedToId: body.assignedToId || null,
+          assignedToId: assignTo,
         },
       });
       await db.activity.create({

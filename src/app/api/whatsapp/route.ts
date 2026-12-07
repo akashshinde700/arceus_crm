@@ -60,6 +60,8 @@ export async function POST(req: NextRequest) {
     let viaApi = false;
     let error: string | null = null;
 
+    // sendWaText/sendWaMedia refuse with an actionable "disconnected - relink"
+    // error when the instance is not linked (see linkedError in lib/evolution).
     if (settings && waConfigured(settings)) {
       const res = mediaUrl
         ? await sendWaMedia(settings, body.toPhone, mediaUrl, text)

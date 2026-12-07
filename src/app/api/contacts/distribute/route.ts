@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin";
 import { db } from "@/lib/db";
 
 /**
@@ -8,6 +9,8 @@ import { db } from "@/lib/db";
  * Returns per-member allocation counts + creates activity entries.
  */
 export async function POST(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   try {
     const body = await req.json();
     const memberIds: string[] = Array.isArray(body.memberIds) ? body.memberIds.filter(Boolean) : [];
@@ -86,7 +89,9 @@ export async function POST(req: NextRequest) {
 }
 
 /** Preview how many leads each scope would distribute (no changes). */
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   const [fresh, unassigned, open] = await Promise.all([
     db.contact.count({ where: { status: "NEW" } }),
     db.contact.count({ where: { status: "NEW", assignedToId: null } }),

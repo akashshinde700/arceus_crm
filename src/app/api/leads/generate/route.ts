@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin";
 import { db } from "@/lib/db";
 import { generateLeads, type GeneratedLead } from "@/lib/lead-generator";
 import { enrollAutoOutreach } from "@/lib/automations";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   return NextResponse.json({
     info: "POST { city?, industry?, count?, import?: boolean, leads?: GeneratedLead[] }",
     business: "Arceus India - packaging & processing machinery. AI hunts machinery buyers.",
@@ -17,6 +20,8 @@ export async function GET() {
  *                  triggers Auto Outreach (intro email + WhatsApp), returns created ids.
  */
 export async function POST(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   try {
     const body = await req.json();
 
