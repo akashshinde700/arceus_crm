@@ -17,7 +17,7 @@ model TeamMember {
   phone        String?
   active       Boolean       @default(true)
   passwordHash String? // scrypt hash - set when the member can sign in to the CRM
-  waInstance   String?       @unique // member's own Evolution instance (their personal WhatsApp number)
+  waInstance   String? // member's own Evolution instance (their personal WhatsApp number)
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   contacts      Contact[]

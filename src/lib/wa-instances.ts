@@ -68,6 +68,6 @@ export async function pickSender<T extends EvolutionSettings>(
 /** Team member who owns an instance (routes inbound chats to their inbox). */
 export async function memberForInstance(instance: string | null | undefined): Promise<string | null> {
   if (!instance) return null;
-  const m = await db.teamMember.findUnique({ where: { waInstance: instance }, select: { id: true } });
+  const m = await db.teamMember.findFirst({ where: { waInstance: instance }, select: { id: true } });
   return m?.id ?? null;
 }
