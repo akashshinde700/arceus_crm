@@ -260,3 +260,44 @@ test.describe("Security & test endpoints", () => {
   });
 });
 
+
+test.describe("Leads pagination & lead types", () => {
+  const RANK: Record<string, number> = { HOT: 0, WARM: 1, COLD: 2, CUSTOMER: 3, DEAD: 4 };
+  type Row = { id: string; status: string; score: number; doNotContact: boolean };
+  const temp = (c: Row) =>
+    c.doNotContact || c.status === "LOST"
+      ? "DEAD"
+      : c.status === "CUSTOMER"
+        ? "CUSTOMER"
+        : c.status === "QUALIFIED" || c.score >= 70
+          ? "HOT"
+          : c.status === "CONTACTED"
+            ? "WARM"
+            : "COLD";
+
+  test("sort=temp pages are disjoint, ordered Hot -> Not interested, and add up to the total", async ({ request }) => {
+    const summary = await (await request.get("/api/contacts?summary=1")).json();
+    const sumTemps = Object.values(summary.byTemp as Record<string, number>).reduce((a, b) => a + b, 0);
+    expect(sumTemps).toBe(summary.total); // every lead is in exactly one type
+
+    const size = 3;
+    const seen: Row[] = [];
+    for (let offset = 0; offset < summary.total; offset += size) {
+      const rows: Row[] = await (await request.get(`/api/contacts?sort=temp&offset=${offset}&limit=${size}`)).json();
+      expect(rows.length).toBe(Math.min(size, summary.total - offset));
+      seen.push(...rows);
+    }
+    expect(new Set(seen.map((r) => r.id)).size).toBe(summary.total); // no duplicates, nothing missing
+    for (let i = 1; i < seen.length; i++) {
+      expect(RANK[temp(seen[i])]).toBeGreaterThanOrEqual(RANK[temp(seen[i - 1])]);
+    }
+  });
+
+  test("leads view shows the pager and lead-type chips", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Leads", exact: true }).click();
+    await expect(page.getByRole("navigation", { name: "Leads pages" })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Filter by lead type" })).toBeVisible();
+    await expect(page.getByLabel("Sort leads")).toBeVisible();
+  });
+});

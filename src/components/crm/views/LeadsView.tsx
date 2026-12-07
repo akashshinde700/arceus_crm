@@ -972,9 +972,21 @@ export function LeadsView() {
     if (withStatus && tempFilter !== "ALL") q.set("temp", tempFilter);
     return q.toString();
   };
-  const contacts = useApi<Contact[]>(`/api/contacts?${filterQs(true)}`, [dataVersion]);
+  // Pagination + sort. The page resets to 1 whenever filters/sort/size change
+  // (page is stored together with the filter key it belongs to).
+  const [sort, setSort] = useState<"temp" | "updated">("temp");
+  const [pageSize, setPageSize] = useState(50);
+  const filterKey = `${filterQs(true)}|${sort}|${pageSize}`;
+  const [pageState, setPageState] = useState({ key: "", page: 0 });
+  const page = pageState.key === filterKey ? pageState.page : 0;
+  const setPage = (p: number) => setPageState({ key: filterKey, page: Math.max(0, p) });
+
+  const contacts = useApi<Contact[]>(
+    `/api/contacts?${filterQs(true)}&sort=${sort}&offset=${page * pageSize}&limit=${pageSize}`,
+    [dataVersion]
+  );
   const summary = useApi<{ total: number; byStatus: Record<string, number>; byTemp?: Record<string, number> }>(
-    `/api/contacts?summary=1&${filterQs(false)}`,
+    `/api/contacts?summary=1&${filterQs(true)}`,
     [dataVersion]
   );
   const team = useApi<TeamMember[]>("/api/team", [dataVersion]);
@@ -1007,32 +1019,15 @@ export function LeadsView() {
 
   const statusCounts = useMemo(() => summary.data?.byStatus ?? {}, [summary.data]);
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return allContacts.filter((c) => {
-      if (statusFilter !== "ALL" && c.status !== statusFilter) return false;
-      if (sourceFilter !== "ALL" && c.source !== sourceFilter) return false;
-      if (ownerFilter !== "ALL" && c.assignedToId !== ownerFilter) return false;
-      if (tempFilter !== "ALL" && leadTemp(c) !== tempFilter) return false;
-      if (!q) return true;
-      const hay = [c.name, c.company, c.phone, c.email, c.tags]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      return hay.includes(q);
-    });
-  }, [allContacts, search, statusFilter, sourceFilter, ownerFilter, tempFilter]);
-  // never below what is on screen (summary may still be loading)
-  const matchingTotal = Math.max(
-    tempFilter !== "ALL"
-      ? statusFilter === "ALL"
-        ? summary.data?.byTemp?.[tempFilter] ?? 0
-        : 0 // both filters: count only what is on screen
-      : statusFilter === "ALL"
-        ? summary.data?.total ?? 0
-        : summary.data?.byStatus[statusFilter] ?? 0,
-    filtered.length,
-  );
+  // The server already applied every filter (search also covers city and
+  // machine, which a client re-filter would wrongly hide) - show as returned.
+  const filtered = allContacts;
+  // all filters applied; never below what is on screen while summary loads
+  const matchingTotal = Math.max(summary.data?.total ?? 0, page * pageSize + filtered.length);
+  const totalPages = Math.max(1, Math.ceil(matchingTotal / pageSize));
+  const firstRow = filtered.length ? page * pageSize + 1 : 0;
+  const lastRow = page * pageSize + filtered.length;
+  const allStatusesTotal = Object.values(statusCounts).reduce((a, b) => a + b, 0);
 
   const teamMembers = team.data ?? [];
 
@@ -1389,9 +1384,17 @@ export function LeadsView() {
               ))}
           </SelectContent>
         </Select>
+        <Select value={sort} onValueChange={(v) => setSort(v as "temp" | "updated")}>
+          <SelectTrigger className="w-[170px]" aria-label="Sort leads">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="temp">Sort: Hot first</SelectItem>
+            <SelectItem value="updated">Sort: Recently updated</SelectItem>
+          </SelectContent>
+        </Select>
         <span className="ml-auto text-xs text-muted-foreground">
-          {`${filtered.length} of ${matchingTotal} lead${matchingTotal === 1 ? "" : "s"}`}
-          {filtered.length < matchingTotal && " (newest shown - search or filter to narrow)"}
+          {`${firstRow}-${lastRow} of ${matchingTotal} lead${matchingTotal === 1 ? "" : "s"}`}
         </span>
       </div>
 
@@ -1409,7 +1412,7 @@ export function LeadsView() {
           )}
         >
           All
-          <span className="font-semibold tabular-nums">{summary.data?.total ?? 0}</span>
+          <span className="font-semibold tabular-nums">{allStatusesTotal}</span>
         </button>
         {CONTACT_STATUSES.filter((st) => st !== "LOST").map((st) => (
           <button
@@ -1772,6 +1775,68 @@ export function LeadsView() {
             ))}
           </div>
         </>
+      )}
+
+      {/* Pagination */}
+      {matchingTotal > 0 && (
+        <nav
+          aria-label="Leads pages"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2 text-xs shadow-sm"
+        >
+          <span className="text-muted-foreground">
+            Showing <b className="text-foreground tabular-nums">{firstRow}-{lastRow}</b> of{" "}
+            <b className="text-foreground tabular-nums">{matchingTotal}</b>
+          </span>
+          <div className="flex items-center gap-1">
+            <Button size="sm" variant="outline" className="h-8 px-2" onClick={() => setPage(0)} disabled={page === 0} aria-label="First page">
+              &laquo;
+            </Button>
+            <Button size="sm" variant="outline" className="h-8 px-3" onClick={() => setPage(page - 1)} disabled={page === 0}>
+              Prev
+            </Button>
+            <span className="px-2 tabular-nums">
+              Page{" "}
+              <Input
+                aria-label="Page number"
+                type="number"
+                min={1}
+                max={totalPages}
+                key={`${filterKey}-${page}`}
+                defaultValue={page + 1}
+                className="inline-block h-8 w-16 px-2 text-center text-xs"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    const n = Number((e.target as HTMLInputElement).value);
+                    if (n >= 1) setPage(Math.min(n, totalPages) - 1);
+                  }
+                }}
+                onBlur={(e) => {
+                  const n = Number(e.target.value);
+                  if (n >= 1 && n - 1 !== page) setPage(Math.min(n, totalPages) - 1);
+                }}
+              />{" "}
+              of {totalPages}
+            </span>
+            <Button size="sm" variant="outline" className="h-8 px-3" onClick={() => setPage(page + 1)} disabled={page >= totalPages - 1}>
+              Next
+            </Button>
+            <Button size="sm" variant="outline" className="h-8 px-2" onClick={() => setPage(totalPages - 1)} disabled={page >= totalPages - 1} aria-label="Last page">
+              &raquo;
+            </Button>
+          </div>
+          <Select value={String(pageSize)} onValueChange={(v) => setPageSize(Number(v))}>
+            <SelectTrigger className="h-8 w-[120px] text-xs" aria-label="Leads per page">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {[25, 50, 100, 200].map((n) => (
+                <SelectItem key={n} value={String(n)}>
+                  {n} per page
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </nav>
       )}
 
       {/* Bulk action bar - inline on desktop, fixed bottom sheet on mobile */}

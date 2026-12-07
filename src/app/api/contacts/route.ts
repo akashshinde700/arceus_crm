@@ -12,9 +12,12 @@ const list = (v: string | null) =>
     .map((x) => x.trim())
     .filter((x) => x && x !== "ALL");
 
+/** Order of the "by type" sort: work Hot first, Not interested last. */
+const TEMP_ORDER: LeadTemp[] = ["HOT", "WARM", "COLD", "CUSTOMER", "DEAD"];
+
 /**
- * GET /api/contacts - leads, filtered on the SERVER so search reaches every
- * lead (the list itself is capped; there are 15k+ leads in production).
+ * GET /api/contacts - leads, filtered and paginated on the SERVER so every
+ * lead is reachable (15k+ leads in production).
  *
  *   search      name / email / phone / company / city / tags / machine
  *   status      one or comma list (NEW,CONTACTED,...)
@@ -24,9 +27,14 @@ const list = (v: string | null) =>
  *   temp        HOT | WARM | COLD | CUSTOMER | DEAD (comma list ok) - see lib/lead-temp
  *   eligible    WHATSAPP | EMAIL - only leads a bulk send may reach
  *               (has phone / email, not LOST, not do-not-contact)
+ *   sort        updated (default, newest first) | temp (Hot > Warm > Cold >
+ *               Customer > Not interested; inside a type: score, then newest)
+ *   offset      rows to skip (pagination)
  *   limit       rows to return (default 500, max 1000)
- *   summary=1   -> { total, byStatus, byTemp } instead of rows (same filters;
- *               byTemp ignores the temp filter so the chips keep their counts)
+ *   summary=1   -> { total, byStatus, byTemp } instead of rows.
+ *               total   = all filters applied (use it for page count)
+ *               byStatus ignores the status filter, byTemp ignores the temp
+ *               filter, so filter chips keep showing their own counts.
  */
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
@@ -39,18 +47,18 @@ export async function GET(req: NextRequest) {
   const tag = sp.get("tag")?.trim();
   const eligible = sp.get("eligible");
 
-  const and: Record<string, unknown>[] = [];
-  if (statuses.length) and.push({ status: { in: statuses } });
-  if (sources.length) and.push({ source: { in: sources } });
-  if (assignedTo && assignedTo !== "ALL") and.push({ assignedToId: assignedTo === "UNASSIGNED" ? null : assignedTo });
-  if (tag) and.push({ tags: { contains: tag } });
+  // base = every filter except status and temperature
+  const base: Record<string, unknown>[] = [];
+  if (sources.length) base.push({ source: { in: sources } });
+  if (assignedTo && assignedTo !== "ALL") base.push({ assignedToId: assignedTo === "UNASSIGNED" ? null : assignedTo });
+  if (tag) base.push({ tags: { contains: tag } });
   if (eligible === "WHATSAPP" || eligible === "EMAIL") {
-    and.push({ doNotContact: false }, { status: { not: "LOST" } });
-    if (eligible === "EMAIL") and.push({ email: { contains: "@" } });
-    else and.push({ phone: { not: null } }, { NOT: { phone: "" } });
+    base.push({ doNotContact: false }, { status: { not: "LOST" } });
+    if (eligible === "EMAIL") base.push({ email: { contains: "@" } });
+    else base.push({ phone: { not: null } }, { NOT: { phone: "" } });
   }
   if (search) {
-    and.push({
+    base.push({
       OR: [
         { name: { contains: search } },
         { email: { contains: search } },
@@ -62,16 +70,16 @@ export async function GET(req: NextRequest) {
       ],
     });
   }
-  // filters without temperature -> base for the temperature chip counts
-  const baseAnd = [...and];
-  if (temps.length) and.push({ OR: temps.map(tempWhere) });
-  const where = and.length ? { AND: and } : {};
+  const statusC = statuses.length ? [{ status: { in: statuses } }] : [];
+  const tempC = temps.length ? [{ OR: temps.map(tempWhere) }] : [];
+  const all = [...base, ...statusC, ...tempC];
+  const where = all.length ? { AND: all } : {};
 
   if (sp.get("summary") === "1") {
     const [total, groups, tempCounts] = await Promise.all([
       db.contact.count({ where }),
-      db.contact.groupBy({ by: ["status"], where, _count: { _all: true } }),
-      Promise.all(LEAD_TEMPS.map((t) => db.contact.count({ where: { AND: [...baseAnd, tempWhere(t)] } }))),
+      db.contact.groupBy({ by: ["status"], where: { AND: [...base, ...tempC] }, _count: { _all: true } }),
+      Promise.all(LEAD_TEMPS.map((t) => db.contact.count({ where: { AND: [...base, ...statusC, tempWhere(t)] } }))),
     ]);
     const byStatus: Record<string, number> = {};
     for (const g of groups) byStatus[g.status] = g._count._all;
@@ -81,13 +89,42 @@ export async function GET(req: NextRequest) {
   }
 
   const limit = Math.min(Math.max(Number(sp.get("limit")) || 500, 1), 1000);
-  const contacts = await db.contact.findMany({
-    where,
-    include,
-    orderBy: { updatedAt: "desc" },
-    take: limit,
-  });
-  return NextResponse.json(contacts);
+  const offset = Math.max(Number(sp.get("offset")) || 0, 0);
+
+  if (sp.get("sort") !== "temp") {
+    const contacts = await db.contact.findMany({
+      where,
+      include,
+      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+      skip: offset,
+      take: limit,
+    });
+    return NextResponse.json(contacts);
+  }
+
+  // By type: walk the type buckets in order, paging across their boundaries.
+  const out: unknown[] = [];
+  let skip = offset;
+  for (const t of TEMP_ORDER) {
+    if (out.length >= limit) break;
+    if (temps.length && !temps.includes(t)) continue;
+    const w = { AND: [...all, tempWhere(t)] };
+    const n = await db.contact.count({ where: w });
+    if (skip >= n) {
+      skip -= n;
+      continue;
+    }
+    const rows = await db.contact.findMany({
+      where: w,
+      include,
+      orderBy: [{ score: "desc" }, { updatedAt: "desc" }, { id: "asc" }],
+      skip,
+      take: limit - out.length,
+    });
+    out.push(...rows);
+    skip = 0;
+  }
+  return NextResponse.json(out);
 }
 
 export async function POST(req: NextRequest) {
