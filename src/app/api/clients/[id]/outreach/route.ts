@@ -84,7 +84,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         ...campaign,
         note: `Outreach started for ${recipients.length} prospects of ${client.name}. ${
           channel === "WHATSAPP"
-            ? "WhatsApp sends use a random 12-60s human-like delay."
+            ? "WhatsApp sends use a random 12-120s human-like delay."
             : "Emails use a random 3-10s delay."
         }`,
       },

@@ -327,7 +327,7 @@ export function SettingsView() {
   const [autoOutreachWaBody, setAutoOutreachWaBody] = useState("");
   const [autoOutreachMediaUrl, setAutoOutreachMediaUrl] = useState("");
   const [waDelayMinSec, setWaDelayMinSec] = useState("12");
-  const [waDelayMaxSec, setWaDelayMaxSec] = useState("60");
+  const [waDelayMaxSec, setWaDelayMaxSec] = useState("120");
   const [emailDelayMinSec, setEmailDelayMinSec] = useState("3");
   const [emailDelayMaxSec, setEmailDelayMaxSec] = useState("10");
   const [missedFollowUpDays, setMissedFollowUpDays] = useState("10");
@@ -419,7 +419,7 @@ export function SettingsView() {
       setAutoOutreachWaBody(settings.autoOutreachWaBody || "");
       setAutoOutreachMediaUrl(settings.autoOutreachMediaUrl || "");
       setWaDelayMinSec(String(settings.waDelayMinSec ?? 12));
-      setWaDelayMaxSec(String(settings.waDelayMaxSec ?? 60));
+      setWaDelayMaxSec(String(settings.waDelayMaxSec ?? 120));
       setEmailDelayMinSec(String(settings.emailDelayMinSec ?? 3));
       setEmailDelayMaxSec(String(settings.emailDelayMaxSec ?? 10));
       setMissedFollowUpDays(String(settings.missedFollowUpDays ?? 10));
@@ -541,7 +541,7 @@ export function SettingsView() {
       const max = Math.max(0, Number(maxRaw) || fallbackMax);
       return min <= max ? [min, max] : [max, min];
     };
-    const [waMin, waMax] = parsePair(waDelayMinSec, waDelayMaxSec, 12, 60);
+    const [waMin, waMax] = parsePair(waDelayMinSec, waDelayMaxSec, 12, 120);
     const [emailMin, emailMax] = parsePair(emailDelayMinSec, emailDelayMaxSec, 3, 10);
     setSavingAutomation(true);
     await putSettings({
@@ -1210,7 +1210,7 @@ export function SettingsView() {
                       inputMode="numeric"
                       value={waDelayMaxSec}
                       onChange={(e) => setWaDelayMaxSec(e.target.value.replace(/[^0-9]/g, ""))}
-                      placeholder="60"
+                      placeholder="120"
                     />
                   </Field>
                   <Field label="Email min (s)" htmlFor="email-delay-min">
@@ -1233,7 +1233,7 @@ export function SettingsView() {
                   </Field>
                 </div>
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  Random delay between WhatsApp sends (12-60s recommended) so WhatsApp cannot detect bulk/bot sending.
+                  Random delay between WhatsApp sends (12-120s recommended) so WhatsApp cannot detect bulk/bot sending.
                   Emails are spread with the same humanized random gap.
                 </p>
               </section>

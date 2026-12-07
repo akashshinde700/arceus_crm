@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ExternalLink, Info, Loader2, Megaphone, MessageCircle, Paperclip, Send, Sparkles } from "lucide-react";
 
+import { AudienceModeTabs, ContactPicker, MAX_RECIPIENTS, eligibleFor, type AudienceMode } from "@/components/crm/AudiencePicker";
 import { MediaPicker } from "@/components/crm/MediaPicker";
 
 import { ContactAvatar, EmptyState, MemberAvatar, PageHeader } from "@/components/crm/shared";
@@ -423,6 +424,8 @@ export function WhatsAppCenterView() {
   const [bulkStatuses, setBulkStatuses] = useState<string[]>([...BULK_STATUSES]);
   const [bulkMessage, setBulkMessage] = useState("");
   const [bulkMedia, setBulkMedia] = useState("");
+  const [bulkMode, setBulkMode] = useState<AudienceMode>("filter");
+  const [bulkIds, setBulkIds] = useState<string[]>([]);
   const [bulkSending, setBulkSending] = useState(false);
 
   // On mount + whenever a WhatsApp target is set elsewhere (e.g. "WhatsApp"
@@ -554,7 +557,7 @@ export function WhatsAppCenterView() {
 
   async function handleBulkSend() {
     const text = bulkMessage.trim();
-    if (!text || bulkSending || bulkStatuses.length === 0) return;
+    if (!text || bulkSending || bulkAudience.length === 0 || bulkAudience.length > MAX_RECIPIENTS) return;
     setBulkSending(true);
     try {
       const resp = await apiFetch<{ id: string; total: number; note: string }>("/api/campaigns", {
@@ -564,7 +567,8 @@ export function WhatsAppCenterView() {
           channel: "WHATSAPP",
           body: text,
           mediaUrl: bulkMedia || undefined,
-          audience: { statuses: bulkStatuses },
+          // exactly the leads shown in the dialog (server re-checks suppression)
+          audience: { contactIds: bulkAudience.map((c) => c.id) },
         }),
       });
       toast({
@@ -574,6 +578,7 @@ export function WhatsAppCenterView() {
       setBulkOpen(false);
       setBulkMessage("");
       setBulkMedia("");
+      setBulkIds([]);
       bumpDataVersion();
     } catch (e) {
       toast({
@@ -585,10 +590,15 @@ export function WhatsAppCenterView() {
     }
   }
 
-  const bulkAudience = useMemo(
-    () => contacts.filter((c) => c.phone && !c.doNotContact && c.status !== "LOST" && bulkStatuses.includes(c.status)),
-    [contacts, bulkStatuses]
-  );
+  const bulkEligible = useMemo(() => eligibleFor(contacts, "WHATSAPP"), [contacts]);
+  const bulkAudience = useMemo(() => {
+    if (bulkMode === "all") return bulkEligible;
+    if (bulkMode === "selected") {
+      const ids = new Set(bulkIds);
+      return bulkEligible.filter((c) => ids.has(c.id));
+    }
+    return bulkEligible.filter((c) => bulkStatuses.includes(c.status));
+  }, [bulkEligible, bulkMode, bulkIds, bulkStatuses]);
 
   const composeHandlers: ComposeHandlers = {
     contactId,
@@ -751,12 +761,19 @@ export function WhatsAppCenterView() {
               Bulk WhatsApp campaign
             </DialogTitle>
             <DialogDescription>
-              One message to many leads. Sent through the humanized queue with a random 12-60s delay between each send so WhatsApp cannot detect a bot pattern.
+              One message to many leads. Sent through the humanized queue with a random 12-120s delay between each send so WhatsApp cannot detect a bot pattern.
             </DialogDescription>
           </DialogHeader>
           <div className="scrollbar-slim max-h-[70vh] space-y-4 overflow-y-auto pr-1">
-            <div className="space-y-1.5">
-              <Label>Audience</Label>
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label>Audience</Label>
+                <AudienceModeTabs value={bulkMode} onChange={setBulkMode} />
+              </div>
+              {bulkMode === "selected" && (
+                <ContactPicker contacts={bulkEligible} selectedIds={bulkIds} onChange={setBulkIds} />
+              )}
+              {bulkMode === "filter" && (
               <div className="flex flex-wrap gap-1.5">
                 {BULK_STATUSES.map((s) => {
                   const on = bulkStatuses.includes(s);
@@ -780,9 +797,15 @@ export function WhatsAppCenterView() {
                   );
                 })}
               </div>
+              )}
               <p className="text-xs text-muted-foreground">
                 {bulkAudience.length} lead{bulkAudience.length === 1 ? "" : "s"} with a phone number will receive this message. Not-interested leads are always skipped automatically.
               </p>
+              {bulkAudience.length > MAX_RECIPIENTS && (
+                <p className="text-xs font-medium text-amber-600 dark:text-amber-400" role="alert">
+                  Max {MAX_RECIPIENTS} leads per campaign (protects your number from a WhatsApp ban). Use Filter or Select contacts to send in smaller batches.
+                </p>
+              )}
             </div>
 
             <MediaPicker idPrefix="bulk-wa" label="Attach media (optional)" value={bulkMedia} onChange={setBulkMedia} />
@@ -820,7 +843,7 @@ export function WhatsAppCenterView() {
                 <Sparkles className="h-3.5 w-3.5" /> Anti-block protection active
               </p>
               <p className="mt-1">
-                Messages leave one by one with a random 12-60 second human-like delay (configurable in Settings), variable-filled per lead, and never to not-interested leads.
+                Messages leave one by one with a random 12-120 second human-like delay (configurable in Settings), variable-filled per lead, and never to not-interested leads.
               </p>
             </div>
 
@@ -828,7 +851,7 @@ export function WhatsAppCenterView() {
               type="button"
               className="w-full bg-emerald-600 text-white hover:bg-emerald-700"
               onClick={handleBulkSend}
-              disabled={!bulkMessage.trim() || bulkStatuses.length === 0 || bulkAudience.length === 0 || bulkSending}
+              disabled={!bulkMessage.trim() || bulkAudience.length === 0 || bulkAudience.length > MAX_RECIPIENTS || bulkSending}
             >
               {bulkSending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
               {bulkSending ? "Starting..." : `Send to ${bulkAudience.length} lead${bulkAudience.length === 1 ? "" : "s"}`}

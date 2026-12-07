@@ -328,7 +328,7 @@ async function tickAutoOutreach(): Promise<void> {
           data: {
             type: "SYSTEM",
             title: `Autopilot WhatsApp outreach - ${client.name}`,
-            body: `${waRecipients.length} prospect(s) enrolled (daily cap ${client.maxOutreachPerDay}). Sending with 12-60s humanized delays.`,
+            body: `${waRecipients.length} prospect(s) enrolled (daily cap ${client.maxOutreachPerDay}). Sending with 12-120s humanized delays.`,
           },
         })
         .catch(() => {});

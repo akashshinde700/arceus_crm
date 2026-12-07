@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 
 import { EmptyState, PageHeader } from "@/components/crm/shared";
+import { AudienceModeTabs, ContactPicker, MAX_RECIPIENTS, eligibleFor, type AudienceMode } from "@/components/crm/AudiencePicker";
 import { AttachmentPicker, MediaPicker, type EmailAttachment } from "@/components/crm/MediaPicker";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -340,6 +341,8 @@ export function CampaignsView() {
   const { toast } = useToast();
   const dataVersion = useCrmStore((s) => s.dataVersion);
   const bumpDataVersion = useCrmStore((s) => s.bumpDataVersion);
+  const campaignPresetIds = useCrmStore((s) => s.campaignPresetIds);
+  const clearCampaignPreset = useCrmStore((s) => s.clearCampaignPreset);
 
   const contactsApi = useApi<Contact[]>("/api/contacts", [dataVersion]);
   const campaignsApi = useApi<Campaign[]>("/api/campaigns?limit=30", [dataVersion]);
@@ -360,7 +363,7 @@ export function CampaignsView() {
 
   const settings = settingsApi.data;
   const waMin = settings?.waDelayMinSec ?? 12;
-  const waMax = settings?.waDelayMaxSec ?? 60;
+  const waMax = settings?.waDelayMaxSec ?? 120;
   const emMin = settings?.emailDelayMinSec ?? 3;
   const emMax = settings?.emailDelayMaxSec ?? 10;
   const evolutionConnected = Boolean(
@@ -373,6 +376,8 @@ export function CampaignsView() {
   const [statuses, setStatuses] = useState<string[]>([...AUDIENCE_STATUSES]);
   const [source, setSource] = useState("all");
   const [tag, setTag] = useState("");
+  const [audienceMode, setAudienceMode] = useState<AudienceMode>("filter");
+  const [pickedIds, setPickedIds] = useState<string[]>([]);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [mediaUrl, setMediaUrl] = useState("");
@@ -392,23 +397,36 @@ export function CampaignsView() {
   // Automations
   const [runningAutomations, setRunningAutomations] = useState(false);
 
+  // Leads picked on the Leads page arrive as a "Select contacts" audience.
+  useEffect(() => {
+    if (!campaignPresetIds) return;
+    setAudienceMode("selected");
+    setPickedIds(campaignPresetIds);
+    clearCampaignPreset();
+  }, [campaignPresetIds, clearCampaignPreset]);
+
   /* ---------------------------- audience estimate --------------------------- */
 
-  const audienceCount = useMemo(() => {
+  const eligible = useMemo(() => eligibleFor(contacts, channel), [contacts, channel]);
+  const audience = useMemo(() => {
+    if (audienceMode === "all") return eligible;
+    if (audienceMode === "selected") {
+      const ids = new Set(pickedIds);
+      return eligible.filter((c) => ids.has(c.id));
+    }
     const tagLower = tag.trim().toLowerCase();
-    return contacts.filter((c) => {
-      if (c.doNotContact || c.status === "LOST") return false;
+    return eligible.filter((c) => {
       if (!statuses.includes(c.status)) return false;
       if (source !== "all" && c.source !== source) return false;
       if (tagLower && !c.tags.toLowerCase().includes(tagLower)) return false;
-      if (channel === "EMAIL") return Boolean(c.email?.includes("@"));
-      return Boolean(c.phone);
-    }).length;
-  }, [contacts, statuses, source, tag, channel]);
+      return true;
+    });
+  }, [eligible, audienceMode, pickedIds, statuses, source, tag]);
+  const audienceCount = audience.length;
 
   const canSend =
     audienceCount > 0 &&
-    audienceCount <= 500 &&
+    audienceCount <= MAX_RECIPIENTS &&
     body.trim().length > 0 &&
     (channel === "EMAIL" ? subject.trim().length > 0 : true) &&
     !sending;
@@ -475,11 +493,8 @@ export function CampaignsView() {
           body: body.trim(),
           mediaUrl: mediaUrl.trim() || undefined,
           attachments: channel === "EMAIL" && attachments.length ? attachments : undefined,
-          audience: {
-            statuses,
-            sources: source !== "all" ? [source] : undefined,
-            tag: tag.trim() || undefined,
-          },
+          // exactly the leads counted on screen (server re-checks suppression)
+          audience: { contactIds: audience.map((c) => c.id) },
         }),
       });
       toast({ title: "Campaign started", description: resp.note });
@@ -489,6 +504,7 @@ export function CampaignsView() {
       setMediaUrl("");
       setAttachments([]);
       setTag("");
+      setPickedIds([]);
       await refetchCampaigns();
       await refetchContacts();
       bumpDataVersion();
@@ -694,6 +710,7 @@ export function CampaignsView() {
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Label>Audience</Label>
+              <AudienceModeTabs value={audienceMode} onChange={setAudienceMode} />
               <Badge
                 variant="outline"
                 className="border-transparent bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
@@ -702,6 +719,11 @@ export function CampaignsView() {
                 Will send to ~{audienceCount} leads
               </Badge>
             </div>
+            {audienceMode === "selected" && (
+              <ContactPicker contacts={eligible} selectedIds={pickedIds} onChange={setPickedIds} />
+            )}
+            {audienceMode === "filter" && (
+            <>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {AUDIENCE_STATUSES.map((s) => (
                 <StatusChip key={s} status={s} selected={statuses.includes(s)} onToggle={() => toggleStatus(s)} />
@@ -740,6 +762,8 @@ export function CampaignsView() {
                 />
               </div>
             </div>
+            </>
+            )}
             <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
               <ShieldAlert className="mt-0.5 h-3 w-3 shrink-0 text-amber-600 dark:text-amber-400" />
               Not-Interested leads are always excluded automatically.
@@ -747,13 +771,13 @@ export function CampaignsView() {
             {audienceCount === 0 && (
               <p className="flex items-start gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                No leads match this audience - adjust the status, source or tag filters.
+                No leads in this audience - adjust the filters or pick contacts.
               </p>
             )}
-            {audienceCount > 500 && (
+            {audienceCount > MAX_RECIPIENTS && (
               <p className="flex items-start gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                {audienceCount} leads exceed the 500-recipient limit - narrow your filters before sending.
+                {audienceCount} leads exceed the {MAX_RECIPIENTS}-per-campaign limit (protects your WhatsApp number from a ban) - use Filter or Select contacts to send in smaller batches.
               </p>
             )}
           </div>

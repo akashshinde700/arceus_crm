@@ -7,7 +7,7 @@ import { resolveSafeAttachmentPath } from "@/lib/security";
 /**
  * Humanized campaign queue.
  *
- * - WhatsApp: waits a RANDOM delay between sends (default 12-60 seconds,
+ * - WhatsApp: waits a RANDOM delay between sends (default 12-120 seconds,
  *   configurable) so Meta cannot fingerprint a bot-like burst pattern.
  * - Email: smaller random delay (default 3-10s) to stay out of spam filters.
  * - Recipients flagged Not-Interested / LOST / Do-Not-Contact are skipped.
@@ -162,7 +162,7 @@ async function processCampaign(campaignId: string): Promise<void> {
     const emailReady = smtpConfigured(settings);
     const [min, max] =
       campaign.channel === "WHATSAPP"
-        ? [settings?.waDelayMinSec ?? 12, settings?.waDelayMaxSec ?? 60]
+        ? [settings?.waDelayMinSec ?? 12, settings?.waDelayMaxSec ?? 120]
         : [settings?.emailDelayMinSec ?? 3, settings?.emailDelayMaxSec ?? 10];
     let delaySec = 0;
     if ((campaign.channel === "WHATSAPP" && waReady) || (campaign.channel === "EMAIL" && emailReady)) {

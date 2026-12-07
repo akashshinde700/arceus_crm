@@ -22,6 +22,7 @@ import {
   Loader2,
   Share2,
   Radar,
+  Megaphone,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -936,6 +937,7 @@ export function LeadsView() {
   const openContact = useCrmStore((s) => s.openContact);
   const currentUserId = useCrmStore((s) => s.currentUserId);
   const isAdmin = useCrmStore((s) => s.isAdmin);
+  const openCampaignFor = useCrmStore((s) => s.openCampaignFor);
 
   const contacts = useApi<Contact[]>("/api/contacts", [dataVersion]);
   const team = useApi<TeamMember[]>("/api/team", [dataVersion]);
@@ -1170,6 +1172,14 @@ export function LeadsView() {
       <Badge variant="secondary" className="tabular-nums">
         {selectedCount} selected
       </Badge>
+      <Button
+        variant="outline"
+        className="h-11 md:h-9"
+        disabled={bulkBusy}
+        onClick={() => openCampaignFor([...selectedIds])}
+      >
+        <Megaphone className="h-4 w-4" /> Bulk send
+      </Button>
       {isAdmin && (
         <Button
           variant="outline"

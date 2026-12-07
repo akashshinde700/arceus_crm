@@ -519,7 +519,7 @@ model Settings {
   autoOutreachMediaUrl      String  @default("") // catalog/PDF link auto-attached to email + WhatsApp
   // Human-like bulk sending (WhatsApp anti-block)
   waDelayMinSec             Int     @default(12) // random delay lower bound between WhatsApp sends
-  waDelayMaxSec             Int     @default(60) // random delay upper bound between WhatsApp sends
+  waDelayMaxSec             Int     @default(120) // random delay upper bound between WhatsApp sends
   emailDelayMinSec          Int     @default(3)
   emailDelayMaxSec          Int     @default(10)
   // Missed follow-up automation
