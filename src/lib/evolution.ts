@@ -144,8 +144,8 @@ export async function sendWaMedia(
   const base = `${waGateway(s)}/message/sendMedia/${s.evolutionInstance}`;
   const name = fileNameFromUrl(mediaUrl);
 
-  // media (up to 15MB) must be downloaded + re-uploaded by the gateway - give
-  // it a generous 90s so large catalogs/PDFs never time out
+  // media (up to 30MB) must be downloaded + re-uploaded by the gateway - give
+  // it a generous 120s so large videos/catalogs/PDFs never time out
   const flat = await post(
     base,
     s.evolutionApiKey,
@@ -156,7 +156,7 @@ export async function sendWaMedia(
       caption: caption || undefined,
       fileName: type === "document" ? name : undefined,
     },
-    90_000
+    120_000
   );
   if (flat.ok) return flat;
 

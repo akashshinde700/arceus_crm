@@ -12,7 +12,7 @@ import { safeExtForMime } from "@/lib/security";
 
 export const runtime = "nodejs";
 
-const MAX_BYTES = 15 * 1024 * 1024; // 15MB (WhatsApp media limit is 16MB)
+const MAX_BYTES = 30 * 1024 * 1024; // 30MB (keep in sync with MediaPicker + next.config proxyClientMaxBodySize)
 
 function sanitizeBaseName(name: string): string {
   const stem = name.replace(/\.[^.]+$/, "");

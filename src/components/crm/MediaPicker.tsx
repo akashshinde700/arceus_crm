@@ -47,12 +47,20 @@ export function mediaIcon(mime: string, className = "h-4 w-4") {
   return <FileText className={cn(className, "text-rose-500")} />;
 }
 
+/** Keep in sync with MAX_BYTES in /api/upload. */
+const MAX_UPLOAD_BYTES = 30 * 1024 * 1024;
+
 async function uploadFile(file: File): Promise<MediaAssetLite> {
+  if (file.size > MAX_UPLOAD_BYTES) {
+    throw new Error(
+      `${file.name} is ${formatBytes(file.size)} - max 30 MB. Compress the video (or send a shorter clip) and try again.`
+    );
+  }
   const form = new FormData();
   form.append("file", file);
   const res = await fetch("/api/upload", { method: "POST", body: form });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error || "Upload failed");
+  if (!res.ok) throw new Error(data?.error || `Upload failed (HTTP ${res.status})`);
   return data.asset as MediaAssetLite;
 }
 
@@ -216,7 +224,7 @@ export function MediaPicker({ label = "Attach media", value, onChange, idPrefix 
           )}
         </div>
       )}
-      <p className="text-[11px] text-muted-foreground">Images, videos, audio, PDFs and docs up to 15MB - attached with the message.</p>
+      <p className="text-[11px] text-muted-foreground">Images, videos, audio, PDFs and docs up to 30MB - attached with the message.</p>
     </div>
   );
 }
