@@ -7,6 +7,7 @@ import {
   CalendarClock,
   Check,
   CheckCircle2,
+  MessageCircle,
   MoreHorizontal,
   Pencil,
   Phone,
@@ -66,7 +67,7 @@ import {
   PageHeader,
   PriorityTag,
 } from "@/components/crm/shared";
-import { NO_CATEGORY, leadCategory, type CategoryFilter } from "@/lib/lead-category";
+import { type CategoryFilter } from "@/lib/lead-category";
 import { useToast } from "@/hooks/use-toast";
 import { apiFetch, dueLabel, formatDate, useApi } from "@/lib/crm-client";
 import { LeadPicker } from "@/components/crm/LeadPicker";
@@ -76,8 +77,11 @@ import { cn } from "@/lib/utils";
 
 const NONE = "NONE";
 
-/** Lead type of a follow-up's lead (null = no lead linked). */
-const typeOfFu = (fu: FollowUp): CategoryFilter | null => (fu.contact ? (leadCategory(fu.contact) ?? NO_CATEGORY) : null);
+/** Strip a phone to digits; 10-digit numbers starting 6-9 get India's 91 prefix (wa.me). */
+function whatsappDigits(phone: string): string {
+  const d = phone.replace(/\D/g, "");
+  return d.length === 10 && /^[6-9]/.test(d) ? `91${d}` : d;
+}
 
 type Bucket = "overdue" | "today" | "upcoming" | "completed";
 type Scope = "mine" | "everyone";
@@ -272,6 +276,18 @@ function FollowUpRow({
           <Phone className="h-4.5 w-4.5" />
         </a>
       )}
+      {!completed && fu.type === "WHATSAPP" && contact?.phone && (
+        <a
+          href={`https://wa.me/${whatsappDigits(contact.phone)}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-emerald-600 transition-colors hover:bg-emerald-50 active:bg-emerald-100 dark:text-emerald-400 dark:hover:bg-emerald-500/10"
+          aria-label={`WhatsApp ${contact.name} now`}
+          title={`WhatsApp ${contact.name}`}
+        >
+          <MessageCircle className="h-4.5 w-4.5" />
+        </a>
+      )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" aria-label="Follow-up actions">
@@ -379,6 +395,17 @@ export function FollowUpsView() {
   const ownerQuery = effectiveOwner === "ALL" ? "" : `&assignedTo=${encodeURIComponent(effectiveOwner)}`;
   const allUrl = `/api/followups?tz=${tz}${ownerQuery}`;
   const allApi = useApi<FollowUp[]>(allUrl, [dataVersion]);
+  // Tab counts + chip counts come from one endpoint (see lib/followup-counts)
+  // computed over ALL pending follow-ups - the browser-side counting over the
+  // 300-row-capped list drifted once teams had more than 300 follow-ups.
+  const typeQueryForCounts = types.length ? `&category=${types.join(",")}` : "";
+  const countsApi = useApi<{
+    overdue: number;
+    today: number;
+    upcoming: number;
+    completed: number;
+    byCategory: Record<string, number>;
+  }>(`/api/followups/counts?tz=${tz}${ownerQuery}${typeQueryForCounts}`, [dataVersion, effectiveOwner, types.join(",")]);
   const dealOptionsUrl = dialogOpen
     ? form.contactId !== NONE
       ? `/api/deals?contactId=${encodeURIComponent(form.contactId)}`
@@ -441,50 +468,24 @@ export function FollowUpsView() {
     return () => clearInterval(timer);
   }, []);
 
-  /* ----- counts from all follow-ups ----- */
+  /* ----- counts from the single source of truth (/api/followups/counts) ----- */
 
-  // per lead type: open follow-ups (the chips); the tab counts follow the type filter
-  const typeCounts = useMemo(() => {
-    const out: Record<string, number> = {};
-    for (const fu of allApi.data ?? []) {
-      if (fu.status !== "PENDING") continue;
-      const t = typeOfFu(fu);
-      if (t) out[t] = (out[t] ?? 0) + 1;
-    }
-    return out;
-  }, [allApi.data]);
-  const typedAll = useMemo(() => {
-    const all = allApi.data ?? [];
-    if (!types.length) return all;
-    return all.filter((fu) => {
-      const t = typeOfFu(fu);
-      return t !== null && types.includes(t);
-    });
-  }, [allApi.data, types]);
-
-  const counts = useMemo(() => {
-    const result: Record<Bucket, number> = { overdue: 0, today: 0, upcoming: 0, completed: 0 };
-    const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const endOfToday = startOfToday + 86400000;
-    for (const fu of typedAll) {
-      if (fu.status === "COMPLETED") {
-        result.completed += 1;
-      } else if (fu.status === "PENDING") {
-        const due = new Date(fu.dueDate).getTime();
-        if (due < startOfToday) result.overdue += 1;
-        else if (due < endOfToday) result.today += 1;
-        else result.upcoming += 1;
-      }
-    }
-    return result;
-  }, [typedAll]);
+  // per lead type: open follow-ups (the chips) - always owner-wide, never
+  // narrowed by the active type filter (the tabs are, the chips are not)
+  const typeCounts = countsApi.data?.byCategory ?? {};
+  // the tab counts follow the Mine/Everyone scope and the type filter
+  const counts: Record<Bucket, number> = {
+    overdue: countsApi.data?.overdue ?? 0,
+    today: countsApi.data?.today ?? 0,
+    upcoming: countsApi.data?.upcoming ?? 0,
+    completed: countsApi.data?.completed ?? 0,
+  };
 
   const autoBucket: Bucket = counts.overdue > 0 ? "overdue" : counts.today > 0 ? "today" : counts.upcoming > 0 ? "upcoming" : "today";
-  const bucket: Bucket = chosenBucket ?? (allApi.data ? autoBucket : "today");
+  const bucket: Bucket = chosenBucket ?? (countsApi.data ? autoBucket : "today");
   // Until the counts arrive the opening tab is not known yet: load nothing
   // (skeleton) instead of briefly showing an empty "today" list.
-  const bucketKnown = chosenBucket !== null || allApi.data !== null || allApi.error !== null;
+  const bucketKnown = chosenBucket !== null || countsApi.data !== null || countsApi.error !== null;
   const typeQuery = types.length ? `&category=${types.join(",")}` : "";
   const listUrl = bucketKnown ? `/api/followups?bucket=${bucket}&tz=${tz}${ownerQuery}${typeQuery}` : null;
   const listApi = useApi<FollowUp[]>(listUrl, [dataVersion]);
