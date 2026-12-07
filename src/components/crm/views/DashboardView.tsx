@@ -222,7 +222,11 @@ export function DashboardView() {
   const openContact = useCrmStore((s) => s.openContact);
   const setView = useCrmStore((s) => s.setView);
 
-  const stats = useApi<DashboardStats>("/api/stats", [dataVersion]);
+  // "today" = this browser's calendar day, sent to /api/stats (like the
+  // Follow-ups page does) so dashboard and Follow-ups agree on what is
+  // overdue / due today, even outside India's time zone.
+  const [tz] = useState(() => new Date().getTimezoneOffset());
+  const stats = useApi<DashboardStats>(`/api/stats?tz=${tz}`, [dataVersion]);
   const team = useApi<TeamMember[]>("/api/team", [dataVersion]);
   const settings = useApi<Settings>("/api/settings", [dataVersion]);
 
