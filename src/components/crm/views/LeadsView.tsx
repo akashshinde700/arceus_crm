@@ -985,7 +985,12 @@ export function LeadsView() {
     `/api/contacts?${filterQs(true)}&sort=${sort}&offset=${page * pageSize}&limit=${pageSize}`,
     [dataVersion]
   );
-  const summary = useApi<{ total: number; byStatus: Record<string, number>; byTemp?: Record<string, number> }>(
+  const summary = useApi<{
+    total: number;
+    byStatus: Record<string, number>;
+    byTemp?: Record<string, number>;
+    byOwner?: Record<string, number>;
+  }>(
     `/api/contacts?summary=1&${filterQs(true)}`,
     [dataVersion]
   );
@@ -1028,6 +1033,10 @@ export function LeadsView() {
   const firstRow = filtered.length ? page * pageSize + 1 : 0;
   const lastRow = page * pageSize + filtered.length;
   const allStatusesTotal = Object.values(statusCounts).reduce((a, b) => a + b, 0);
+  // leads per person (ignores the owner filter, respects the others)
+  const byOwner = summary.data?.byOwner ?? {};
+  const ownersTotal = Object.values(byOwner).reduce((a, b) => a + b, 0);
+  const fmt = (n: number | undefined) => (n ?? 0).toLocaleString("en-IN");
 
   const teamMembers = team.data ?? [];
 
@@ -1371,17 +1380,18 @@ export function LeadsView() {
             <SelectValue placeholder="Owner" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="ALL">All owners</SelectItem>
+            <SelectItem value="ALL">All owners ({fmt(ownersTotal)})</SelectItem>
             {currentUserId && (
-              <SelectItem value={currentUserId}>My leads</SelectItem>
+              <SelectItem value={currentUserId}>My leads ({fmt(byOwner[currentUserId])})</SelectItem>
             )}
             {teamMembers
               .filter((m) => m.id !== currentUserId)
               .map((m) => (
                 <SelectItem key={m.id} value={m.id}>
-                  {m.name}
+                  {m.name} ({fmt(byOwner[m.id])})
                 </SelectItem>
               ))}
+            {isAdmin && <SelectItem value="UNASSIGNED">Unassigned ({fmt(byOwner.UNASSIGNED)})</SelectItem>}
           </SelectContent>
         </Select>
         <Select value={sort} onValueChange={(v) => setSort(v as "temp" | "updated")}>
@@ -1476,6 +1486,44 @@ export function LeadsView() {
           </button>
         )}
       </div>
+
+      {/* Leads per person - admins see the whole team's load at a glance */}
+      {isAdmin && teamMembers.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Leads per person">
+          <span className="text-xs font-medium text-muted-foreground">Leads per person:</span>
+          {[...teamMembers]
+            .sort((a, b) => (byOwner[b.id] ?? 0) - (byOwner[a.id] ?? 0))
+            .map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                aria-pressed={ownerFilter === m.id}
+                onClick={() => setOwnerFilter(ownerFilter === m.id ? "ALL" : m.id)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border py-1 pl-1 pr-2.5 text-xs transition-colors",
+                  ownerFilter === m.id ? "border-foreground/30 bg-accent ring-1 ring-foreground/10" : "bg-card hover:bg-accent"
+                )}
+              >
+                <MemberAvatar name={m.name} color={m.color} size="xs" />
+                <span className="max-w-[110px] truncate">{m.name}</span>
+                <span className="font-semibold tabular-nums">{fmt(byOwner[m.id])}</span>
+              </button>
+            ))}
+          {(byOwner.UNASSIGNED ?? 0) > 0 && (
+            <button
+              type="button"
+              aria-pressed={ownerFilter === "UNASSIGNED"}
+              onClick={() => setOwnerFilter(ownerFilter === "UNASSIGNED" ? "ALL" : "UNASSIGNED")}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border border-dashed px-2.5 py-1 text-xs transition-colors",
+                ownerFilter === "UNASSIGNED" ? "bg-accent ring-1 ring-foreground/10" : "bg-card hover:bg-accent"
+              )}
+            >
+              Unassigned <span className="font-semibold tabular-nums">{fmt(byOwner.UNASSIGNED)}</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {(statusFilter === "LOST" || tempFilter === "DEAD") && (
         <div className="flex items-start gap-2 rounded-lg bg-rose-50 p-3 text-xs text-rose-800 ring-1 ring-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:ring-rose-500/30">

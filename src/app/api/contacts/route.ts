@@ -33,8 +33,9 @@ const TEMP_ORDER: LeadTemp[] = ["HOT", "WARM", "COLD", "CUSTOMER", "DEAD"];
  *   limit       rows to return (default 500, max 1000)
  *   summary=1   -> { total, byStatus, byTemp } instead of rows.
  *               total   = all filters applied (use it for page count)
- *               byStatus ignores the status filter, byTemp ignores the temp
- *               filter, so filter chips keep showing their own counts.
+ *               byStatus ignores the status filter, byTemp the temp filter,
+ *               byOwner (member id | UNASSIGNED -> count) the owner filter,
+ *               so each filter keeps showing its own counts.
  */
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
@@ -50,7 +51,6 @@ export async function GET(req: NextRequest) {
   // base = every filter except status and temperature
   const base: Record<string, unknown>[] = [];
   if (sources.length) base.push({ source: { in: sources } });
-  if (assignedTo && assignedTo !== "ALL") base.push({ assignedToId: assignedTo === "UNASSIGNED" ? null : assignedTo });
   if (tag) base.push({ tags: { contains: tag } });
   if (eligible === "WHATSAPP" || eligible === "EMAIL") {
     base.push({ doNotContact: false }, { status: { not: "LOST" } });
@@ -70,22 +70,31 @@ export async function GET(req: NextRequest) {
       ],
     });
   }
+  // owner kept apart so per-person counts can ignore the owner filter
+  const ownerC =
+    assignedTo && assignedTo !== "ALL" ? [{ assignedToId: assignedTo === "UNASSIGNED" ? null : assignedTo }] : [];
   const statusC = statuses.length ? [{ status: { in: statuses } }] : [];
   const tempC = temps.length ? [{ OR: temps.map(tempWhere) }] : [];
-  const all = [...base, ...statusC, ...tempC];
+  const all = [...base, ...ownerC, ...statusC, ...tempC];
   const where = all.length ? { AND: all } : {};
 
   if (sp.get("summary") === "1") {
-    const [total, groups, tempCounts] = await Promise.all([
+    const [total, groups, tempCounts, owners] = await Promise.all([
       db.contact.count({ where }),
-      db.contact.groupBy({ by: ["status"], where: { AND: [...base, ...tempC] }, _count: { _all: true } }),
-      Promise.all(LEAD_TEMPS.map((t) => db.contact.count({ where: { AND: [...base, ...statusC, tempWhere(t)] } }))),
+      db.contact.groupBy({ by: ["status"], where: { AND: [...base, ...ownerC, ...tempC] }, _count: { _all: true } }),
+      Promise.all(
+        LEAD_TEMPS.map((t) => db.contact.count({ where: { AND: [...base, ...ownerC, ...statusC, tempWhere(t)] } }))
+      ),
+      db.contact.groupBy({ by: ["assignedToId"], where: { AND: [...base, ...statusC, ...tempC] }, _count: { _all: true } }),
     ]);
+    // per person (key "UNASSIGNED" for leads without an owner)
+    const byOwner: Record<string, number> = {};
+    for (const o of owners) byOwner[o.assignedToId ?? "UNASSIGNED"] = o._count._all;
     const byStatus: Record<string, number> = {};
     for (const g of groups) byStatus[g.status] = g._count._all;
     const byTemp: Record<string, number> = {};
     LEAD_TEMPS.forEach((t, i) => (byTemp[t] = tempCounts[i]));
-    return NextResponse.json({ total, byStatus, byTemp });
+    return NextResponse.json({ total, byStatus, byTemp, byOwner });
   }
 
   const limit = Math.min(Math.max(Number(sp.get("limit")) || 500, 1), 1000);

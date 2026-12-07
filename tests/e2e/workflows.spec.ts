@@ -279,6 +279,8 @@ test.describe("Leads pagination & lead types", () => {
     const summary = await (await request.get("/api/contacts?summary=1")).json();
     const sumTemps = Object.values(summary.byTemp as Record<string, number>).reduce((a, b) => a + b, 0);
     expect(sumTemps).toBe(summary.total); // every lead is in exactly one type
+    const sumOwners = Object.values(summary.byOwner as Record<string, number>).reduce((x, y) => x + y, 0);
+    expect(sumOwners).toBe(summary.total); // every lead counted once per person (incl. unassigned)
 
     const size = 3;
     const seen: Row[] = [];
@@ -299,5 +301,7 @@ test.describe("Leads pagination & lead types", () => {
     await expect(page.getByRole("navigation", { name: "Leads pages" })).toBeVisible();
     await expect(page.getByRole("group", { name: "Filter by lead type" })).toBeVisible();
     await expect(page.getByLabel("Sort leads")).toBeVisible();
+    await expect(page.getByRole("group", { name: "Leads per person" })).toBeVisible();
+    await expect(page.getByLabel("Filter by owner")).toContainText(/\(\d[\d,]*\)/);
   });
 });

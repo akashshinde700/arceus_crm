@@ -53,6 +53,8 @@ async function expectNoHorizontalScroll(page: import("playwright/test").Page, la
 test.describe("Viewport matrix", () => {
   for (const vp of VIEWPORTS) {
     test(`no horizontal scroll across views @ ${vp.name}`, async ({ page }) => {
+      // walking every view on the on-demand-compiling dev server can pass 60s
+      test.setTimeout(vp.full ? 180_000 : 60_000);
       const errors: string[] = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.setViewportSize({ width: vp.width, height: vp.height });
