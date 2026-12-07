@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { getActor, forbidden } from "@/lib/admin";
 
 const include = { assignedTo: true };
 
@@ -41,6 +42,9 @@ export async function POST(req: NextRequest) {
     if (!body.name?.trim()) {
       return NextResponse.json({ error: "Name is required" }, { status: 400 });
     }
+    // Non-admins cannot hand a new lead to someone else: it stays with them.
+    const actor = await getActor(req);
+    const assignedToId = actor.isAdmin ? body.assignedToId || null : actor.userId;
     const contact = await db.contact.create({
       data: {
         name: body.name.trim(),
@@ -58,7 +62,7 @@ export async function POST(req: NextRequest) {
         score: Number(body.score) || 50,
         machineInterest: body.machineInterest?.trim() || null,
         notes: body.notes || null,
-        assignedToId: body.assignedToId || null,
+        assignedToId,
       },
       include,
     });

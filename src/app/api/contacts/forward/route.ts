@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin";
 import { db } from "@/lib/db";
 import { sendWaText, waConfigured } from "@/lib/evolution";
 import { sendViaSmtp, smtpConfigured } from "@/lib/mailer";
@@ -11,6 +12,8 @@ import { sendViaSmtp, smtpConfigured } from "@/lib/mailer";
  * POST { contactIds: string[], memberIds: string[], note?: string, notify?: "NONE"|"WHATSAPP"|"EMAIL"|"BOTH", userId?: string }
  */
 export async function POST(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   try {
     const body = await req.json();
     const contactIds: string[] = Array.isArray(body.contactIds) ? body.contactIds : [];

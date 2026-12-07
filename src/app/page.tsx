@@ -122,6 +122,9 @@ const NAV: { group: string; items: { id: ViewId; label: string; icon: React.Comp
   },
 ];
 
+/** Sections only an admin may open (the API enforces the same rule). */
+const ADMIN_ONLY_VIEWS = new Set<ViewId>(["aihunter", "aiteam"]);
+
 const VIEW_TITLES: Record<ViewId, string> = {
   dashboard: "Dashboard",
   leads: "Leads",
@@ -253,6 +256,15 @@ export function CrmApp() {
 
   const me = team?.find((m) => m.id === currentUserId) || (authOpen ? undefined : team?.[0]);
 
+  // Admin = open dev mode, the owner's API-secret login (no user id), or a
+  // member with role ADMIN or MANAGER. Unknown while auth/team are loading -> not admin.
+  // The API enforces the same rule; this only hides what would 403.
+  const isAdmin = !authOpen || authUserId === null || me?.role === "ADMIN" || me?.role === "MANAGER";
+  const setIsAdmin = useCrmStore((s) => s.setIsAdmin);
+  useEffect(() => {
+    setIsAdmin(isAdmin);
+  }, [isAdmin, setIsAdmin]);
+
   const pending = useMemo(() => (dueFollowups || []).filter((f) => f.status === "PENDING"), [dueFollowups]);
   const overdue = useMemo(() => pending.filter((f) => new Date(f.dueDate) < new Date()), [pending]);
   const reminderList = useMemo(() => pending.filter((f) => new Date(f.dueDate).getTime() - Date.now() < 15 * 60 * 1000).slice(0, 5), [pending]);
@@ -337,11 +349,11 @@ export function CrmApp() {
         )}
       </div>
       <nav className="flex-1 space-y-4 overflow-y-auto scrollbar-slim px-2 py-4" aria-label="Main navigation">
-        {NAV.map((g) => (
+        {NAV.filter((g) => isAdmin || g.items.some((i) => !ADMIN_ONLY_VIEWS.has(i.id))).map((g) => (
           <div key={g.group}>
             {!collapsed && <p className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">{g.group}</p>}
             <ul className="space-y-0.5">
-              {g.items.map((item) => {
+              {g.items.filter((item) => isAdmin || !ADMIN_ONLY_VIEWS.has(item.id)).map((item) => {
                 const active = view === item.id;
                 const Icon = item.icon;
                 return (
@@ -550,8 +562,16 @@ export function CrmApp() {
             {view === "email" && <EmailCenterView />}
             {view === "whatsapp" && <WhatsAppCenterView />}
             {view === "campaigns" && <CampaignsView />}
-            {view === "aiteam" && <AiTeamView />}
-            {view === "aihunter" && <AiHunterView />}
+            {ADMIN_ONLY_VIEWS.has(view) && !isAdmin ? (
+              <div className="rounded-xl border p-8 text-center text-sm text-muted-foreground">
+                This section is available to admins only.
+              </div>
+            ) : (
+              <>
+                {view === "aiteam" && <AiTeamView />}
+                {view === "aihunter" && <AiHunterView />}
+              </>
+            )}
             {view === "team" && <TeamView />}
             {view === "settings" && <SettingsView />}
           </div>

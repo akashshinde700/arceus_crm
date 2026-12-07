@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { getActor, forbidden } from "@/lib/admin";
 
 /**
  * Bulk lead operations from the Leads table.
@@ -18,6 +19,10 @@ export async function POST(req: NextRequest) {
     if (ids.length > 500) return NextResponse.json({ error: "Max 500 leads per operation" }, { status: 400 });
 
     const action = body.action as string;
+    // Only an admin hands leads to team members.
+    if (action === "assign" && !(await getActor(req)).isAdmin) {
+      return forbidden("Only an admin can assign leads.");
+    }
 
     if (action === "status") {
       const status = String(body.value || "");

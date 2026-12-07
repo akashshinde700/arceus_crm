@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin";
 import { db } from "@/lib/db";
 import { enrollAutoOutreach } from "@/lib/automations";
 import { dedupeIdentity, findExistingDuplicate } from "@/lib/dedupe";
@@ -13,6 +14,8 @@ import type { ScrapedLead } from "@/lib/lead-scraper";
  *    the scrape job is marked with how many leads were imported.
  */
 export async function POST(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   try {
     const body = await req.json();
     const leads: ScrapedLead[] = Array.isArray(body.leads) ? body.leads : [];

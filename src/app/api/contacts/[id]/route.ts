@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { getActor, forbidden } from "@/lib/admin";
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -28,6 +29,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const data: Record<string, unknown> = {};
     for (const key of ["name", "email", "phone", "company", "position", "source", "status", "tags", "city", "address", "website", "notes", "machineInterest", "assignedToId"]) {
       if (key in body) data[key] = body[key] === "" ? null : body[key];
+    }
+    // Re-assigning a lead is admin-only; an unchanged value (forms that send
+    // the whole record back) is fine for everyone.
+    if ("assignedToId" in data && (data.assignedToId ?? null) !== (prev.assignedToId ?? null) && !(await getActor(req)).isAdmin) {
+      return forbidden("Only an admin can assign leads.");
     }
     if ("rating" in body) data.rating = Number(body.rating);
     if ("score" in body) data.score = Number(body.score);

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin";
 import { db } from "@/lib/db";
 import { startHunterRun } from "@/lib/ai-hunter";
 
@@ -10,7 +11,9 @@ import { startHunterRun } from "@/lib/ai-hunter";
  * POST -> create a config. If enabled, nextRunAt = now (scheduler starts the
  *         first hunt within 60s - the agent truly hunts on its own).
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   try {
     const [configs, runs, settings] = await Promise.all([
       db.hunterConfig.findMany({ orderBy: { createdAt: "desc" } }),
@@ -55,6 +58,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   try {
     const body = await req.json();
     const name = String(body.name || "").trim();

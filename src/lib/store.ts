@@ -36,6 +36,9 @@ interface CrmState {
   /** Current demo "logged in" team member */
   currentUserId: string | null;
   setCurrentUserId: (id: string) => void;
+  /** Signed-in user is an admin (AI Hunter / Lead Scraper / AI Team / lead assignment) */
+  isAdmin: boolean;
+  setIsAdmin: (v: boolean) => void;
   /** Increment to notify views to refetch */
   dataVersion: number;
   bumpDataVersion: () => void;
@@ -59,6 +62,8 @@ export const useCrmStore = create<CrmState>((set) => ({
   closeWhatsApp: () => set({ waTarget: null }),
   currentUserId: null,
   setCurrentUserId: (id) => set({ currentUserId: id }),
+  isAdmin: false,
+  setIsAdmin: (isAdmin) => set({ isAdmin }),
   dataVersion: 0,
   bumpDataVersion: () => set((s) => ({ dataVersion: s.dataVersion + 1 })),
 }));

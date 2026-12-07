@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin";
 import { db } from "@/lib/db";
 import { scrapeLeads, type ScrapeParams } from "@/lib/lead-scraper";
 
@@ -49,6 +50,8 @@ function rememberJobMeta(id: string, meta: ScrapeJobMeta) {
 }
 
 export async function GET(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   const id = req.nextUrl.searchParams.get("id");
   if (id) {
     const job = await db.scrapeJob.findUnique({ where: { id }, include: { scrapedBy: true } });
@@ -67,6 +70,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   let jobId: string | null = null;
   try {
     const body = await req.json();

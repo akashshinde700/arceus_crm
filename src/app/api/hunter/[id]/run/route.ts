@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin";
 import { startHunterRun } from "@/lib/ai-hunter";
 
 /**
@@ -6,7 +7,9 @@ import { startHunterRun } from "@/lib/ai-hunter";
  * with the run id; the hunt continues in the background (web search +
  * AI extraction typically takes 30s-3min). Poll GET /api/hunter for status.
  */
-export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   try {
     const { id } = await params;
     const result = await startHunterRun(id, "MANUAL");

@@ -155,6 +155,7 @@ function LeadFormDialog({
 }) {
   const { toast } = useToast();
   const currentUserId = useCrmStore((s) => s.currentUserId);
+  const isAdmin = useCrmStore((s) => s.isAdmin);
   const [form, setForm] = useState<LeadFormState>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -215,7 +216,8 @@ function LeadFormDialog({
       tags: form.tags.trim(),
       machineInterest: form.machineInterest.trim() || null,
       notes: form.notes.trim() || null,
-      assignedToId: form.owner || null,
+      // only an admin (re)assigns; the API keeps non-admin leads with their creator
+      ...(isAdmin ? { assignedToId: form.owner || null } : {}),
       userId: currentUserId,
     };
     try {
@@ -394,6 +396,7 @@ function LeadFormDialog({
             <Select
               value={form.owner || "UNASSIGNED"}
               onValueChange={(v) => update("owner", v === "UNASSIGNED" ? "" : v)}
+              disabled={!isAdmin}
             >
               <SelectTrigger className={inputCls} aria-label="Lead owner">
                 <SelectValue placeholder="Select owner" />
@@ -876,6 +879,7 @@ function LeadActionsMenu({
 }) {
   const openComposeEmail = useCrmStore((s) => s.openComposeEmail);
   const openWhatsApp = useCrmStore((s) => s.openWhatsApp);
+  const isAdmin = useCrmStore((s) => s.isAdmin);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -906,9 +910,11 @@ function LeadActionsMenu({
         >
           <MessageCircle className="h-4 w-4" /> WhatsApp
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => onForward(contact)}>
-          <UserPlus className="h-4 w-4" /> Forward to team...
-        </DropdownMenuItem>
+        {isAdmin && (
+          <DropdownMenuItem onClick={() => onForward(contact)}>
+            <UserPlus className="h-4 w-4" /> Forward to team...
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => onEdit(contact)}>
           <Pencil className="h-4 w-4" /> Edit
@@ -929,6 +935,7 @@ export function LeadsView() {
   const bumpDataVersion = useCrmStore((s) => s.bumpDataVersion);
   const openContact = useCrmStore((s) => s.openContact);
   const currentUserId = useCrmStore((s) => s.currentUserId);
+  const isAdmin = useCrmStore((s) => s.isAdmin);
 
   const contacts = useApi<Contact[]>("/api/contacts", [dataVersion]);
   const team = useApi<TeamMember[]>("/api/team", [dataVersion]);
@@ -1163,14 +1170,16 @@ export function LeadsView() {
       <Badge variant="secondary" className="tabular-nums">
         {selectedCount} selected
       </Badge>
-      <Button
-        variant="outline"
-        className="h-11 md:h-9"
-        disabled={bulkBusy}
-        onClick={() => openForward([...selectedIds])}
-      >
-        <UserPlus className="h-4 w-4" /> Forward to team
-      </Button>
+      {isAdmin && (
+        <Button
+          variant="outline"
+          className="h-11 md:h-9"
+          disabled={bulkBusy}
+          onClick={() => openForward([...selectedIds])}
+        >
+          <UserPlus className="h-4 w-4" /> Forward to team
+        </Button>
+      )}
       <Button
         variant="destructive"
         className="h-11 md:h-9"
@@ -1202,6 +1211,7 @@ export function LeadsView() {
           ))}
         </SelectContent>
       </Select>
+      {isAdmin && (
       <Select
         key={`bulk-assign-${assignSelectKey}`}
         onValueChange={(v) => {
@@ -1226,6 +1236,7 @@ export function LeadsView() {
             ))}
         </SelectContent>
       </Select>
+      )}
     </>
   );
 
@@ -1239,6 +1250,7 @@ export function LeadsView() {
             <Button variant="outline" onClick={() => setImportOpen(true)}>
               <Upload className="h-4 w-4" /> Import
             </Button>
+            {isAdmin && (
             <Button
               onClick={() => setAilOpen(true)}
               className="bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-700"
@@ -1246,9 +1258,12 @@ export function LeadsView() {
             >
               <Radar className="h-4 w-4" /> Scrape Leads
             </Button>
+            )}
+            {isAdmin && (
             <Button variant="outline" onClick={() => setSplitOpen(true)} aria-label="Split leads among team">
               <Share2 className="h-4 w-4" /> Split leads
             </Button>
+            )}
             <Button onClick={openAdd}>
               <Plus className="h-4 w-4" /> Add Lead
             </Button>

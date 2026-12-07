@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin";
 import { db } from "@/lib/db";
 
 /**
@@ -7,6 +8,8 @@ import { db } from "@/lib/db";
  * DELETE -> remove the config (runs cascade-delete).
  */
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   try {
     const { id } = await params;
     const existing = await db.hunterConfig.findUnique({ where: { id } });
@@ -115,7 +118,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   }
 }
 
-export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   try {
     const { id } = await params;
     await db.hunterConfig.delete({ where: { id } });
