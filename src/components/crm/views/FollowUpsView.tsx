@@ -14,6 +14,8 @@ import {
   RefreshCw,
   ShieldAlert,
   Trash2,
+  User,
+  Users,
   Zap,
 } from "lucide-react";
 
@@ -78,6 +80,7 @@ const NONE = "NONE";
 const typeOfFu = (fu: FollowUp): CategoryFilter | null => (fu.contact ? (leadCategory(fu.contact) ?? NO_CATEGORY) : null);
 
 type Bucket = "overdue" | "today" | "upcoming" | "completed";
+type Scope = "mine" | "everyone";
 type NotifState = "default" | "granted" | "denied" | "unsupported";
 type DueTone = ReturnType<typeof dueLabel>["tone"];
 
@@ -327,18 +330,30 @@ export function FollowUpsView() {
   // Until the user picks a tab, open the first one that has work in it
   // (Overdue, then Today, then Upcoming) instead of an empty "Overdue".
   const [chosenBucket, setBucket] = useState<Bucket | null>(null);
-  // Callers start on their own follow-ups, admins on everyone's; once the
-  // user picks an owner we never override it.
-  const [owner, setOwnerRaw] = useState("ALL");
-  const ownerTouched = useRef(false);
-  const setOwner = (v: string) => {
-    ownerTouched.current = true;
-    setOwnerRaw(v);
-  };
+  // Whose follow-ups: "mine" = assigned to me (the daily work list),
+  // "everyone" = the whole team's list (admins can narrow to one member).
+  // Remembered per browser so each visit starts where the user left off.
+  const [scope, setScopeRaw] = useState<Scope>("mine");
   useEffect(() => {
-    if (ownerTouched.current) return;
-    setOwnerRaw(!isAdmin && currentUserId ? currentUserId : "ALL");
-  }, [isAdmin, currentUserId]);
+    const t = setTimeout(() => {
+      try {
+        if (window.localStorage.getItem("arceus.followups.scope") === "everyone") setScopeRaw("everyone");
+      } catch {
+        /* private mode - keep "mine" */
+      }
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
+  const setScope = (next: Scope) => {
+    setScopeRaw(next);
+    try {
+      window.localStorage.setItem("arceus.followups.scope", next);
+    } catch {
+      /* private mode - just skip persistence */
+    }
+  };
+  // Admin-only refinement: within "everyone", narrow to a single member.
+  const [owner, setOwner] = useState("ALL");
   // lead type of the follow-up's lead (Fresh AI ... Long term planning)
   const [types, setTypes] = useState<CategoryFilter[]>([]);
   const [notif, setNotif] = useState<NotifState>("default");
@@ -360,7 +375,8 @@ export function FollowUpsView() {
   const teamApi = useApi<TeamMember[]>("/api/team", [dataVersion]);
   // "today" on the server = today in this browser's time zone
   const [tz] = useState(() => new Date().getTimezoneOffset());
-  const ownerQuery = owner === "ALL" ? "" : `&assignedTo=${encodeURIComponent(owner)}`;
+  const effectiveOwner = scope === "mine" && currentUserId ? currentUserId : owner;
+  const ownerQuery = effectiveOwner === "ALL" ? "" : `&assignedTo=${encodeURIComponent(effectiveOwner)}`;
   const allUrl = `/api/followups?tz=${tz}${ownerQuery}`;
   const allApi = useApi<FollowUp[]>(allUrl, [dataVersion]);
   const dealOptionsUrl = dialogOpen
@@ -662,21 +678,51 @@ export function FollowUpsView() {
         </TabsList>
       </Tabs>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Select value={owner} onValueChange={setOwner}>
-          <SelectTrigger className="h-9 w-[150px] sm:w-[180px]" aria-label="Filter follow-ups by owner">
-            <SelectValue placeholder="All owners" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="ALL">All owners</SelectItem>
-            {team.map((m) => (
-              <SelectItem key={m.id} value={m.id}>
-                {m.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+        {/* Whose follow-ups - the one switch that keeps everyone's data clear */}
+        <div className="inline-flex rounded-lg border p-0.5" role="group" aria-label="Whose follow-ups to show">
+          <Button
+            variant={scope === "mine" ? "secondary" : "ghost"}
+            size="sm"
+            className="h-8 gap-1.5"
+            aria-pressed={scope === "mine"}
+            onClick={() => setScope("mine")}
+          >
+            <User className="h-3.5 w-3.5" /> Mine
+          </Button>
+          <Button
+            variant={scope === "everyone" ? "secondary" : "ghost"}
+            size="sm"
+            className="h-8 gap-1.5"
+            aria-pressed={scope === "everyone"}
+            onClick={() => setScope("everyone")}
+          >
+            <Users className="h-3.5 w-3.5" /> Everyone
+          </Button>
+        </div>
         <span className="text-xs text-muted-foreground">
+          {scope === "mine"
+            ? "Follow-ups assigned to you - your daily work list."
+            : isAdmin
+              ? "The whole team's follow-ups. Pick a person to narrow down."
+              : "The whole team's follow-ups."}
+        </span>
+        {scope === "everyone" && isAdmin && (
+          <Select value={owner} onValueChange={setOwner}>
+            <SelectTrigger className="h-9 w-[150px] sm:w-[180px]" aria-label="Filter follow-ups by owner">
+              <SelectValue placeholder="All owners" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All owners</SelectItem>
+              {team.map((m) => (
+                <SelectItem key={m.id} value={m.id}>
+                  {m.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+        <span className="text-xs text-muted-foreground sm:ml-auto">
           {listApi.data?.length ?? 0} in {BUCKET_META.find((b) => b.value === bucket)?.label.toLowerCase()}
         </span>
       </div>

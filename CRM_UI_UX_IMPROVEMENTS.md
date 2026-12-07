@@ -32,3 +32,15 @@
 | Campaigns page | Same "Whose leads", lead types and group list in All / Filter modes; "Sends from" card for WhatsApp; >500 message points to a group; "By group" tab shows every group's campaigns with a Use button; history rows show group label, who started it, sending number, and "Queued - starts after X". |
 | Groups | Every group shows leads/400, free room ("new leads join here"), ready count, last campaign (when, by whom, sent/total) or "Never sent", leads that missed the last campaign, and a "Next" badge. Picking happens automatically when the audience is over 500. |
 
+
+## Simpler daily flow: simple dashboard, Mine/Everyone follow-ups, in-app guide (Dec 2026)
+Pain points addressed: "CRM samajh nahi aata", "dashboard pe bahut zyada dikh raha hai", "me and my team maintain follow-ups separately".
+
+| Area | Change |
+|------|--------|
+| Dashboard Simple view (default) | Dashboard now opens on a **Simple view**: 4 quick-action tiles (Follow-ups / Leads / Inbox / WhatsApp), only 3 key numbers (Total Leads, Open Pipeline, Won Revenue) and a **Today's focus** list with one-tick complete buttons. One button switches to the **Full dashboard** (charts, pipeline, sources, activity, top deals) and the choice is remembered per browser (`arceus.dashboard.mode`). |
+| Follow-ups Mine / Everyone | Follow-ups page has an explicit **Mine / Everyone** switch at the top. "Mine" = follow-ups assigned to you (the daily work list, the default for everyone); "Everyone" = the whole team's list, with a per-member filter for admins. The choice is remembered per browser (`arceus.followups.scope`). Bucket counts always match the chosen scope, so "my overdue" and "team overdue" never get mixed up. |
+| How-to-use guide | A short **4-step guide** (Leads -> Follow-ups -> Inbox/WhatsApp/Email -> Dashboard) opens once on first visit and can be reopened any time with the **?** button in the top bar. It includes the "one team, one place" rule: log every follow-up inside the CRM, not in personal WhatsApp chats or notebooks, so everyone sees the same list. |
+| Single source of truth | With Mine/Everyone + the guide, callers know exactly which list is theirs and admins can review the whole team - one shared follow-up record instead of separate personal notes. |
+
+Verification: `tsc --noEmit` clean, eslint clean on changed files, 89/89 unit tests pass, `next build` succeeds. Production note: the team currently works in TeleCRM (SaaS) in parallel - to finish unifying data, pick ONE system for follow-ups (this CRM) and update the guide habit accordingly.
