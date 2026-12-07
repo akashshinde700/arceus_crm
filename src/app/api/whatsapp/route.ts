@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { sendWaText, sendWaMedia, waConfigured } from "@/lib/evolution";
 import { fillVars } from "@/lib/campaign-queue";
+import { pickSender } from "@/lib/wa-instances";
+import { sessionUserId } from "@/lib/auth";
 
 function buildWaLink(phone: string, message: string): string {
   const digits = phone.replace(/[^0-9]/g, "");
@@ -63,9 +65,14 @@ export async function POST(req: NextRequest) {
     // sendWaText/sendWaMedia refuse with an actionable "disconnected - relink"
     // error when the instance is not linked (see linkedError in lib/evolution).
     if (settings && waConfigured(settings)) {
+      // the sender's own number when linked, else the lead owner's, else shared
+      const sender = await pickSender(settings, {
+        memberId: sessionUserId(req) || body.sentById || null,
+        contactId: body.contactId || null,
+      });
       const res = mediaUrl
-        ? await sendWaMedia(settings, body.toPhone, mediaUrl, text)
-        : await sendWaText(settings, body.toPhone, text);
+        ? await sendWaMedia(sender, body.toPhone, mediaUrl, text)
+        : await sendWaText(sender, body.toPhone, text);
       if (res.ok) {
         status = "SENT";
         viaApi = true;

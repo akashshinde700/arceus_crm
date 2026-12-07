@@ -22,7 +22,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
-import { AlertCircle, ChevronDown, KeyRound, Loader2, LogOut } from "lucide-react";
+import { AlertCircle, ChevronDown, KeyRound, Loader2, LogOut, MessageCircle } from "lucide-react";
+import { WaLinkPanel } from "@/components/crm/WaLinkPanel";
 
 /**
  * Topbar user chip: shows who is signed in, lets them change their
@@ -44,6 +45,7 @@ export function UserMenu({ me }: { me: UserMenuMember | null | undefined }) {
   const [pwError, setPwError] = useState<string | null>(null);
   const [pwBusy, setPwBusy] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [waOpen, setWaOpen] = useState(false);
 
   const logout = async () => {
     setLoggingOut(true);
@@ -119,6 +121,9 @@ export function UserMenu({ me }: { me: UserMenuMember | null | undefined }) {
             )}
           </div>
           <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setWaOpen(true)}>
+            <MessageCircle className="h-4 w-4" /> My WhatsApp
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setPwOpen(true)}>
             <KeyRound className="h-4 w-4" /> Change password
           </DropdownMenuItem>
@@ -131,6 +136,19 @@ export function UserMenu({ me }: { me: UserMenuMember | null | undefined }) {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+
+      <Dialog open={waOpen} onOpenChange={setWaOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>My WhatsApp</DialogTitle>
+            <DialogDescription>
+              Link your own WhatsApp number. Your leads then get messages from your number and their replies come to
+              your inbox.
+            </DialogDescription>
+          </DialogHeader>
+          {waOpen && <WaLinkPanel endpoint="/api/whatsapp/me" title="My number:" allowUnlink />}
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={pwOpen} onOpenChange={setPwOpen}>
         <DialogContent className="sm:max-w-sm">

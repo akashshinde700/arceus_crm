@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { getEvolutionSettings, waDeleteInstance } from "@/lib/evolution";
+import { withInstance } from "@/lib/wa-instances";
 import { hashPassword } from "@/lib/password";
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -28,6 +30,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  // free the member's own WhatsApp instance on the gateway too
+  const m = await db.teamMember.findUnique({ where: { id }, select: { waInstance: true } });
+  const base = m?.waInstance ? await getEvolutionSettings() : null;
+  if (base && m?.waInstance) await waDeleteInstance(withInstance(base, m.waInstance)).catch(() => undefined);
   await db.teamMember.delete({ where: { id } });
   return NextResponse.json({ ok: true });
 }

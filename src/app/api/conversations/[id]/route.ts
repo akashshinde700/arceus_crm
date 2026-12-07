@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { sendViaSmtp, smtpConfigured } from "@/lib/mailer";
 import { sendWaText, sendWaMedia, waConfigured, normalizePhone, mimeForMediaUrl } from "@/lib/evolution";
+import { pickSender } from "@/lib/wa-instances";
+import { sessionUserId } from "@/lib/auth";
 
 /**
  * GET    /api/conversations/[id]  -> conversation + full message thread
@@ -81,9 +83,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!waConfigured(settings)) {
       status = "SIMULATED"; // logged so the thread history is never lost
     } else {
+      // reply on the number the lead wrote to, else the replier's / owner's own number
+      const sender = await pickSender(settings, {
+        instance: conversation.waInstance,
+        memberId: sessionUserId(req) || conversation.assignedToId,
+        contactId: conversation.contactId,
+      });
       const res = mediaUrl
-        ? await sendWaMedia(settings as never, to, abs(mediaUrl), text)
-        : await sendWaText(settings as never, to, text);
+        ? await sendWaMedia(sender, to, abs(mediaUrl), text)
+        : await sendWaText(sender, to, text);
       status = res.ok ? "SENT" : "FAILED";
       error = res.ok ? null : res.error || "WhatsApp send failed";
     }

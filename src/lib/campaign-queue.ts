@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { sendViaSmtp, smtpConfigured } from "@/lib/mailer";
-import { sendWaText, sendWaMedia, waConfigured, guessMediaType } from "@/lib/evolution";
+import { sendWaText, sendWaMedia, waConfigured, guessMediaType, type EvolutionSettings } from "@/lib/evolution";
+import { pickSender } from "@/lib/wa-instances";
 import { inSendWindow } from "@/lib/autopilot-health";
 import { resolveSafeAttachmentPath } from "@/lib/security";
 
@@ -192,9 +193,11 @@ async function processCampaign(campaignId: string): Promise<void> {
         error = "Evolution API not configured - add WhatsApp gateway in Settings";
       } else {
         const mediaUrl = campaign.mediaUrl?.trim() ? absUrl(campaign.mediaUrl.trim(), origin) : undefined;
+        // each lead hears from its owner's own number when linked (spreads load across numbers)
+        const sender = await pickSender(settings as unknown as EvolutionSettings, { contactId: contact?.id });
         const res = mediaUrl
-          ? await sendWaMedia(settings as never, target, mediaUrl, rendered)
-          : await sendWaText(settings as never, target, rendered);
+          ? await sendWaMedia(sender, target, mediaUrl, rendered)
+          : await sendWaText(sender, target, rendered);
         status = res.ok ? "SENT" : "FAILED";
         error = res.ok ? null : res.error || "WhatsApp send failed";
         if (res.ok && contact) {
