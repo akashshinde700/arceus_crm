@@ -9,16 +9,14 @@ import { apiFetch, useApi } from "@/lib/crm-client";
 import { cn } from "@/lib/utils";
 import type { Contact } from "@/lib/types";
 import { useCrmStore } from "@/lib/store";
-import { TEMP_META, TempBadge } from "@/components/crm/shared";
-import type { LeadTemp } from "@/lib/lead-temp";
+import { CategoryBadge, LeadTypeChips, TEMP_META } from "@/components/crm/shared";
+import type { CategoryFilter } from "@/lib/lead-category";
 
 /** Callers (non-admins) only ever see and message their own leads. */
 function useOwnerScope(): string {
   const isAdmin = useCrmStore((s) => s.isAdmin);
   return isAdmin ? "" : "&assignedTo=me";
 }
-
-const PICKABLE_TEMPS: LeadTemp[] = ["HOT", "WARM", "COLD", "CUSTOMER"];
 
 /** Max recipients per campaign - keep in sync with POST /api/campaigns. */
 export const MAX_RECIPIENTS = 500;
@@ -97,7 +95,7 @@ export function ContactPicker({
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
-  const [temp, setTemp] = useState<LeadTemp | "ALL">("ALL");
+  const [types, setTypes] = useState<CategoryFilter[]>([]);
   const scope = useOwnerScope();
   const selected = useMemo(() => new Set(selectedIds), [selectedIds]);
 
@@ -107,10 +105,10 @@ export function ContactPicker({
   }, [input]);
 
   const base = `/api/contacts?eligible=${channel}${query ? `&search=${encodeURIComponent(query)}` : ""}${
-    temp !== "ALL" ? `&temp=${temp}` : ""
+    types.length ? `&category=${types.join(",")}` : ""
   }${scope}`;
   const rows = useApi<Contact[]>(`${base}&limit=${VISIBLE_ROWS}`, []);
-  const count = useApi<{ total: number; byTemp?: Record<string, number> }>(`${base}&summary=1`, []);
+  const count = useApi<{ total: number; byCategory?: Record<string, number> }>(`${base}&summary=1`, []);
   const matches = rows.data ?? [];
   const total = count.data?.total ?? matches.length;
 
@@ -154,23 +152,7 @@ export function ContactPicker({
           aria-label="Search leads to select"
         />
       </div>
-      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by lead type">
-        {(["ALL", ...PICKABLE_TEMPS] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            aria-pressed={temp === t}
-            onClick={() => setTemp(t)}
-            className={cn(
-              "inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-medium transition-colors",
-              temp === t ? "border-foreground/30 bg-accent" : "bg-card hover:bg-accent/60"
-            )}
-          >
-            {t === "ALL" ? "All types" : <TempBadge temp={t} className="px-1.5 py-0 text-[10px]" />}
-            {t !== "ALL" && count.data?.byTemp && <span className="tabular-nums">{count.data.byTemp[t] ?? 0}</span>}
-          </button>
-        ))}
-      </div>
+      <LeadTypeChips value={types} onChange={setTypes} counts={count.data?.byCategory} sending label="Filter by lead type" />
       <p className="text-[11px] text-muted-foreground">
         {TEMP_META.DEAD.label} leads are never listed here - WhatsApp/email to them is blocked.
       </p>
@@ -195,7 +177,7 @@ export function ContactPicker({
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5">
                     <span className="truncate text-sm font-medium">{c.name}</span>
-                    <TempBadge contact={c} className="shrink-0 px-1.5 py-0 text-[10px]" />
+                    <CategoryBadge contact={c} className="shrink-0 px-1.5 py-0 text-[10px]" />
                   </span>
                   <span className="block truncate text-xs text-muted-foreground">
                     {[c.company, channel === "EMAIL" ? c.email : c.phone, c.city].filter(Boolean).join(" - ")}

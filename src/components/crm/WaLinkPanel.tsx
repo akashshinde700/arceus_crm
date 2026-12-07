@@ -27,10 +27,13 @@ export function WaLinkPanel({
   endpoint,
   title = "WhatsApp link status:",
   allowUnlink = false,
+  onStateChange,
 }: {
   endpoint: string;
   title?: string;
   allowUnlink?: boolean;
+  /** told every time the link state is read (e.g. "open" once the QR is scanned) */
+  onStateChange?: (state: string) => void;
 }) {
   const [state, setState] = useState<string | null>(null);
   const [stateError, setStateError] = useState<string | null>(null);
@@ -44,9 +47,11 @@ export function WaLinkPanel({
       const r = await apiFetch<{ state: string; error?: string }>(endpoint);
       setState(r.state);
       setStateError(r.error || null);
+      onStateChange?.(r.state);
       return r.state;
     } catch {
       setState("unknown");
+      onStateChange?.("unknown");
       return "unknown";
     }
   };

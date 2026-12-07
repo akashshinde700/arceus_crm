@@ -40,3 +40,23 @@ hunter/*, leads/scrape*, leads/generate, ai/team*, ai/test, ai/chat (GET + POST:
 | B13 | AI chat history stopped updating after 40 messages; answers could list above their question. | `orderBy asc + take 40` returned the oldest 40; both rows saved with the same timestamp. | Newest 40 shown oldest-first; question saved before answer. Failed AI calls return 502 instead of saving an apology as a reply. | `src/app/api/ai/chat/route.ts`, `AiTeamView.tsx` |
 | B14 | Claude fallback could never answer. | Configured model `claude-3-5-haiku-20241022` was retired (Feb 2026); the key also has no credit. | Retired ids map to `claude-haiku-5-5`; leading assistant turns dropped. Credit must be added by the owner. | `src/lib/ai-router.ts`, `SettingsView.tsx`, `api/hunter` |
 
+
+## Lead types, groups of 400, own-number campaigns (Dec 2026)
+| # | Bug | Root cause | Fix | Files |
+|---|-----|-----------|-----|-------|
+| B15 | AI Team answers took 1-2 min or timed out on the NVIDIA fallback. | The NVIDIA model "thought" for minutes before answering and the reasoning text leaked into replies. | NVIDIA now tries `nemotron-3-ultra` (max 30 s) then `nemotron-3.5-super`, thinking switched off, `<think>` text stripped (also for OpenRouter); stops on 401/403. | `src/lib/ai-router.ts`, `AiHunterView.tsx`, `SettingsView.tsx` |
+| B16 | Follow-ups page flashed an empty "Today" list before the real tab loaded. | The list loaded before the counts that choose the opening tab. | List waits for the counts (skeleton meanwhile). | `FollowUpsView.tsx` |
+| B17 | Campaigns page always warned "WhatsApp sending needs the Evolution API configured" and WhatsApp Center always said "not connected", even when it was set up. | The settings API never returns the key itself (it is masked), so the check `evolutionApiKey && ...` was always false. | Checks `configuredSecrets.evolutionApiKey`. | `CampaignsView.tsx`, `WhatsAppCenterView.tsx` |
+| B18 | Saving the lead form could flip a Lost lead back to Contacted when the lead type was changed in the same save. | Type change on a Lost lead re-approaches it, and the form always sends the status too. | When a save carries both status and type, the status shown in the form wins; the type only labels the lead. A type alone (drawer, row menu, bulk) still re-approaches. | `src/app/api/contacts/[id]/route.ts` |
+| B19 | Campaigns page downloaded 500 leads on every refresh without using them. | Left over from the old client-side count. | Removed; counts come from the server. | `CampaignsView.tsx` |
+| B20 | E2E flakes: two "New Follow-up" buttons, "Inbox" heading matched twice, AI test hit the 60 s test limit. | Ambiguous locators; slow AI provider. | `.first()`, `exact: true`, AI test 120 s. | `tests/e2e/*.spec.ts` |
+
+### New features in the same change
+- **Lead types** (Fresh AI, Google AI, Plant to visit, Potential, Follow up, Quotation, Loan process, Order placed, Lost, Long term planning) replace Hot / Warm / Cold in the Leads page, lead drawer, follow-ups, bulk picker and campaigns. One-time guess for existing leads from TeleCRM tags / source (`dealer` tag is left as "Not set" for a person to decide).
+- **Groups of 400** for all leads and per owner; new leads fill groups that have room; each group shows which campaigns it got, when and by whom, and the next group to send.
+- **Own-number campaigns:** each person's WhatsApp campaign goes out from their own linked number, one campaign per number at a time (others queue), pause on disconnect, callers see only their own campaigns.
+
+### Schema changes (non-destructive, additive only)
+- `Contact`: `category String?`, `categoryAt DateTime?`, `groupNo Int?`, `ownerGroupNo Int?`, `ownerGroupOf String?` + indexes on `category`, `groupNo`, `ownerGroupNo`.
+- `Campaign`: `groupNo Int?`, `groupScope String?`, `audienceLabel String?`, `createdById String?` (relation `CampaignsStarted`, `onDelete: SetNull`), `waInstance String?` + index `(groupScope, groupNo)`.
+- All nullable: `prisma db push` runs without `--accept-data-loss`; no record is deleted or rewritten. The first upkeep run fills type + group numbers (raw SQL, `updatedAt` unchanged).

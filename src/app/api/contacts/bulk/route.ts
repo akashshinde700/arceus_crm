@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getActor, forbidden } from "@/lib/admin";
+import { CATEGORY_LABEL, NO_CATEGORY, categoryUpdate, isLeadCategory, type CategoryFilter } from "@/lib/lead-category";
 
 /**
  * Bulk lead operations from the Leads table.
- * POST { ids: string[], action: "status" | "assign" | "delete", value?, userId? }
+ * POST { ids: string[], action: "status" | "category" | "assign" | "delete", value?, userId? }
  *  - status: value = NEW|CONTACTED|QUALIFIED|CUSTOMER|LOST
  *      (LOST => activates Not-Interested suppression: doNotContact + notInterestedAt)
  *      (leaving LOST => clears suppression)
+ *  - category: value = lead type (lib/lead-category) or NONE; LOST = Not
+ *      interested, another type re-approaches a LOST lead. Callers: own leads only.
  *  - assign: value = TeamMember id
  *  - delete: removes the leads
  */
@@ -52,6 +55,41 @@ export async function POST(req: NextRequest) {
         })),
       });
       return NextResponse.json({ ok: true, updated: ids.length, status });
+    }
+
+    if (action === "category") {
+      const value = String(body.value || "").toUpperCase();
+      if (value !== NO_CATEGORY && !isLeadCategory(value)) {
+        return NextResponse.json({ error: "Invalid lead type" }, { status: 400 });
+      }
+      // callers may only type their own leads
+      const actor = await getActor(req);
+      const leads = await db.contact.findMany({
+        where: { id: { in: ids }, ...(actor.isAdmin ? {} : { assignedToId: actor.userId ?? "__none__" }) },
+        select: { id: true, status: true },
+      });
+      const now = new Date();
+      const lostIds = leads.filter((l) => l.status === "LOST").map((l) => l.id);
+      const liveIds = leads.filter((l) => l.status !== "LOST").map((l) => l.id);
+      const type = value as CategoryFilter;
+      if (lostIds.length) {
+        await db.contact.updateMany({ where: { id: { in: lostIds } }, data: categoryUpdate(type, "LOST", now) });
+      }
+      if (liveIds.length) {
+        await db.contact.updateMany({ where: { id: { in: liveIds } }, data: categoryUpdate(type, "CONTACTED", now) });
+      }
+      const label = type === NO_CATEGORY ? "Not set" : CATEGORY_LABEL[type];
+      if (leads.length) {
+        await db.activity.createMany({
+          data: leads.map((l) => ({
+            type: "STATUS_CHANGE",
+            content: `Lead type set to ${label}${type === "LOST" ? " (Not-Interested - automated outreach stopped)" : ""}`,
+            contactId: l.id,
+            userId: body.userId || null,
+          })),
+        });
+      }
+      return NextResponse.json({ ok: true, updated: leads.length, skipped: ids.length - leads.length, category: type });
     }
 
     if (action === "assign") {

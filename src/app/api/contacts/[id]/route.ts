@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin";
 import { db } from "@/lib/db";
 import { getActor, forbidden } from "@/lib/admin";
+import { CATEGORY_LABEL, NO_CATEGORY, categoryUpdate, isLeadCategory, isStoredCategory, leadCategory, type CategoryFilter } from "@/lib/lead-category";
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -53,11 +54,42 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       data.cooldownNotified = false;
     }
 
+    // --- Lead type (lib/lead-category) ---
+    // Applied only when it differs from what the lead shows now.
+    // Type alone (drawer, row menu): "Lost" marks Not interested and another
+    // type on a Lost lead re-approaches it.
+    // Type + status in one save (the lead form): the status the form shows
+    // wins - the type only labels the lead, it never flips the status back.
+    let typeChangedTo: string | null = null;
+    if ("category" in body) {
+      const raw = body.category === null || body.category === "" ? NO_CATEGORY : String(body.category).toUpperCase();
+      if (raw !== NO_CATEGORY && !isLeadCategory(raw)) {
+        return NextResponse.json({ error: "Invalid lead type" }, { status: 400 });
+      }
+      const value = raw as CategoryFilter;
+      const label = value === NO_CATEGORY ? "Not set" : CATEGORY_LABEL[value];
+      if (typeof data.status !== "string") {
+        if (value !== (leadCategory(prev) ?? NO_CATEGORY)) {
+          Object.assign(data, categoryUpdate(value, prev.status));
+          typeChangedTo = label;
+        }
+      } else if (value !== "LOST" && value !== (isStoredCategory(prev.category) ? prev.category : NO_CATEGORY)) {
+        Object.assign(data, { category: value === NO_CATEGORY ? null : value, categoryAt: new Date() });
+        typeChangedTo = label;
+      }
+      // ("Lost" sent with a status: the status decides, handled above)
+    }
+
     const contact = await db.contact.update({ where: { id }, data, include: { assignedTo: true } });
 
     if (body.status && body.status !== prev.status) {
       await db.activity.create({
         data: { type: "STATUS_CHANGE", content: `Lead status changed to ${body.status} - ${contact.name}`, contactId: id, userId: body.userId || null },
+      });
+    }
+    if (typeChangedTo) {
+      await db.activity.create({
+        data: { type: "STATUS_CHANGE", content: `Lead type set to ${typeChangedTo} - ${contact.name}`, contactId: id, userId: body.userId || null },
       });
     }
     return NextResponse.json(contact);

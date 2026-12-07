@@ -16,7 +16,9 @@ import { apiFetch, useApi, formatMoney, formatDate, formatDateTime, timeAgo, due
 import { useCrmStore } from "@/lib/store";
 import type { Contact } from "@/lib/types";
 import { isMuted } from "@/lib/lead-temp";
-import { ContactAvatar, TempBadge, StatusBadge, SourceBadge, Stars, ScoreBar, FollowUpTypeIcon, STAGE_META, MemberAvatar } from "@/components/crm/shared";
+import { ContactAvatar, StatusBadge, SourceBadge, Stars, ScoreBar, FollowUpTypeIcon, STAGE_META, MemberAvatar, CATEGORY_FILTERS, CATEGORY_META } from "@/components/crm/shared";
+import { NO_CATEGORY, leadCategory, type CategoryFilter } from "@/lib/lead-category";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import {
   Mail,
@@ -62,6 +64,7 @@ export function ContactDetailDrawer() {
   const { toast } = useToast();
   const [note, setNote] = useState("");
   const [savingNote, setSavingNote] = useState(false);
+  const [savingType, setSavingType] = useState(false);
 
   const url = focusContactId ? `/api/contacts/${focusContactId}` : null;
   const { data: contact, refetch, setData } = useApi<Contact & {
@@ -90,6 +93,33 @@ export function ContactDetailDrawer() {
       toast({ title: "Could not add note", variant: "destructive" });
     } finally {
       setSavingNote(false);
+    }
+  };
+
+  // Lead type (lib/lead-category): "Lost" = Not interested; another type on a Lost lead re-approaches it
+  const setType = async (value: CategoryFilter) => {
+    if (!contact || value === (leadCategory(contact) ?? NO_CATEGORY)) return;
+    setSavingType(true);
+    try {
+      await apiFetch(`/api/contacts/${contact.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ category: value, userId: currentUserId }),
+      });
+      toast({
+        title: `Lead type: ${CATEGORY_META[value].label}`,
+        description:
+          value === "LOST"
+            ? "Marked Not interested - WhatsApp / email blocked."
+            : contact.status === "LOST"
+              ? "Back in the pipeline - messaging re-enabled."
+              : undefined,
+      });
+      refetch();
+      bumpDataVersion();
+    } catch (e) {
+      toast({ title: "Could not set the lead type", description: e instanceof Error ? e.message : undefined, variant: "destructive" });
+    } finally {
+      setSavingType(false);
     }
   };
 
@@ -141,9 +171,24 @@ export function ContactDetailDrawer() {
                   </SheetDescription>
                 </div>
                 <div className="flex flex-col items-end gap-1">
-                  <TempBadge contact={contact} />
                   <StatusBadge status={contact.status} />
                 </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-medium text-muted-foreground">Lead type</span>
+                <Select value={leadCategory(contact) ?? NO_CATEGORY} onValueChange={(v) => void setType(v as CategoryFilter)} disabled={savingType}>
+                  <SelectTrigger className="h-8 w-52" aria-label="Lead type">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CATEGORY_FILTERS.map((t) => (
+                      <SelectItem key={t} value={t}>
+                        <span className={`mr-1 inline-block h-2 w-2 rounded-full ${CATEGORY_META[t].dot}`} aria-hidden />
+                        {CATEGORY_META[t].label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               {isMuted(contact) && (
                 <p role="alert" className="rounded-lg bg-rose-600 px-3 py-2 text-xs font-medium text-white dark:bg-rose-500">

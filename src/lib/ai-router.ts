@@ -9,7 +9,7 @@ import ZAI from "z-ai-web-dev-sdk";
  *  2. claude   - Anthropic               (settings.claudeApiKey) model settings.claudeModel (default claude-haiku-5-5)
  *  3. openrouter - openrouter.ai         (settings.openrouterApiKey) free ":free" models
  *  4. gemini   - Google AI Studio        (settings.geminiApiKey) model gemini-2.0-flash (free tier)
- *  5. nvidia   - build.nvidia.com        (settings.nvidiaApiKey) model mistralai/mistral-large-4-1t-a52b (free tier)
+ *  5. nvidia   - build.nvidia.com        (settings.nvidiaApiKey) nemotron-3-ultra, then nemotron-3.5-super (free tier)
  *  6. glm-sdk  - built-in z-ai-web-dev-sdk (always-on final fallback, no key needed)
  *
  * Every call has a timeout; a failing/dead provider never blocks the chain.
@@ -156,19 +156,60 @@ async function callGemini(key: string, messages: AiMessage[], maxTokens: number,
 
 /* ---------------- Provider: NVIDIA NIM (OpenAI compatible) ---------------- */
 
-// live NIM chat model (llama-3.3-70b reached end-of-life on 2026-08-26 -> 410)
-const NVIDIA_MODEL = "mistralai/mistral-large-4-1t-a52b";
+// Live NIM chat models, best first (measured 2026-12-07 on a CRM question:
+// nemotron-3-ultra ~8s, nemotron-3.5-super ~1.5s). mistral-large-4.1 took
+// 50s+ per answer, so chat timed out before it replied; llama-3.3-70b and the
+// other older ids are end-of-life (HTTP 410).
+export const NVIDIA_MODELS = ["nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3.5-super-vl-120b-a12b"] as const;
+// The larger model gets at most this long, so the fast one still has time.
+const NVIDIA_PRIMARY_MS = 30_000;
+
+/**
+ * Remove a reasoning model's thinking from its answer. Some models put it in
+ * the reply as <think>...</think>; a reply that is only unfinished thinking
+ * (cut off by max_tokens) is no answer at all.
+ */
+export function stripReasoning(text: string): string {
+  let out = text.replace(/<think>[\s\S]*?<\/think>/gi, "");
+  const close = out.toLowerCase().lastIndexOf("</think>");
+  if (close !== -1) out = out.slice(close + "</think>".length);
+  if (/^\s*<think>/i.test(out)) return "";
+  return out.trim();
+}
 
 async function callNvidia(key: string, messages: AiMessage[], maxTokens: number, deadline: number): Promise<string> {
-  const res = await postJson(
-    "https://integrate.api.nvidia.com/v1/chat/completions",
-    { Authorization: `Bearer ${key}` },
-    { model: NVIDIA_MODEL, messages, temperature: 0.4, max_tokens: maxTokens },
-    deadline
-  );
-  const content = (res.json as never as { choices?: { message?: { content?: string } }[] })?.choices?.[0]?.message?.content;
-  if (!res.ok || !content) throw new Error(`NVIDIA HTTP ${res.status}: ${res.text.slice(0, 140)}`);
-  return content;
+  let lastErr = "";
+  for (const [i, model] of NVIDIA_MODELS.entries()) {
+    const now = Date.now();
+    let until = deadline;
+    if (i < NVIDIA_MODELS.length - 1) {
+      const share = Math.min(NVIDIA_PRIMARY_MS, deadline - now - MIN_PROVIDER_MS);
+      // not enough time for both: go straight to the fast model
+      if (share < MIN_PROVIDER_MS) continue;
+      until = now + share;
+    }
+    const res = await postJson(
+      "https://integrate.api.nvidia.com/v1/chat/completions",
+      { Authorization: `Bearer ${key}` },
+      // Nemotron models think before answering; with thinking on they spend
+      // all of max_tokens on hidden reasoning and return an empty answer.
+      {
+        model,
+        messages,
+        temperature: 0.4,
+        max_tokens: maxTokens,
+        chat_template_kwargs: { enable_thinking: false, thinking: false },
+      },
+      until
+    );
+    const raw = (res.json as never as { choices?: { message?: { content?: string } }[] })?.choices?.[0]?.message?.content;
+    const content = stripReasoning(raw ?? "");
+    if (res.ok && content) return content;
+    lastErr = `NVIDIA ${model.split("/").pop()} HTTP ${res.status}: ${res.text.slice(0, 120)}`;
+    // a bad key will not work for the other model either
+    if (res.status === 401 || res.status === 403) break;
+  }
+  throw new Error(lastErr || "NVIDIA: no time left");
 }
 
 /* ---------------- Provider: OpenRouter (free ":free" models) ---------------- */
@@ -195,7 +236,9 @@ async function callOpenrouter(key: string, model: string, messages: AiMessage[],
       { model: m, messages, temperature: 0.4, max_tokens: maxTokens },
       deadline
     );
-    const content = (res.json as never as { choices?: { message?: { content?: string } }[] })?.choices?.[0]?.message?.content;
+    const raw = (res.json as never as { choices?: { message?: { content?: string } }[] })?.choices?.[0]?.message?.content;
+    // free models are often reasoning models: never show their thinking
+    const content = stripReasoning(raw ?? "");
     if (res.ok && content) return content;
     lastErr = `OpenRouter ${m} HTTP ${res.status}: ${res.text.slice(0, 120)}`;
     // auth/rejection errors will not improve by switching models; a timeout
@@ -284,7 +327,7 @@ export async function aiChat(messages: AiMessage[], opts?: AiChatOptions): Promi
       ? [{ id: "gemini", label: "Gemini 2.0 Flash", available: true, run: (d: number) => callGemini(settings.geminiApiKey, messages, maxTokens, d) }]
       : []),
     ...(settings?.nvidiaApiKey
-      ? [{ id: "nvidia", label: "NVIDIA mistral-large-4.1", available: true, run: (d: number) => callNvidia(settings.nvidiaApiKey, messages, maxTokens, d) }]
+      ? [{ id: "nvidia", label: "NVIDIA nemotron-3-ultra", available: true, run: (d: number) => callNvidia(settings.nvidiaApiKey, messages, maxTokens, d) }]
       : []),
     { id: "glm-sdk", label: "Built-in GLM (SDK)", available: true, run: (d: number) => callSdk(messages, d) },
   ];

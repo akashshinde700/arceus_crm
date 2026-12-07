@@ -24,6 +24,7 @@ import {
   Radar,
   Megaphone,
   CalendarClock,
+  Tags,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -55,7 +56,12 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -86,9 +92,13 @@ import {
   Stars,
   StatusBadge,
   TEMP_META,
-  TempBadge,
+  CATEGORY_FILTERS,
+  CATEGORY_META,
+  CategoryBadge,
+  LeadTypeChips,
 } from "@/components/crm/shared";
-import { LEAD_TEMPS, leadTemp, type LeadTemp } from "@/lib/lead-temp";
+import { leadTemp } from "@/lib/lead-temp";
+import { LEAD_CATEGORIES, NO_CATEGORY, isStoredCategory, leadCategory, type CategoryFilter } from "@/lib/lead-category";
 import { CONTACT_STATUSES, LEAD_SOURCES, SOURCE_LABELS, type Contact, type Settings, type TeamMember } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { LeadScraperDialog } from "./LeadScraperDialog";
@@ -97,6 +107,20 @@ import { ImportDialog } from "./ImportDialog";
 /* ---------- shared bits ---------- */
 
 const BULK_STATUSES = ["NEW", "CONTACTED", "QUALIFIED", "CUSTOMER"] as const;
+
+/** What a lead shows as its type: Lost / stored type / Not set. */
+const typeOf = (c: Contact): CategoryFilter => leadCategory(c) ?? NO_CATEGORY;
+
+/** Row / card colour: the lead type's stripe; blocked leads keep the red row. */
+function rowTint(c: Contact) {
+  const dead = leadTemp(c) === "DEAD";
+  const meta = CATEGORY_META[typeOf(c)];
+  return {
+    row: dead ? TEMP_META.DEAD.row : "",
+    stripe: dead ? TEMP_META.DEAD.stripe : meta.stripe,
+    card: dead ? TEMP_META.DEAD.card : meta.card,
+  };
+}
 
 function Panel({ className, children, ...props }: React.ComponentProps<"div">) {
   return (
@@ -125,6 +149,8 @@ interface LeadFormState {
   tags: string;
   machineInterest: string;
   notes: string;
+  /** lead type (lib/lead-category); NONE = not set (new leads: guessed from source/tags) */
+  category: string;
 }
 
 const EMPTY_FORM: LeadFormState = {
@@ -143,6 +169,7 @@ const EMPTY_FORM: LeadFormState = {
   tags: "",
   machineInterest: "",
   notes: "",
+  category: NO_CATEGORY,
 };
 
 function LeadFormDialog({
@@ -162,6 +189,8 @@ function LeadFormDialog({
   const currentUserId = useCrmStore((s) => s.currentUserId);
   const isAdmin = useCrmStore((s) => s.isAdmin);
   const [form, setForm] = useState<LeadFormState>(EMPTY_FORM);
+  // the type the lead had when the form opened - only a changed type is sent
+  const initialCategory = useRef<string>(NO_CATEGORY);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -186,9 +215,12 @@ function LeadFormDialog({
           tags: contact.tags ?? "",
           machineInterest: contact.machineInterest ?? "",
           notes: contact.notes ?? "",
+          category: isStoredCategory(contact.category) ? contact.category : NO_CATEGORY,
         });
+        initialCategory.current = isStoredCategory(contact.category) ? contact.category : NO_CATEGORY;
       } else {
         setForm(EMPTY_FORM);
+        initialCategory.current = NO_CATEGORY;
       }
     }, 0);
     return () => clearTimeout(t);
@@ -221,6 +253,8 @@ function LeadFormDialog({
       tags: form.tags.trim(),
       machineInterest: form.machineInterest.trim() || null,
       notes: form.notes.trim() || null,
+      // lead type: only when picked/changed here (new leads without one get a guess)
+      ...(form.category !== initialCategory.current ? { category: form.category } : {}),
       // only an admin (re)assigns; the API keeps non-admin leads with their creator
       ...(isAdmin ? { assignedToId: form.owner || null } : {}),
       userId: currentUserId,
@@ -343,6 +377,23 @@ function LeadFormDialog({
                 {CONTACT_STATUSES.map((st) => (
                   <SelectItem key={st} value={st}>
                     {st.charAt(0) + st.slice(1).toLowerCase()}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label>Lead type</Label>
+            <Select value={form.category} onValueChange={(v) => update("category", v)}>
+              <SelectTrigger className={inputCls} aria-label="Lead type">
+                <SelectValue placeholder="Select lead type" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NO_CATEGORY}>{contact ? "Not set" : "Auto (from source / tags)"}</SelectItem>
+                {LEAD_CATEGORIES.filter((c) => c !== "LOST").map((c) => (
+                  <SelectItem key={c} value={c}>
+                    <span className={cn("mr-1 inline-block h-2 w-2 rounded-full", CATEGORY_META[c].dot)} aria-hidden />
+                    {CATEGORY_META[c].label}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -876,11 +927,13 @@ function LeadActionsMenu({
   onEdit,
   onDelete,
   onForward,
+  onSetType,
 }: {
   contact: Contact;
   onEdit: (c: Contact) => void;
   onDelete: (c: Contact) => void;
   onForward: (c: Contact) => void;
+  onSetType: (c: Contact, type: CategoryFilter) => void;
 }) {
   const openComposeEmail = useCrmStore((s) => s.openComposeEmail);
   const openWhatsApp = useCrmStore((s) => s.openWhatsApp);
@@ -932,6 +985,24 @@ function LeadActionsMenu({
             <UserPlus className="h-4 w-4" /> Forward to team...
           </DropdownMenuItem>
         )}
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            <Tags className="h-4 w-4" /> Lead type: {CATEGORY_META[typeOf(contact)].label}
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="w-52">
+            <DropdownMenuRadioGroup
+              value={typeOf(contact)}
+              onValueChange={(v) => v !== typeOf(contact) && onSetType(contact, v as CategoryFilter)}
+            >
+              {CATEGORY_FILTERS.map((t) => (
+                <DropdownMenuRadioItem key={t} value={t}>
+                  <span className={cn("h-2 w-2 shrink-0 rounded-full", CATEGORY_META[t].dot)} aria-hidden />
+                  {CATEGORY_META[t].label}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => onEdit(contact)}>
           <Pencil className="h-4 w-4" /> Edit
@@ -961,7 +1032,7 @@ export function LeadsView() {
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [sourceFilter, setSourceFilter] = useState("ALL");
   const [ownerFilter, setOwnerFilterRaw] = useState("ALL");
-  const [tempFilter, setTempFilter] = useState<LeadTemp | "ALL">("ALL");
+  const [typeFilter, setTypeFilter] = useState<CategoryFilter[]>([]);
   // Callers open on "My leads"; admins on everyone. Once the user picks an
   // owner themselves we never override it.
   const ownerTouched = useRef(false);
@@ -982,7 +1053,7 @@ export function LeadsView() {
     if (sourceFilter !== "ALL") q.set("source", sourceFilter);
     if (ownerFilter !== "ALL") q.set("assignedTo", ownerFilter);
     if (withStatus && statusFilter !== "ALL") q.set("status", statusFilter);
-    if (withStatus && tempFilter !== "ALL") q.set("temp", tempFilter);
+    if (withStatus && typeFilter.length) q.set("category", typeFilter.join(","));
     return q.toString();
   };
   // Pagination + sort. The page resets to 1 whenever filters/sort/size change
@@ -1003,6 +1074,7 @@ export function LeadsView() {
     byStatus: Record<string, number>;
     byTemp?: Record<string, number>;
     byOwner?: Record<string, number>;
+    byCategory?: Record<string, number>;
   }>(
     `/api/contacts?summary=1&${filterQs(true)}`,
     [dataVersion]
@@ -1023,6 +1095,7 @@ export function LeadsView() {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [statusSelectKey, setStatusSelectKey] = useState(0);
   const [assignSelectKey, setAssignSelectKey] = useState(0);
+  const [typeSelectKey, setTypeSelectKey] = useState(0);
   const [forwardOpen, setForwardOpen] = useState(false);
   const [forwardIds, setForwardIds] = useState<string[]>([]);
   const [reapproachingId, setReapproachingId] = useState<string | null>(null);
@@ -1129,6 +1202,50 @@ export function LeadsView() {
     await contacts.refetch();
   }
 
+  async function handleBulkType(value: CategoryFilter) {
+    if (selectedIds.size === 0) return;
+    const n = selectedIds.size;
+    const ok = await runBulk({ ids: [...selectedIds], action: "category", value, userId: currentUserId });
+    if (!ok) return;
+    toast({
+      title: `${n} lead${n === 1 ? "" : "s"} updated`,
+      description:
+        value === "LOST"
+          ? "Lead type set to Lost - WhatsApp / email to them is now blocked."
+          : `Lead type set to ${CATEGORY_META[value].label}.`,
+    });
+    clearSelection();
+    bumpDataVersion();
+    await contacts.refetch();
+  }
+
+  /** Row menu: one lead's type (Lost = Not interested; a type on a Lost lead re-approaches it). */
+  async function handleSetType(c: Contact, value: CategoryFilter) {
+    try {
+      await apiFetch(`/api/contacts/${c.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ category: value, userId: currentUserId }),
+      });
+      toast({
+        title: `Lead type: ${CATEGORY_META[value].label}`,
+        description:
+          value === "LOST"
+            ? `${c.name} marked Not interested - messaging blocked.`
+            : c.status === "LOST"
+              ? `${c.name} is back in the pipeline - messaging re-enabled.`
+              : `${c.name} updated.`,
+      });
+      bumpDataVersion();
+      await contacts.refetch();
+    } catch (e) {
+      toast({
+        title: "Could not set the lead type",
+        description: e instanceof Error ? e.message : "Please try again.",
+        variant: "destructive",
+      });
+    }
+  }
+
   async function handleBulkNotInterested() {
     if (selectedIds.size === 0) return;
     const n = selectedIds.size;
@@ -1183,7 +1300,7 @@ export function LeadsView() {
     setStatusFilter("ALL");
     setSourceFilter("ALL");
     setOwnerFilter("ALL");
-    setTempFilter("ALL");
+    setTypeFilter([]);
   }
 
   function openAdd() {
@@ -1290,6 +1407,29 @@ export function LeadsView() {
           {BULK_STATUSES.map((st) => (
             <SelectItem key={st} value={st}>
               {st.charAt(0) + st.slice(1).toLowerCase()}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Select
+        key={`bulk-type-${typeSelectKey}`}
+        onValueChange={(v) => {
+          setTypeSelectKey((k) => k + 1);
+          void handleBulkType(v as CategoryFilter);
+        }}
+      >
+        <SelectTrigger
+          className="h-11 w-[150px] md:h-9"
+          aria-label="Set lead type for selected leads"
+          disabled={bulkBusy}
+        >
+          <SelectValue placeholder="Set lead type" />
+        </SelectTrigger>
+        <SelectContent>
+          {CATEGORY_FILTERS.map((t) => (
+            <SelectItem key={t} value={t}>
+              <span className={cn("mr-1 inline-block h-2 w-2 rounded-full", CATEGORY_META[t].dot)} aria-hidden />
+              {CATEGORY_META[t].label}
             </SelectItem>
           ))}
         </SelectContent>
@@ -1428,7 +1568,7 @@ export function LeadsView() {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="temp">Sort: Hot first</SelectItem>
+            <SelectItem value="temp">Sort: Priority first</SelectItem>
             <SelectItem value="updated">Sort: Recently updated</SelectItem>
           </SelectContent>
         </Select>
@@ -1487,33 +1627,10 @@ export function LeadsView() {
         </button>
       </div>
 
-      {/* Lead type (temperature) chips - colour legend + filter */}
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by lead type">
+      {/* Lead type chips - Fresh AI ... Long term planning (colour legend + filter) */}
+      <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-medium text-muted-foreground">Lead type:</span>
-        {LEAD_TEMPS.map((t) => {
-          const meta = TEMP_META[t];
-          return (
-            <button
-              key={t}
-              type="button"
-              title={meta.hint}
-              aria-pressed={tempFilter === t}
-              onClick={() => setTempFilter((prev) => (prev === t ? "ALL" : t))}
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors",
-                tempFilter === t ? "border-foreground/30 bg-accent ring-1 ring-foreground/10" : "bg-card hover:bg-accent"
-              )}
-            >
-              <TempBadge temp={t} />
-              <span className="font-semibold tabular-nums">{summary.data?.byTemp?.[t] ?? 0}</span>
-            </button>
-          );
-        })}
-        {tempFilter !== "ALL" && (
-          <button type="button" onClick={() => setTempFilter("ALL")} className="text-xs text-muted-foreground underline-offset-2 hover:underline">
-            Show all types
-          </button>
-        )}
+        <LeadTypeChips value={typeFilter} onChange={setTypeFilter} counts={summary.data?.byCategory} label="Filter by lead type" />
       </div>
 
       {/* Leads per person - admins see the whole team's load at a glance */}
@@ -1554,7 +1671,7 @@ export function LeadsView() {
         </div>
       )}
 
-      {(statusFilter === "LOST" || tempFilter === "DEAD") && (
+      {(statusFilter === "LOST" || typeFilter.includes("LOST")) && (
         <div className="flex items-start gap-2 rounded-lg bg-rose-50 p-3 text-xs text-rose-800 ring-1 ring-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:ring-rose-500/30">
           <BellOff className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <p>
@@ -1582,7 +1699,7 @@ export function LeadsView() {
           </div>
         </>
       ) : filtered.length === 0 ? (
-        allContacts.length === 0 && !search.trim() && statusFilter === "ALL" && sourceFilter === "ALL" && ownerFilter === "ALL" ? (
+        allContacts.length === 0 && !search.trim() && statusFilter === "ALL" && sourceFilter === "ALL" && ownerFilter === "ALL" && typeFilter.length === 0 ? (
           <EmptyState
             icon={Users}
             title="No leads yet"
@@ -1643,11 +1760,11 @@ export function LeadsView() {
                   {filtered.map((c) => (
                     <TableRow
                       key={c.id}
-                      className={cn("cursor-pointer", TEMP_META[leadTemp(c)].row)}
+                      className={cn("cursor-pointer", rowTint(c).row)}
                       onClick={() => openContact(c.id)}
                     >
                       <TableCell
-                        className={cn("w-10 pl-4 sm:pl-6", TEMP_META[leadTemp(c)].stripe)}
+                        className={cn("w-10 pl-4 sm:pl-6", rowTint(c).stripe)}
                         onClick={(e) => e.stopPropagation()}
                       >
                         <Checkbox
@@ -1662,7 +1779,7 @@ export function LeadsView() {
                           <div className="min-w-0">
                             <p className="flex items-center gap-1.5">
                               <span className="truncate font-medium">{c.name}</span>
-                              <TempBadge contact={c} className="shrink-0 px-1.5 py-0 text-[10px]" />
+                              <CategoryBadge contact={c} className="shrink-0 px-1.5 py-0 text-[10px]" />
                             </p>
                             <p className="truncate text-xs text-muted-foreground">
                               {[c.company, c.position].filter(Boolean).join(" · ") || "No company"}
@@ -1744,6 +1861,7 @@ export function LeadsView() {
                           onEdit={openEdit}
                           onDelete={setDeleteTarget}
                           onForward={(lead) => openForward([lead.id])}
+                          onSetType={(lead, t) => void handleSetType(lead, t)}
                         />
                       </TableCell>
                     </TableRow>
@@ -1769,7 +1887,7 @@ export function LeadsView() {
                 }}
                 className={cn(
                   "cursor-pointer rounded-xl border bg-card p-4 shadow-sm transition-colors hover:bg-accent/60",
-                  TEMP_META[leadTemp(c)].card
+                  rowTint(c).card
                 )}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -1798,11 +1916,12 @@ export function LeadsView() {
                       onEdit={openEdit}
                       onDelete={setDeleteTarget}
                       onForward={(lead) => openForward([lead.id])}
+                      onSetType={(lead, t) => void handleSetType(lead, t)}
                     />
                   </div>
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <TempBadge contact={c} />
+                  <CategoryBadge contact={c} />
                   <StatusBadge status={c.status} />
                   <SourceBadge source={c.source} />
                   {c.status === "LOST" && (

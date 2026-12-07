@@ -28,6 +28,7 @@ model TeamMember {
   whatsappLogs  WhatsAppLog[] @relation("WhatsappSentBy")
   conversations Conversation[] @relation("ConversationAssignee")
   scrapeJobs    ScrapeJob[]   @relation("ScrapeJobs")
+  campaignsStarted Campaign[] @relation("CampaignsStarted")
 }
 
 // Leads / Contacts
@@ -67,8 +68,21 @@ model Contact {
   conversations    Conversation[]
   client           ClientProfile?  @relation(fields: [clientId], references: [id], onDelete: SetNull)
   clientId         String? // set when this contact is a prospect hunted FOR a client
+  // Lead type the sales team works by (see lib/lead-category.ts): FRESH_AI |
+  // GOOGLE_AI | PLANT_VISIT | POTENTIAL | FOLLOW_UP | QUOTATION | LOAN_PROCESS |
+  // ORDER_PLACED | LONG_TERM. "Lost" is status LOST and is never stored here.
+  category         String?
+  categoryAt       DateTime? // when the lead type was set (by a person or the auto-classifier)
+  // Campaign groups of 400 leads (see lib/lead-groups.ts)
+  groupNo          Int? // group among ALL leads
+  ownerGroupNo     Int? // group among the owner's own leads
+  ownerGroupOf     String? // owner that ownerGroupNo was given for; regrouped when the owner changes
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
+
+  @@index([category])
+  @@index([groupNo])
+  @@index([ownerGroupNo])
 }
 
 // Deals in the sales pipeline
@@ -228,9 +242,20 @@ model Campaign {
   failed      Int               @default(0)
   skipped     Int               @default(0)
   replies     Int               @default(0) // inbound replies detected after this campaign went out
+  // Who it went to and who started it (shown in campaign history)
+  groupNo       Int? // lead group of 400 it was sent to (see lib/lead-groups.ts)
+  groupScope    String? // whose leads: ALL | team member id | UNASSIGNED
+  audienceLabel String? // e.g. "Group 5 · All leads · Follow up"
+  createdById   String?
+  createdBy     TeamMember?       @relation("CampaignsStarted", fields: [createdById], references: [id], onDelete: SetNull)
+  // WhatsApp number (Evolution instance) it goes out from: the starter's own
+  // number. Null = old routing (lead owner's number, else the company number).
+  waInstance    String?
   createdAt   DateTime          @default(now())
   completedAt DateTime?
   messages    CampaignMessage[]
+
+  @@index([groupScope, groupNo])
 }
 
 // Per-recipient delivery record of a campaign
@@ -538,7 +563,7 @@ model Settings {
   glmApiKey                 String  @default("") // Zhipu GLM open.bigmodel.cn (glm-4-flash is free tier)
   glmModel                  String  @default("glm-4-flash") // model used with the GLM key
   geminiApiKey              String  @default("") // Google AI Studio (gemini-2.0-flash free tier)
-  nvidiaApiKey              String  @default("") // build.nvidia.com (mistral-large-4-1 free tier)
+  nvidiaApiKey              String  @default("") // build.nvidia.com (nemotron free tier)
   openrouterApiKey          String  @default("") // openrouter.ai (free ":free" models)
   openrouterModel           String  @default("") // preferred OpenRouter model id (default: a live :free model)
   claudeApiKey              String  @default("") // Anthropic console (claude-3-5-haiku)

@@ -1,7 +1,8 @@
 import { db } from "@/lib/db";
 import { sendViaSmtp, smtpConfigured } from "@/lib/mailer";
-import { sendWaText, sendWaMedia, waConfigured, guessMediaType, type EvolutionSettings } from "@/lib/evolution";
-import { pickSender } from "@/lib/wa-instances";
+import { sendWaText, sendWaMedia, waConfigured, guessMediaType, cachedWaState, type EvolutionSettings } from "@/lib/evolution";
+import { pickSender, withInstance } from "@/lib/wa-instances";
+import { campaignAhead } from "@/lib/campaign-sender";
 import { inSendWindow } from "@/lib/autopilot-health";
 import { resolveSafeAttachmentPath } from "@/lib/security";
 
@@ -112,6 +113,18 @@ export async function resumeCampaigns(): Promise<number> {
   return resumed;
 }
 
+async function pauseForUnlinkedNumber(campaignId: string, name: string, state: string): Promise<void> {
+  await db.campaign.update({ where: { id: campaignId }, data: { status: "PAUSED" } });
+  await db.notification.create({
+    data: {
+      type: "SYSTEM",
+      title: `Campaign paused: ${name}`,
+      body: `The WhatsApp number it sends from is disconnected (${state}). Reconnect it in WhatsApp > My WhatsApp, then press Resume - the remaining leads are still waiting.`,
+    },
+  });
+  console.warn(`[campaign-queue] paused ${campaignId}: sender number ${state}`);
+}
+
 async function markCompletedIfDone(campaignId: string): Promise<void> {
   const pending = await db.campaignMessage.count({ where: { campaignId, status: "PENDING" } });
   if (pending === 0) {
@@ -123,6 +136,10 @@ async function processCampaign(campaignId: string): Promise<void> {
   for (;;) {
     const campaign = await db.campaign.findUnique({ where: { id: campaignId } });
     if (!campaign || campaign.status !== "RUNNING") return;
+    // One campaign per WhatsApp number at a time (two would double its send
+    // rate): wait for the older one on this number to end - the scheduler
+    // re-kicks this campaign every minute.
+    if (campaign.channel === "WHATSAPP" && !campaign.system && (await campaignAhead(campaign))) return;
 
     const next = await db.campaignMessage.findFirst({
       where: { campaignId, status: "PENDING" },
@@ -193,8 +210,20 @@ async function processCampaign(campaignId: string): Promise<void> {
         error = "Evolution API not configured - add WhatsApp gateway in Settings";
       } else {
         const mediaUrl = campaign.mediaUrl?.trim() ? absUrl(campaign.mediaUrl.trim(), origin) : undefined;
-        // each lead hears from its owner's own number when linked (spreads load across numbers)
-        const sender = await pickSender(settings as unknown as EvolutionSettings, { contactId: contact?.id });
+        let sender: EvolutionSettings;
+        if (campaign.waInstance) {
+          // a person's campaign goes out from THEIR number only; if it got
+          // unlinked, pause (the leads stay pending) instead of failing them all
+          sender = withInstance(settings as unknown as EvolutionSettings, campaign.waInstance);
+          const state = await cachedWaState(sender);
+          if (state && state !== "open") {
+            await pauseForUnlinkedNumber(campaign.id, campaign.name, state);
+            return;
+          }
+        } else {
+          // each lead hears from its owner's own number when linked (spreads load across numbers)
+          sender = await pickSender(settings as unknown as EvolutionSettings, { contactId: contact?.id });
+        }
         const res = mediaUrl
           ? await sendWaMedia(sender, target, mediaUrl, rendered)
           : await sendWaText(sender, target, rendered);

@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import {
   AlertTriangle,
   Bot,
   Clock,
   Eye,
+  Hourglass,
   Info,
+  Layers,
   Loader2,
   Mail,
   Megaphone,
@@ -17,13 +19,24 @@ import {
   Send,
   ShieldAlert,
   Sparkles,
+  UserRound,
   Users,
   XCircle,
   Zap,
 } from "lucide-react";
 
-import { EmptyState, PageHeader } from "@/components/crm/shared";
-import { AudienceModeTabs, ContactPicker, MAX_RECIPIENTS, SENDABLE_STATUSES, useAudienceCount, type AudienceMode } from "@/components/crm/AudiencePicker";
+import { EmptyState, LeadTypeChips, PageHeader } from "@/components/crm/shared";
+import { AudienceModeTabs, ContactPicker, MAX_RECIPIENTS, SENDABLE_STATUSES, type AudienceMode } from "@/components/crm/AudiencePicker";
+import {
+  GroupList,
+  OwnerSelect,
+  SenderCard,
+  defaultAudience,
+  useAudienceSummary,
+  useDebouncedValue,
+  useLeadGroups,
+  type AudienceFilter,
+} from "@/components/crm/CampaignAudience";
 import { AttachmentPicker, MediaPicker, type EmailAttachment } from "@/components/crm/MediaPicker";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -55,16 +68,17 @@ import { useToast } from "@/hooks/use-toast";
 import { apiFetch, timeAgo, useApi } from "@/lib/crm-client";
 import { useCrmStore } from "@/lib/store";
 import { CONTACT_STATUSES, LEAD_SOURCES, SOURCE_LABELS } from "@/lib/types";
-import type { Campaign, Contact, Settings } from "@/lib/types";
+import type { Campaign, Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Channel = "EMAIL" | "WHATSAPP";
 type CampaignAction = "pause" | "resume" | "cancel" | "retry-failed";
-type HistoryTab = "all" | "active" | "done";
+type HistoryTab = "all" | "active" | "done" | "groups";
 
 interface CampaignCreateResponse extends Campaign {
   preview: string;
   note: string;
+  sender?: string;
 }
 
 interface CampaignActionResponse extends Campaign {
@@ -207,6 +221,16 @@ function CampaignRow({
 }) {
   const Icon = campaign.channel === "WHATSAPP" ? MessageCircle : Mail;
   const pct = campaign.total > 0 ? Math.round((campaign.sent / campaign.total) * 100) : 0;
+  const queued = campaign.status === "RUNNING" && Boolean(campaign.waitingFor);
+  // older campaigns (before own-number sending) carry neither field: no label
+  const sender =
+    campaign.channel !== "WHATSAPP" || campaign.system
+      ? null
+      : campaign.waInstance
+        ? "From own WhatsApp number"
+        : campaign.createdById
+          ? "From company WhatsApp number"
+          : null;
 
   return (
     <li className="flex items-start gap-3 p-3 sm:p-4">
@@ -232,10 +256,40 @@ function CampaignRow({
               Auto
             </Badge>
           )}
-          <Badge variant="outline" className={cn("font-medium", CAMPAIGN_STATUS_META[campaign.status])}>
-            {campaign.status}
-          </Badge>
+          {queued ? (
+            <Badge variant="outline" className="border-transparent bg-sky-100 font-medium text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
+              <Hourglass className="h-3 w-3" />
+              QUEUED
+            </Badge>
+          ) : (
+            <Badge variant="outline" className={cn("font-medium", CAMPAIGN_STATUS_META[campaign.status])}>
+              {campaign.status}
+            </Badge>
+          )}
         </div>
+
+        {(campaign.audienceLabel || campaign.createdBy || sender) && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
+            {campaign.audienceLabel && (
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <Layers className="h-3 w-3 shrink-0 text-emerald-600" />
+                <span className="truncate">{campaign.audienceLabel}</span>
+              </span>
+            )}
+            {campaign.createdBy && (
+              <span className="inline-flex items-center gap-1">
+                <UserRound className="h-3 w-3 shrink-0" />
+                by {campaign.createdBy.name}
+              </span>
+            )}
+            {sender && <span>{sender}</span>}
+          </div>
+        )}
+        {queued && (
+          <p className="text-[11px] font-medium text-sky-700 dark:text-sky-300">
+            Waiting - starts by itself after &ldquo;{campaign.waitingFor!.name}&rdquo; finishes (one campaign at a time per WhatsApp number).
+          </p>
+        )}
 
         <div className="flex items-center gap-2">
           <Progress
@@ -344,15 +398,13 @@ export function CampaignsView() {
   const campaignPresetIds = useCrmStore((s) => s.campaignPresetIds);
   const clearCampaignPreset = useCrmStore((s) => s.clearCampaignPreset);
 
-  const contactsApi = useApi<Contact[]>("/api/contacts", [dataVersion]);
+  // (counts come from the server - no need to load 500 leads into this page)
   const campaignsApi = useApi<Campaign[]>("/api/campaigns?limit=30", [dataVersion]);
   const settingsApi = useApi<Settings>("/api/settings");
 
-  const { data: contactsData, refetch: refetchContacts } = contactsApi;
   const { data: campaignsData, loading: campaignsLoading, error: campaignsError, refetch: refetchCampaigns } =
     campaignsApi;
 
-  const contacts = contactsData ?? [];
   const campaigns = useMemo(
     () =>
       [...(campaignsData ?? [])].sort(
@@ -366,8 +418,11 @@ export function CampaignsView() {
   const waMax = settings?.waDelayMaxSec ?? 120;
   const emMin = settings?.emailDelayMinSec ?? 3;
   const emMax = settings?.emailDelayMaxSec ?? 10;
+  // the API never returns the key itself, only whether one is saved
   const evolutionConnected = Boolean(
-    settings?.evolutionApiUrl && settings.evolutionApiKey && settings.evolutionInstance
+    settings?.evolutionApiUrl &&
+      (settings.evolutionApiKey || settings.configuredSecrets?.evolutionApiKey) &&
+      settings.evolutionInstance
   );
 
   // Create-campaign form state
@@ -377,6 +432,11 @@ export function CampaignsView() {
   const [source, setSource] = useState("all");
   const [tag, setTag] = useState("");
   const [audienceMode, setAudienceMode] = useState<AudienceMode>("filter");
+  const isAdmin = useCrmStore((s) => s.isAdmin);
+  // whose leads / lead types / group of 400 (all + filter modes)
+  const [audience, setAudience] = useState<AudienceFilter>(() => defaultAudience(isAdmin));
+  const [senderReady, setSenderReady] = useState(false);
+  const onSender = useCallback((ready: boolean) => setSenderReady(ready), []);
   const [pickedIds, setPickedIds] = useState<string[]>([]);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
@@ -396,7 +456,16 @@ export function CampaignsView() {
 
   // Automations
   const [runningAutomations, setRunningAutomations] = useState(false);
-  const isAdmin = useCrmStore((s) => s.isAdmin);
+
+  // the role is known a moment after first paint: admins start on All leads, callers on their own
+  useEffect(() => {
+    setAudience((a) => {
+      const scope = defaultAudience(isAdmin).scope;
+      if (!isAdmin && a.scope === "me") return a;
+      if (isAdmin && a.scope !== "me") return a;
+      return { ...a, scope, groupNo: null };
+    });
+  }, [isAdmin]);
 
   // Leads picked on the Leads page arrive as a "Select contacts" audience.
   useEffect(() => {
@@ -409,21 +478,49 @@ export function CampaignsView() {
   /* ---------------------------- audience estimate --------------------------- */
 
   // Counted on the server over ALL leads (the browser only holds the newest page)
-  const serverCount = useAudienceCount(
-    channel,
-    audienceMode === "selected"
-      ? null
-      : audienceMode === "all"
-        ? { statuses: SENDABLE_STATUSES }
-        : { statuses, source, tag }
-  );
+  const listMode = audienceMode !== "selected";
+  const debouncedTag = useDebouncedValue(tag.trim());
+  const filterExtra = useMemo((): Record<string, string> => {
+    if (audienceMode !== "filter") return { status: SENDABLE_STATUSES.join(",") };
+    return { status: statuses.join(","), source: source !== "all" ? source : "", tag: debouncedTag };
+  }, [audienceMode, statuses, source, debouncedTag]);
+  // Filter mode with no status ticked = nobody (no request)
+  const noStatus = audienceMode === "filter" && statuses.length === 0;
+  const summary = useAudienceSummary(channel, listMode && !noStatus ? audience : null, filterExtra);
+  const groupsApi = useLeadGroups(channel, audience.scope, audience.categories, listMode && !noStatus, [dataVersion], filterExtra);
+  const groups = listMode && !noStatus ? groupsApi.data : null;
+  const serverCount = summary.total;
   const audienceCount = audienceMode === "selected" ? pickedIds.length : serverCount ?? 0;
+  const counting = listMode && serverCount === null;
 
+  // more leads than one campaign may carry: start on the suggested group
+  // (only from groups of the scope + channel on screen, not a stale answer)
+  useEffect(() => {
+    if (!groups || audience.groupNo !== null || groups.totals.ready <= MAX_RECIPIENTS || groups.next === null) return;
+    if (groups.channel !== channel || (groups.scope !== audience.scope && audience.scope !== "me")) return;
+    const next = groups.next;
+    setAudience((a) => (a.groupNo === null ? { ...a, groupNo: next } : a));
+  }, [groups, audience.groupNo, audience.scope, channel]);
+
+  // "By group" tab: every group of the scope (all lead types) with its campaigns
+  const overview = useLeadGroups(channel, audience.scope, [], historyTab === "groups", [dataVersion]);
+
+  /** "Use" on a group in the By group tab: point the New campaign form at it. */
+  function sendToGroup(no: number) {
+    if (audienceMode === "selected") setAudienceMode("all");
+    setAudience((a) => ({ ...a, groupNo: no }));
+    document.getElementById("campaign-composer")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    toast({ title: `Group ${no} selected`, description: "Write the message in New campaign and send." });
+  }
+
+  const tagSettled = audienceMode !== "filter" || debouncedTag === tag.trim();
   const canSend =
     audienceCount > 0 &&
     audienceCount <= MAX_RECIPIENTS &&
+    !counting &&
+    tagSettled &&
     body.trim().length > 0 &&
-    (channel === "EMAIL" ? subject.trim().length > 0 : true) &&
+    (channel === "EMAIL" ? subject.trim().length > 0 : senderReady) &&
     !sending;
 
   const anyRunning = useMemo(() => campaigns.some((c) => c.status === "RUNNING"), [campaigns]);
@@ -492,12 +589,20 @@ export function CampaignsView() {
           audience:
             audienceMode === "selected"
               ? { contactIds: pickedIds }
-              : audienceMode === "all"
-                ? { statuses: SENDABLE_STATUSES }
-                : { statuses, sources: source !== "all" ? [source] : undefined, tag: tag.trim() || undefined },
+              : {
+                  scope: audience.scope,
+                  categories: audience.categories,
+                  groupNo: audience.groupNo ?? undefined,
+                  ...(audienceMode === "all"
+                    ? { statuses: SENDABLE_STATUSES }
+                    : { statuses, sources: source !== "all" ? [source] : undefined, tag: tag.trim() || undefined }),
+                },
         }),
       });
-      toast({ title: "Campaign started", description: resp.note });
+      toast({
+        title: resp.waitingFor ? `Campaign queued - ${resp.total} leads` : `Campaign started - ${resp.total} leads`,
+        description: resp.note,
+      });
       setName("");
       setSubject("");
       setBody("");
@@ -506,7 +611,11 @@ export function CampaignsView() {
       setTag("");
       setPickedIds([]);
       await refetchCampaigns();
-      await refetchContacts();
+      if (audienceMode !== "selected") {
+        // that group is done: suggest the next one from fresh numbers
+        await groupsApi.refetch();
+        setAudience((a) => ({ ...a, groupNo: null }));
+      }
       bumpDataVersion();
     } catch (e) {
       toast({
@@ -644,7 +753,7 @@ export function CampaignsView() {
 
       <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-5">
         {/* ------------------------------ LEFT: create ------------------------------ */}
-        <Card className="gap-4 p-4 sm:gap-5 sm:p-6 lg:col-span-2">
+        <Card id="campaign-composer" className="scroll-mt-4 gap-4 p-4 sm:gap-5 sm:p-6 lg:col-span-2">
           <div>
             <CardTitle className="flex items-center gap-2">
               <Megaphone className="h-4 w-4 text-emerald-600" />
@@ -692,6 +801,14 @@ export function CampaignsView() {
             </div>
           </div>
 
+          {/* Sending number (WhatsApp goes out from the starter's own number) */}
+          {channel === "WHATSAPP" && (
+            <div className="space-y-1.5">
+              <Label>Sends from</Label>
+              <SenderCard onReady={onSender} />
+            </div>
+          )}
+
           {/* Name */}
           <div className="space-y-1.5">
             <Label htmlFor="campaign-name">Campaign name (optional)</Label>
@@ -716,11 +833,31 @@ export function CampaignsView() {
                 className="border-transparent bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
               >
                 <Users className="h-3 w-3" />
-                {audienceMode !== "selected" && serverCount === null ? "Counting..." : `Will send to ${audienceCount} leads`}
+                {counting ? "Counting..." : `Will send to ${audienceCount} leads`}
               </Badge>
             </div>
             {audienceMode === "selected" && (
               <ContactPicker channel={channel} selectedIds={pickedIds} onChange={setPickedIds} />
+            )}
+            {listMode && (
+              <>
+                <OwnerSelect
+                  id="campaign-owner"
+                  channel={channel}
+                  value={audience.scope}
+                  onChange={(scope) => setAudience({ ...audience, scope, groupNo: null })}
+                />
+                <div className="space-y-1.5">
+                  <Label>Lead type</Label>
+                  <LeadTypeChips
+                    value={audience.categories}
+                    onChange={(categories) => setAudience({ ...audience, categories })}
+                    counts={summary.byCategory}
+                    sending
+                    label="Lead type"
+                  />
+                </div>
+              </>
             )}
             {audienceMode === "filter" && (
             <>
@@ -764,11 +901,26 @@ export function CampaignsView() {
             </div>
             </>
             )}
+            {listMode && (
+              <div className="space-y-1.5">
+                <Label className="flex items-center gap-1.5">
+                  <Layers className="h-3.5 w-3.5 text-emerald-600" />
+                  Group (400 leads each)
+                </Label>
+                <GroupList
+                  data={groups}
+                  loading={groupsApi.loading}
+                  value={audience.groupNo}
+                  onPick={(groupNo) => setAudience({ ...audience, groupNo })}
+                  wholeCount={groups ? groups.totals.ready : null}
+                />
+              </div>
+            )}
             <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
               <ShieldAlert className="mt-0.5 h-3 w-3 shrink-0 text-amber-600 dark:text-amber-400" />
               Not-Interested leads are always excluded automatically.
             </p>
-            {audienceCount === 0 && (
+            {!counting && audienceCount === 0 && (
               <p className="flex items-start gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 No leads in this audience - adjust the filters or pick contacts.
@@ -777,7 +929,8 @@ export function CampaignsView() {
             {audienceCount > MAX_RECIPIENTS && (
               <p className="flex items-start gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                {audienceCount} leads exceed the {MAX_RECIPIENTS}-per-campaign limit (protects your WhatsApp number from a ban) - use Filter or Select contacts to send in smaller batches.
+                {audienceCount} leads exceed the {MAX_RECIPIENTS}-per-campaign limit (protects your WhatsApp number from a ban) -{" "}
+                {listMode ? "pick a group of 400 above, or narrow the lead type." : "select fewer contacts."}
               </p>
             )}
           </div>
@@ -883,7 +1036,7 @@ export function CampaignsView() {
                 : `Random ${emMin}-${emMax}s between emails - spam filters stay calm and your domain stays warm.`}
             </AlertDescription>
           </Alert>
-          {channel === "WHATSAPP" && !evolutionConnected && (
+          {channel === "WHATSAPP" && settings && !evolutionConnected && (
             <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs font-medium text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               WhatsApp sending needs the Evolution API configured in Settings first - without it WhatsApp
@@ -940,11 +1093,27 @@ export function CampaignsView() {
                 <TabsTrigger value="done" className="px-3 text-xs">
                   Done
                 </TabsTrigger>
+                <TabsTrigger value="groups" className="gap-1 px-3 text-xs">
+                  <Layers className="h-3 w-3" />
+                  By group
+                </TabsTrigger>
               </TabsList>
             </Tabs>
           </div>
 
           <div>
+            {historyTab === "groups" ? (
+              <div className="space-y-2">
+                <p className="text-xs text-muted-foreground">
+                  {overview.data
+                    ? `${overview.data.scopeLabel}: ${overview.data.totals.groups} groups, ${overview.data.totals.leads.toLocaleString("en-IN")} leads (${overview.data.totals.ready.toLocaleString("en-IN")} reachable on ${channel === "WHATSAPP" ? "WhatsApp" : "Email"}). `
+                    : ""}
+                  Every lead sits in one group of 400, oldest leads first. New leads fill a group that has room. Each group shows the {channel === "WHATSAPP" ? "WhatsApp" : "Email"} campaigns it got - when and by whom.
+                </p>
+                <GroupList data={overview.data} loading={overview.loading} onUse={sendToGroup} />
+              </div>
+            ) : (
+            <>
             {campaignsError && <p className="pb-2 text-sm text-rose-600">{campaignsError}</p>}
             {campaignsLoading ? (
               <div className="space-y-3">
@@ -971,6 +1140,8 @@ export function CampaignsView() {
                   />
                 ))}
               </ul>
+            )}
+            </>
             )}
           </div>
         </Card>

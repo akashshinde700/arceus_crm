@@ -1,12 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { kickCampaign } from "@/lib/campaign-queue";
+import { getActor, forbidden } from "@/lib/admin";
+import { disconnectedMessage, numberState } from "@/lib/campaign-sender";
 
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+/** Admins handle every campaign; everyone else only the campaigns they started. */
+async function mayHandle(req: NextRequest, campaign: { createdById: string | null }): Promise<boolean> {
+  const actor = await getActor(req);
+  return actor.isAdmin || (actor.userId !== null && campaign.createdById === actor.userId);
+}
+
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const campaign = await db.campaign.findUnique({
     where: { id },
     include: {
+      createdBy: { select: { id: true, name: true, color: true } },
       messages: {
         orderBy: { createdAt: "asc" },
         take: 500,
@@ -14,7 +23,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       },
     },
   });
-  if (!campaign) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!campaign || !(await mayHandle(req, campaign))) return NextResponse.json({ error: "Not found" }, { status: 404 });
   return NextResponse.json(campaign);
 }
 
@@ -26,6 +35,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   const campaign = await db.campaign.findUnique({ where: { id } });
   if (!campaign) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!(await mayHandle(req, campaign))) return forbidden("Only the person who started this campaign (or an admin) can change it.");
+
+  // restarting a campaign tied to a person's number needs that number linked
+  if ((action === "resume" || action === "retry-failed") && campaign.channel === "WHATSAPP" && campaign.waInstance) {
+    const state = await numberState(campaign.waInstance);
+    if (state && state !== "open") return NextResponse.json({ error: disconnectedMessage(state) }, { status: 409 });
+  }
 
   if (action === "pause") {
     const updated = await db.campaign.update({ where: { id }, data: { status: "PAUSED" } });
@@ -62,8 +78,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   return NextResponse.json({ error: "Unknown action" }, { status: 400 });
 }
 
-export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  const campaign = await db.campaign.findUnique({ where: { id }, select: { createdById: true } });
+  if (!campaign) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!(await mayHandle(req, campaign))) return forbidden("Only the person who started this campaign (or an admin) can delete it.");
   await db.campaign.delete({ where: { id } });
   return NextResponse.json({ ok: true });
 }

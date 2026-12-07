@@ -214,7 +214,7 @@ test.describe("Views render", () => {
   test("inbox renders", async ({ page }) => {
     await page.goto("/");
     await nav(page, /Inbox/);
-    await expect(page.getByRole("heading", { level: 2, name: "Inbox" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Inbox", exact: true })).toBeVisible();
   });
 
   test("email center renders", async ({ page }) => {

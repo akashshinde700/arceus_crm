@@ -6,6 +6,7 @@ import { tickClientAutomation } from "@/lib/client-automation";
 import { tickEnrichment } from "@/lib/enrichment";
 import { markSchedulerTick, reapStaleRuns } from "@/lib/autopilot-health";
 import { bootstrapAutopilot, reviveAutopilot, runNightlyMaintenance } from "@/lib/maintenance";
+import { runLeadUpkeep } from "@/lib/lead-groups";
 
 /**
  * Background scheduler for the CRM automation engine (AUTOPILOT v3).
@@ -76,6 +77,13 @@ export function startScheduler(): void {
       await reviveAutopilot();
     } catch (e) {
       console.error("[scheduler] reviveAutopilot failed:", e);
+    }
+    // lead types + campaign groups of 400 for new leads (sends nothing, so
+    // it runs even while the autopilot is paused)
+    try {
+      await runLeadUpkeep();
+    } catch (e) {
+      console.error("[scheduler] lead upkeep failed:", e);
     }
 
     // master pause: everything below is OUTBOUND automation

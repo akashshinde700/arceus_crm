@@ -948,7 +948,7 @@ export function SettingsView() {
                 <Field
                   label="NVIDIA API key"
                   htmlFor="nvidia-key"
-                  hint="Free key from build.nvidia.com - model mistral-large-4.1"
+                  hint="Free key from build.nvidia.com - models nemotron-3-ultra, then nemotron-3.5-super"
                 >
                   <Input
                     id="nvidia-key"

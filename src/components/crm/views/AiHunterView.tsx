@@ -403,7 +403,7 @@ export function AiHunterView() {
               { id: "Claude", ok: providers?.claude, model: providers?.claudeModel },
               { id: "OpenRouter", ok: providers?.openrouter, model: providers?.openrouterModel || "free models" },
               { id: "Gemini", ok: providers?.gemini, model: "gemini-2.0-flash" },
-              { id: "NVIDIA", ok: providers?.nvidia, model: "mistral-large-4.1" },
+              { id: "NVIDIA", ok: providers?.nvidia, model: "nemotron-3-ultra" },
               { id: "Built-in", ok: providers?.sdk, model: "always on" },
             ].map((p) => (
               <Badge

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { dayBounds, parseTzOffset } from "@/lib/day-range";
+import { categoriesWhere, parseCategoryList } from "@/lib/lead-category";
 
 const include = { contact: true, deal: true, assignedTo: true };
 
@@ -16,6 +17,9 @@ export async function GET(req: NextRequest) {
   if (contactId) where.contactId = contactId;
   if (dealId) where.dealId = dealId;
   if (assignedTo && assignedTo !== "ALL") where.assignedToId = assignedTo;
+  // lead type of the follow-up's lead (lib/lead-category), e.g. ?category=QUOTATION,FOLLOW_UP
+  const typeWhere = categoriesWhere(parseCategoryList(sp.get("category")));
+  if (typeWhere) where.contact = { is: typeWhere };
 
   // "today" in the user's time zone (the browser sends ?tz=), not the
   // server's UTC day - see lib/day-range.ts

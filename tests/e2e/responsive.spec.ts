@@ -187,7 +187,7 @@ test.describe("Mobile CRM ergonomics", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/?view=inbox");
     await page.waitForLoadState("networkidle").catch(() => {});
-    await expect(page.getByRole("heading", { name: "Inbox", level: 2 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Inbox", level: 2, exact: true })).toBeVisible();
     // search input present and tappable
     const search = page.getByPlaceholder("Search conversations");
     await expect(search).toBeVisible();

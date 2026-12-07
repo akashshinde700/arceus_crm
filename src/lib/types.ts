@@ -31,6 +31,10 @@ export interface Contact {
   notInterestedAt?: string | null; // marked Not Interested at
   cooldownNotified: boolean;
   clientId?: string | null; // set when this lead is a prospect hunted FOR a client
+  category?: string | null; // lead type (lib/lead-category); LOST leads show as Lost
+  categoryAt?: string | null;
+  groupNo?: number | null; // campaign group of 400 among all leads (lib/lead-groups)
+  ownerGroupNo?: number | null; // campaign group among the owner's own leads
   assignedToId?: string | null;
   assignedTo?: TeamMember | null;
   createdAt: string;
@@ -55,6 +59,13 @@ export interface Campaign {
   createdAt: string;
   completedAt?: string | null;
   messages?: CampaignMessage[];
+  groupNo?: number | null; // lead group of 400 it went to
+  groupScope?: string | null; // ALL | member id | UNASSIGNED
+  audienceLabel?: string | null; // e.g. "Group 5 · All leads · Follow up"
+  createdById?: string | null;
+  createdBy?: { id: string; name: string; color?: string | null } | null;
+  waInstance?: string | null; // the starter's own WhatsApp number (instance)
+  waitingFor?: { id: string; name: string } | null; // queued behind this campaign on the same number
 }
 
 export interface CampaignMessage {

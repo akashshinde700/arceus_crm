@@ -55,13 +55,16 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  CategoryBadge,
   EmptyState,
   FOLLOWUP_TYPE_META,
   FollowUpTypeIcon,
+  LeadTypeChips,
   MemberAvatar,
   PageHeader,
   PriorityTag,
 } from "@/components/crm/shared";
+import { NO_CATEGORY, leadCategory, type CategoryFilter } from "@/lib/lead-category";
 import { useToast } from "@/hooks/use-toast";
 import { apiFetch, dueLabel, formatDate, useApi } from "@/lib/crm-client";
 import { LeadPicker } from "@/components/crm/LeadPicker";
@@ -70,6 +73,9 @@ import { FOLLOWUP_TYPES, PRIORITIES, type Deal, type FollowUp, type TeamMember }
 import { cn } from "@/lib/utils";
 
 const NONE = "NONE";
+
+/** Lead type of a follow-up's lead (null = no lead linked). */
+const typeOfFu = (fu: FollowUp): CategoryFilter | null => (fu.contact ? (leadCategory(fu.contact) ?? NO_CATEGORY) : null);
 
 type Bucket = "overdue" | "today" | "upcoming" | "completed";
 type NotifState = "default" | "granted" | "denied" | "unsupported";
@@ -222,6 +228,7 @@ function FollowUpRow({
           ) : (
             <span className="text-xs italic text-muted-foreground">No contact</span>
           )}
+          {contact && <CategoryBadge contact={contact} className="px-1.5 py-0 text-[10px]" />}
           {fu.deal && (
             <span className="max-w-[180px] truncate rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
               {fu.deal.title}
@@ -332,6 +339,8 @@ export function FollowUpsView() {
     if (ownerTouched.current) return;
     setOwnerRaw(!isAdmin && currentUserId ? currentUserId : "ALL");
   }, [isAdmin, currentUserId]);
+  // lead type of the follow-up's lead (Fresh AI ... Long term planning)
+  const [types, setTypes] = useState<CategoryFilter[]>([]);
   const [notif, setNotif] = useState<NotifState>("default");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<FollowUp | null>(null);
@@ -418,12 +427,31 @@ export function FollowUpsView() {
 
   /* ----- counts from all follow-ups ----- */
 
+  // per lead type: open follow-ups (the chips); the tab counts follow the type filter
+  const typeCounts = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const fu of allApi.data ?? []) {
+      if (fu.status !== "PENDING") continue;
+      const t = typeOfFu(fu);
+      if (t) out[t] = (out[t] ?? 0) + 1;
+    }
+    return out;
+  }, [allApi.data]);
+  const typedAll = useMemo(() => {
+    const all = allApi.data ?? [];
+    if (!types.length) return all;
+    return all.filter((fu) => {
+      const t = typeOfFu(fu);
+      return t !== null && types.includes(t);
+    });
+  }, [allApi.data, types]);
+
   const counts = useMemo(() => {
     const result: Record<Bucket, number> = { overdue: 0, today: 0, upcoming: 0, completed: 0 };
     const now = new Date();
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
     const endOfToday = startOfToday + 86400000;
-    for (const fu of allApi.data ?? []) {
+    for (const fu of typedAll) {
       if (fu.status === "COMPLETED") {
         result.completed += 1;
       } else if (fu.status === "PENDING") {
@@ -434,11 +462,15 @@ export function FollowUpsView() {
       }
     }
     return result;
-  }, [allApi.data]);
+  }, [typedAll]);
 
   const autoBucket: Bucket = counts.overdue > 0 ? "overdue" : counts.today > 0 ? "today" : counts.upcoming > 0 ? "upcoming" : "today";
   const bucket: Bucket = chosenBucket ?? (allApi.data ? autoBucket : "today");
-  const listUrl = `/api/followups?bucket=${bucket}&tz=${tz}${ownerQuery}`;
+  // Until the counts arrive the opening tab is not known yet: load nothing
+  // (skeleton) instead of briefly showing an empty "today" list.
+  const bucketKnown = chosenBucket !== null || allApi.data !== null || allApi.error !== null;
+  const typeQuery = types.length ? `&category=${types.join(",")}` : "";
+  const listUrl = bucketKnown ? `/api/followups?bucket=${bucket}&tz=${tz}${ownerQuery}${typeQuery}` : null;
   const listApi = useApi<FollowUp[]>(listUrl, [dataVersion]);
 
   /* ----- group overdue/today by due date ----- */
@@ -649,6 +681,11 @@ export function FollowUpsView() {
         </span>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-medium text-muted-foreground">Lead type:</span>
+        <LeadTypeChips value={types} onChange={setTypes} counts={typeCounts} label="Filter follow-ups by lead type" />
+      </div>
+
       {listApi.error && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
           <span>{listApi.error}</span>
@@ -658,7 +695,7 @@ export function FollowUpsView() {
         </div>
       )}
 
-      {listApi.loading && !listApi.data ? (
+      {!bucketKnown || (listApi.loading && !listApi.data) ? (
         <ListSkeleton />
       ) : (listApi.data ?? []).length === 0 ? (
         <EmptyState

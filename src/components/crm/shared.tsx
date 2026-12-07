@@ -25,8 +25,17 @@ import {
   Snowflake,
   BadgeCheck,
   Ban,
+  Sparkles,
+  Target,
+  PhoneCall,
+  FileText,
+  Landmark,
+  PackageCheck,
+  Hourglass,
+  CircleDashed,
 } from "lucide-react";
 import { leadTemp, type LeadTemp } from "@/lib/lead-temp";
+import { CATEGORY_LABEL, LEAD_CATEGORIES, NO_CATEGORY, leadCategory, type CategoryFilter } from "@/lib/lead-category";
 
 /* ---------------- Avatars ---------------- */
 export function MemberAvatar({
@@ -159,6 +168,110 @@ export function TempBadge({
       <Icon className="h-3 w-3" />
       {meta.label}
     </Badge>
+  );
+}
+
+/* ---------------- Lead type (Fresh AI ... Long term planning) - see lib/lead-category ---------------- */
+export const CATEGORY_META: Record<
+  CategoryFilter,
+  { label: string; icon: React.ComponentType<{ className?: string }>; badge: string; dot: string; stripe: string; card: string }
+> = {
+  FRESH_AI: { label: CATEGORY_LABEL.FRESH_AI, icon: Sparkles, badge: "bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300", dot: "bg-violet-500", stripe: "shadow-[inset_4px_0_0_#8b5cf6]", card: "border-l-4 border-l-violet-500" },
+  GOOGLE_AI: { label: CATEGORY_LABEL.GOOGLE_AI, icon: Globe, badge: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300", dot: "bg-blue-500", stripe: "shadow-[inset_4px_0_0_#3b82f6]", card: "border-l-4 border-l-blue-500" },
+  PLANT_VISIT: { label: CATEGORY_LABEL.PLANT_VISIT, icon: Factory, badge: "bg-cyan-100 text-cyan-800 dark:bg-cyan-500/15 dark:text-cyan-300", dot: "bg-cyan-500", stripe: "shadow-[inset_4px_0_0_#06b6d4]", card: "border-l-4 border-l-cyan-500" },
+  POTENTIAL: { label: CATEGORY_LABEL.POTENTIAL, icon: Target, badge: "bg-fuchsia-100 text-fuchsia-700 dark:bg-fuchsia-500/15 dark:text-fuchsia-300", dot: "bg-fuchsia-500", stripe: "shadow-[inset_4px_0_0_#d946ef]", card: "border-l-4 border-l-fuchsia-500" },
+  FOLLOW_UP: { label: CATEGORY_LABEL.FOLLOW_UP, icon: PhoneCall, badge: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300", dot: "bg-amber-500", stripe: "shadow-[inset_4px_0_0_#f59e0b]", card: "border-l-4 border-l-amber-500" },
+  QUOTATION: { label: CATEGORY_LABEL.QUOTATION, icon: FileText, badge: "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300", dot: "bg-indigo-500", stripe: "shadow-[inset_4px_0_0_#6366f1]", card: "border-l-4 border-l-indigo-500" },
+  LOAN_PROCESS: { label: CATEGORY_LABEL.LOAN_PROCESS, icon: Landmark, badge: "bg-teal-100 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300", dot: "bg-teal-500", stripe: "shadow-[inset_4px_0_0_#14b8a6]", card: "border-l-4 border-l-teal-500" },
+  ORDER_PLACED: { label: CATEGORY_LABEL.ORDER_PLACED, icon: PackageCheck, badge: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300", dot: "bg-emerald-500", stripe: "shadow-[inset_4px_0_0_#10b981]", card: "border-l-4 border-l-emerald-500" },
+  LOST: { label: CATEGORY_LABEL.LOST, icon: Ban, badge: "bg-rose-600 text-white dark:bg-rose-500 dark:text-white", dot: "bg-rose-600", stripe: "shadow-[inset_4px_0_0_#e11d48]", card: "border-l-4 border-l-rose-600" },
+  LONG_TERM: { label: CATEGORY_LABEL.LONG_TERM, icon: Hourglass, badge: "bg-slate-200 text-slate-700 dark:bg-slate-500/20 dark:text-slate-300", dot: "bg-slate-500", stripe: "shadow-[inset_4px_0_0_#64748b]", card: "border-l-4 border-l-slate-500" },
+  NONE: { label: "Not set", icon: CircleDashed, badge: "bg-muted text-muted-foreground", dot: "bg-muted-foreground/40", stripe: "", card: "" },
+};
+
+/** Every lead-type filter value in display order ("Not set" last). */
+export const CATEGORY_FILTERS: CategoryFilter[] = [...LEAD_CATEGORIES, NO_CATEGORY];
+
+export function CategoryBadge({
+  contact,
+  category,
+  className,
+}: {
+  contact?: { status: string; category?: string | null };
+  category?: CategoryFilter | null;
+  className?: string;
+}) {
+  const c: CategoryFilter = category ?? (contact ? leadCategory(contact) : null) ?? NO_CATEGORY;
+  const meta = CATEGORY_META[c];
+  const Icon = meta.icon;
+  return (
+    <Badge
+      variant="outline"
+      title={c === "LOST" ? "Lost - Not interested, WhatsApp / email blocked" : `Lead type: ${meta.label}`}
+      className={cn("gap-1 border-transparent font-semibold", meta.badge, className)}
+    >
+      <Icon className="h-3 w-3" />
+      {meta.label}
+    </Badge>
+  );
+}
+
+/** Multi-select lead-type filter chips (Leads, Follow-ups, bulk sends). */
+
+export function LeadTypeChips({
+  value,
+  onChange,
+  counts,
+  sending = false,
+  label = "Lead type",
+}: {
+  value: CategoryFilter[];
+  onChange: (next: CategoryFilter[]) => void;
+  /** per type count (key = type or NONE) */
+  counts?: Record<string, number>;
+  /** bulk-send context: Lost leads can never be messaged */
+  sending?: boolean;
+  label?: string;
+}) {
+  const toggle = (c: CategoryFilter) => onChange(value.includes(c) ? value.filter((x) => x !== c) : [...value, c]);
+  return (
+    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={label}>
+      <button
+        type="button"
+        aria-pressed={value.length === 0}
+        onClick={() => onChange([])}
+        className={cn(
+          "rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+          value.length === 0 ? "border-foreground/30 bg-accent ring-1 ring-foreground/10" : "bg-card hover:bg-accent/60"
+        )}
+      >
+        All types
+      </button>
+      {CATEGORY_FILTERS.map((c) => {
+        const meta = CATEGORY_META[c];
+        const on = value.includes(c);
+        const blocked = sending && c === "LOST";
+        return (
+          <button
+            key={c}
+            type="button"
+            aria-pressed={on}
+            disabled={blocked}
+            title={blocked ? "Lost (Not interested) leads are never messaged" : undefined}
+            onClick={() => toggle(c)}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+              on ? "border-foreground/30 bg-accent ring-1 ring-foreground/10" : "bg-card hover:bg-accent/60",
+              blocked && "cursor-not-allowed opacity-50 hover:bg-card"
+            )}
+          >
+            <span className={cn("h-2 w-2 shrink-0 rounded-full", meta.dot)} aria-hidden />
+            {meta.label}
+            {counts && <span className="tabular-nums text-muted-foreground">{(counts[c] ?? 0).toLocaleString("en-IN")}</span>}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

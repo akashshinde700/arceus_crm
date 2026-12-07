@@ -23,3 +23,12 @@
 | Lead type chips | Clickable chips with live counts in Leads view and in the bulk contact picker (`/api/contacts?temp=HOT`, `summary=1` returns `byTemp`). |
 | Callers | Leads view opens on **My leads** for non-admins; bulk picker / counts only list their own leads; `POST /api/campaigns` only accepts a caller's own leads (server-enforced). |
 | Not interested | WhatsApp blocked on the server (`POST /api/whatsapp` returns 403, also when the number is typed by hand); red banner and disabled WhatsApp buttons in the lead drawer, lead menu and compose box. Bulk/campaign/automation already excluded them. |
+
+## Lead types, groups of 400 and bulk WhatsApp (Dec 2026)
+| Area | Change |
+|------|--------|
+| Lead types | Hot / Warm / Cold chips and badges replaced by the team's 10 lead types (Fresh AI ... Long term planning) + "Not set": chips with counts on Leads and Follow-ups, badge + coloured stripe on every lead (Lost rows stay red). Set from the lead form, lead drawer, row menu or bulk bar. "Sort: Hot first" is now "Sort: Priority first" (same order). |
+| Bulk WhatsApp (WhatsApp Center) | 4-step wizard like TeleCRM's broadcast: 1. Number (your own WhatsApp, QR link right there if it is not linked), 2. Leads ("Whose leads" dropdown for admins with All leads / My leads / each person / Unassigned and counts, lead-type chips, group list, live "Select N leads"), 3. Message (templates, variables, media), 4. Confirm (from, to, group history, pace). |
+| Campaigns page | Same "Whose leads", lead types and group list in All / Filter modes; "Sends from" card for WhatsApp; >500 message points to a group; "By group" tab shows every group's campaigns with a Use button; history rows show group label, who started it, sending number, and "Queued - starts after X". |
+| Groups | Every group shows leads/400, free room ("new leads join here"), ready count, last campaign (when, by whom, sent/total) or "Never sent", leads that missed the last campaign, and a "Next" badge. Picking happens automatically when the audience is over 500. |
+

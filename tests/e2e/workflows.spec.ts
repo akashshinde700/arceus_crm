@@ -21,7 +21,8 @@ test.describe("Follow-up lifecycle", () => {
     await expect(page.getByRole("heading", { level: 2, name: "Follow-ups" })).toBeVisible();
 
     // -- create (scheduled for tomorrow so it lands in Upcoming)
-    await page.getByRole("button", { name: "New Follow-up" }).click();
+    // header button (an empty list adds a second one)
+    await page.getByRole("button", { name: "New Follow-up" }).first().click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
     await dialog.locator("#fu-title").fill(FU_TITLE);
@@ -87,7 +88,8 @@ test.describe("Follow-up lifecycle", () => {
     });
 
     const DUP_TITLE = `PW dup-guard ${Date.now()}`;
-    await page.getByRole("button", { name: "New Follow-up" }).click();
+    // header button (an empty list adds a second one)
+    await page.getByRole("button", { name: "New Follow-up" }).first().click();
     const dialog = page.getByRole("dialog");
     await dialog.locator("#fu-title").fill(DUP_TITLE);
     const tomorrow = new Date(Date.now() + 24 * 3600 * 1000);
@@ -195,7 +197,7 @@ test.describe("Honest offline saves", () => {
     await page.goto("/?view=followups");
     // IMPORTANT: wait for the lazy view chunk to finish loading BEFORE going
     // offline, otherwise the dynamic import itself fails with ChunkLoadError.
-    const newBtn = page.getByRole("button", { name: "New Follow-up" });
+    const newBtn = page.getByRole("button", { name: "New Follow-up" }).first();
     await expect(newBtn).toBeVisible();
 
     await page.context().setOffline(true);
@@ -250,10 +252,12 @@ test.describe("Security & test endpoints", () => {
   });
 
   test("POST /api/emails/test and /api/ai/test exist and validate inputs", async ({ request }) => {
+    // /api/ai/test walks the provider chain (up to 60s when free tiers are busy)
+    test.setTimeout(120_000);
     const emailRes = await request.post("/api/emails/test", { data: {} });
     expect([200, 400, 502]).toContain(emailRes.status());
 
-    const aiRes = await request.post("/api/ai/test");
+    const aiRes = await request.post("/api/ai/test", { timeout: 75_000 });
     expect([200, 502]).toContain(aiRes.status());
     const aiBody = await aiRes.json();
     expect(typeof aiBody.ok).toBe("boolean");

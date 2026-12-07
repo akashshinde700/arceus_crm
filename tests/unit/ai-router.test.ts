@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_CLAUDE_MODEL, aiChat, resolveClaudeModel } from "@/lib/ai-router";
+import { DEFAULT_CLAUDE_MODEL, aiChat, resolveClaudeModel, stripReasoning } from "@/lib/ai-router";
 
 describe("resolveClaudeModel", () => {
   it("empty or retired models use the current Haiku", () => {
@@ -23,5 +23,22 @@ describe("aiChat time budget", () => {
     assert.equal(res.ok, false);
     assert.deepEqual(res.tried, []);
     assert.match(res.errors.join(" "), /no time left/);
+  });
+});
+
+describe("stripReasoning", () => {
+  it("keeps a normal answer", () => {
+    assert.equal(stripReasoning("  - Call Amit first\n- Then Ravi "), "- Call Amit first\n- Then Ravi");
+  });
+  it("drops <think> blocks, keeps the answer", () => {
+    assert.equal(stripReasoning("<think>Amit is 4 days late...</think>\n\nCall Amit first."), "Call Amit first.");
+    assert.equal(stripReasoning("<THINK>a</THINK>x<think>b</think>y"), "xy");
+  });
+  it("keeps only what follows a lone closing tag", () => {
+    assert.equal(stripReasoning("the user wants a list...</think>Here is the list."), "Here is the list.");
+  });
+  it("unfinished thinking is no answer", () => {
+    assert.equal(stripReasoning("<think>Let me look at the overdue items and"), "");
+    assert.equal(stripReasoning(""), "");
   });
 });

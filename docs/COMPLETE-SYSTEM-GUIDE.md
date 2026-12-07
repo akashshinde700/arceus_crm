@@ -21,6 +21,7 @@ Every 60 seconds (`tick()`), the engine runs in strict order:
    - `markSchedulerTick()`: Stamps heartbeat timestamp (`schedulerHeartbeat()` considers the engine healthy if last tick was `<= 180s` ago).
    - `reapStaleRuns()`: If the server crashed mid-hunt, any `HunterRun` or `ClientHunt` stuck in `RUNNING` too long is marked `FAILED` so it doesn't block future runs forever.
    - `reviveAutopilot()`: Any hunter or client hunt auto-paused after consecutive failures is cleanly revived with reset failure counters after **24 hours**.
+   - `runLeadUpkeep()` (`src/lib/lead-groups.ts`): gives every new lead a one-time **lead type** guess and puts new leads into **groups of 400** (all leads + each owner's own leads). Raw SQL, so `updatedAt` is not touched.
 2. **Master Pause Gate (`Settings.autopilotPaused`, 15s cache):**
    - When `true`, all **outbound** automation stops immediately.
    - **Inbound auto-replies stay ON 24×7** so incoming customer messages are never ignored.
@@ -59,6 +60,7 @@ Every 60 seconds (`tick()`), the engine runs in strict order:
 - **Enrichment (`src/lib/enrichment.ts`):**
   - Picks contacts missing `email`, `phone`, or `website` (`enrichAttempts < 3`).
   - Runs web search + SSRF-safe scraping (`isSafeExternalUrl`) + strict AI extraction (never invents details).
+- **Lead type (`Contact.category`, `src/lib/lead-category.ts`):** Fresh AI, Google AI, Plant to visit, Potential, Follow up, Quotation, Loan process, Order placed, Lost, Long term planning (+ "Not set"). Shown as chips with counts (filter), a badge and a coloured stripe on every row. "Lost" is not stored as a type: it is `status = LOST` (Not interested, messaging blocked); picking another type on a Lost lead re-approaches it. Set it in the lead form, the lead drawer, the row menu ("Lead type") or the bulk bar ("Set lead type", `POST /api/contacts/bulk` action `category`). New leads get a one-time guess from their TeleCRM tags (e.g. `price-quoted` -> Quotation, `loan-processing` -> Loan process, `order-delivered` -> Order placed) or source (AI Hunter -> Fresh AI, Google Maps / scraper -> Google AI); a type a person picked or cleared is never guessed again. Hot / Warm / Cold stays only as the internal "Priority first" sort.
 - **Bulk Actions & Suppression:**
   - Round-robin split assigns selected leads evenly across active team members.
   - Bulk forward with `forwardedNote`, bulk status update, or mobile tap-to-call (`tel:`) / email (`mailto:`).
@@ -76,6 +78,7 @@ Every 60 seconds (`tick()`), the engine runs in strict order:
   2. **24h Overdue Owner Alert:** Stamps `ownerAlertedAt` and posts an urgent notification.
   3. **Auto Customer Nudge:** After configured overdue days (inside send window), sends a polite WhatsApp/Email nudge and stamps `customerNudgedAt`.
   4. **Cool-Down Re-Approach:** When a `LOST` lead's cool-down period ends, notifies the owner (`cooldownNotified`) to review and optionally re-approach.
+- **Lead type filter:** chips on the page (`/api/followups?category=FOLLOW_UP,QUOTATION`) narrow the list and the tab counts to follow-ups whose lead has that type; each row shows the lead's type badge.
 
 ### 3.5 Clients — Agency Lead-Gen Mode (`ClientsView.tsx`, `client-scraper.ts`, `client-automation.ts`)
 - **Purpose:** Run lead generation and outreach **on behalf of agency clients** under their own brand/pitch.
@@ -100,6 +103,9 @@ Every 60 seconds (`tick()`), the engine runs in strict order:
 - **WhatsApp (`src/lib/evolution.ts`):** Evolution API text + media (`APP_BASE_URL`) with status tracking in `WhatsAppLog`.
 - **Upload Safety (`src/lib/security.ts`):** Uploads are confined strictly to `public/uploads/*` (`resolveSafeAttachmentPath`); SVG, HTML, and JS files are rejected to prevent stored XSS.
 - **Campaign Queue (`src/lib/campaign-queue.ts`):** Creates `CampaignMessage` rows (`PENDING`/`SENT`/`FAILED`/`SKIPPED`), renders `{{name}}`/`{{company}}`/`{{city}}`, applies random jitter delays, suppresses hard bounces and `doNotContact` contacts, and pauses/resumes across quiet hours.
+- **Groups of 400 (`src/lib/lead-groups.ts`, `GET /api/lead-groups`):** every lead sits in one numbered group of 400 (oldest leads first) for "All leads" (`Contact.groupNo`) and one inside its owner's leads (`ownerGroupNo`; regrouped when the owner changes). New leads fill the lowest group that has room; emptied numbers are never reused. Per group the API returns leads, ready (reachable on the channel, after lead-type / status / source / tag filters), room, the campaigns it got (when, by whom, how far), how many ready leads missed the last campaign, and `next` (first never-sent group, else the one sent longest ago). Max 500 leads per campaign, so a bigger audience must pick a group.
+- **Who sends what (`src/lib/campaign-sender.ts`):** a WhatsApp campaign goes out from the starter's own linked number (`TeamMember.waInstance`, "My WhatsApp"); an admin with no own number uses the company number; a caller without a linked number is refused (409) and shown the QR link panel. One campaign at a time per number - a second one is queued and starts by itself (`waitingFor`). If the number disconnects mid-way the campaign pauses with a notification. Callers see and control only the campaigns they started; admins see all. Each campaign stores `groupNo`, `groupScope`, `audienceLabel` (e.g. "Group 5 · All leads · Follow up"), `createdById`, `waInstance`.
+- **Screens:** WhatsApp Center "Bulk campaign" is a 4-step wizard (Number -> Leads -> Message -> Confirm) with "Whose leads" (admins: All leads / My leads / each person with counts / Unassigned), lead-type chips and the group list. The Campaigns page has the same controls plus status / source / tag filters, a "By group" history tab with a Use button per group, and history rows that show the group label, who started it, the sending number and "Queued".
 
 ### 3.8 AI Hunter (`AiHunterView.tsx` + `ai-hunter.ts` + `lead-scraper.ts`)
 - **Purpose:** Recurring autonomous B2B prospect finder (`HunterConfig` + `HunterRun`).
@@ -114,7 +120,7 @@ Every 60 seconds (`tick()`), the engine runs in strict order:
 
 ### 3.10 Team, Settings, Multi-AI & Security (`TeamView`, `SettingsView`, `ai-router.ts`, `middleware.ts`)
 - **Team (`TeamView.tsx`):** Manage `ADMIN`, `MANAGER`, `REP` roles, active flags, and user switching in topbar.
-- **5-Provider AI Fallback (`src/lib/ai-router.ts`):** `GLM` → `Claude` → `Gemini` → `NVIDIA NIM` → `Built-in SDK` (45s timeout each; testable via `POST /api/ai/test`).
+- **5-Provider AI Fallback (`src/lib/ai-router.ts`):** `GLM` → `Claude` → `Gemini` → `NVIDIA NIM` → `Built-in SDK` (45s timeout each; testable via `POST /api/ai/test`). NVIDIA uses `nemotron-3-ultra` (30 s) then `nemotron-3.5-super`, with thinking switched off and any `<think>` text stripped.
 - **Secret Masking (`GET/PUT /api/settings`):** Masks stored credentials and exposes `configuredSecrets` booleans; partial updates preserve existing secrets.
 - **Auth & Webhooks (`src/middleware.ts`, `src/lib/auth.ts`):** Optional `CRM_API_SECRET` enforces Bearer / `x-api-key` / HMAC-signed `arceus_session` cookie (`/api/auth`). Webhooks validate `WHATSAPP_WEBHOOK_SECRET`, `EMAIL_WEBHOOK_SECRET`, and `META_APP_SECRET`.
 - **Backups (`src/lib/maintenance.ts`):** Nightly MySQL/SQLite backups to `db/backups/` and old log pruning.
