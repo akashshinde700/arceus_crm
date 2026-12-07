@@ -1,6 +1,6 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { dayBounds } from "@/lib/day-range";
+import { dayBounds, parseTzOffset } from "@/lib/day-range";
 
 // Owner/user info the dashboard shows - never the whole TeamMember row.
 const member = { select: { id: true, name: true, color: true, role: true } };
@@ -13,10 +13,12 @@ const member = { select: { id: true, name: true, color: true, role: true } };
  * memory just to count them took ~1s per dashboard load.
  * Response shape is unchanged.
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
   const now = new Date();
-  // India's calendar day, not the server's UTC day (lib/day-range.ts)
-  const { startOfToday, startOfTomorrow: endOfToday } = dayBounds(now);
+  // The caller's calendar day (the dashboard sends ?tz= like /api/followups
+  // does), not the server's UTC day - so "due today" means the same thing on
+  // the dashboard and the Follow-ups page. Falls back to India (lib/day-range).
+  const { startOfToday, startOfTomorrow: endOfToday } = dayBounds(now, parseTzOffset(req.nextUrl.searchParams.get("tz")));
   const weekAgo = new Date(Date.now() - 7 * 86400000);
 
   // last 8 weeks, oldest first
