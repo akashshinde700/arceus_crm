@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 
 import { EmptyState, PageHeader } from "@/components/crm/shared";
-import { AudienceModeTabs, ContactPicker, MAX_RECIPIENTS, eligibleFor, type AudienceMode } from "@/components/crm/AudiencePicker";
+import { AudienceModeTabs, ContactPicker, MAX_RECIPIENTS, SENDABLE_STATUSES, useAudienceCount, type AudienceMode } from "@/components/crm/AudiencePicker";
 import { AttachmentPicker, MediaPicker, type EmailAttachment } from "@/components/crm/MediaPicker";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -396,6 +396,7 @@ export function CampaignsView() {
 
   // Automations
   const [runningAutomations, setRunningAutomations] = useState(false);
+  const isAdmin = useCrmStore((s) => s.isAdmin);
 
   // Leads picked on the Leads page arrive as a "Select contacts" audience.
   useEffect(() => {
@@ -407,22 +408,16 @@ export function CampaignsView() {
 
   /* ---------------------------- audience estimate --------------------------- */
 
-  const eligible = useMemo(() => eligibleFor(contacts, channel), [contacts, channel]);
-  const audience = useMemo(() => {
-    if (audienceMode === "all") return eligible;
-    if (audienceMode === "selected") {
-      const ids = new Set(pickedIds);
-      return eligible.filter((c) => ids.has(c.id));
-    }
-    const tagLower = tag.trim().toLowerCase();
-    return eligible.filter((c) => {
-      if (!statuses.includes(c.status)) return false;
-      if (source !== "all" && c.source !== source) return false;
-      if (tagLower && !c.tags.toLowerCase().includes(tagLower)) return false;
-      return true;
-    });
-  }, [eligible, audienceMode, pickedIds, statuses, source, tag]);
-  const audienceCount = audience.length;
+  // Counted on the server over ALL leads (the browser only holds the newest page)
+  const serverCount = useAudienceCount(
+    channel,
+    audienceMode === "selected"
+      ? null
+      : audienceMode === "all"
+        ? { statuses: SENDABLE_STATUSES }
+        : { statuses, source, tag }
+  );
+  const audienceCount = audienceMode === "selected" ? pickedIds.length : serverCount ?? 0;
 
   const canSend =
     audienceCount > 0 &&
@@ -493,8 +488,13 @@ export function CampaignsView() {
           body: body.trim(),
           mediaUrl: mediaUrl.trim() || undefined,
           attachments: channel === "EMAIL" && attachments.length ? attachments : undefined,
-          // exactly the leads counted on screen (server re-checks suppression)
-          audience: { contactIds: audience.map((c) => c.id) },
+          // same rules the on-screen count used; the server re-checks suppression
+          audience:
+            audienceMode === "selected"
+              ? { contactIds: pickedIds }
+              : audienceMode === "all"
+                ? { statuses: SENDABLE_STATUSES }
+                : { statuses, sources: source !== "all" ? [source] : undefined, tag: tag.trim() || undefined },
         }),
       });
       toast({ title: "Campaign started", description: resp.note });
@@ -603,7 +603,7 @@ export function CampaignsView() {
         title="Bulk Campaigns"
         description="Blast Email or WhatsApp to a filtered audience - humanized random delays between every send keep Meta and spam filters happy"
         actions={
-          <Button
+          isAdmin && <Button
             type="button"
             variant="outline"
             size="sm"
@@ -716,11 +716,11 @@ export function CampaignsView() {
                 className="border-transparent bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
               >
                 <Users className="h-3 w-3" />
-                Will send to ~{audienceCount} leads
+                {audienceMode !== "selected" && serverCount === null ? "Counting..." : `Will send to ${audienceCount} leads`}
               </Badge>
             </div>
             {audienceMode === "selected" && (
-              <ContactPicker contacts={eligible} selectedIds={pickedIds} onChange={setPickedIds} />
+              <ContactPicker channel={channel} selectedIds={pickedIds} onChange={setPickedIds} />
             )}
             {audienceMode === "filter" && (
             <>

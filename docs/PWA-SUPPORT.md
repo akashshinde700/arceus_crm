@@ -33,7 +33,7 @@ Arceus CRM ships as **one unified Progressive Web App (PWA)** codebase across de
   - Native `beforeinstallprompt` install button on Chromium desktop/Android browsers
   - Dismissible **iOS Safari** hint (`Share -> Add to Home Screen`)
   - Dismissible **macOS Safari** hint (`File -> Add to Dock`)
-  - Real-time offline banner (`Offline - showing cached data`)
+  - Real-time offline banner (`Offline - changes will not save until you reconnect`); CRM API data and customer media are never cached (network-only), the runtime cache is cleared on logout, and navigations fall back to `/offline.html`
 - **Desktop Keyboard & Window Controls (`src/app/page.tsx`)**:
   - `Ctrl/Cmd + K`: Global command palette (contacts, deals, views, open current view in new window)
   - `Alt + 1..6`: Jump directly to Dashboard, Leads, Pipeline, Follow-ups, Inbox, Settings

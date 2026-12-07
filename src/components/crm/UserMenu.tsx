@@ -54,6 +54,16 @@ export function UserMenu({ me }: { me: UserMenuMember | null | undefined }) {
     } catch {
       // clear the cookie anyway client-side; the middleware will redirect
     }
+    // Shared devices: drop cached pages of this user before the next one signs in
+    try {
+      navigator.serviceWorker?.controller?.postMessage({ type: "CLEAR_DATA" });
+      if ("caches" in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.filter((k) => k.includes("runtime")).map((k) => caches.delete(k)));
+      }
+    } catch {
+      // cache cleanup is best-effort; never block sign-out on it
+    }
     window.location.assign("/login");
   };
 

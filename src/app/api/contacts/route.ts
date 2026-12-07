@@ -2,36 +2,79 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getActor, forbidden } from "@/lib/admin";
 
-const include = { assignedTo: true };
+// Only what the UI shows about the owner - never the whole TeamMember row.
+const include = { assignedTo: { select: { id: true, name: true, color: true, role: true } } };
 
+const list = (v: string | null) =>
+  (v || "")
+    .split(",")
+    .map((x) => x.trim())
+    .filter((x) => x && x !== "ALL");
+
+/**
+ * GET /api/contacts - leads, filtered on the SERVER so search reaches every
+ * lead (the list itself is capped; there are 15k+ leads in production).
+ *
+ *   search      name / email / phone / company / city / tags / machine
+ *   status      one or comma list (NEW,CONTACTED,...)
+ *   source      one or comma list
+ *   tag         substring of tags
+ *   assignedTo  member id
+ *   eligible    WHATSAPP | EMAIL - only leads a bulk send may reach
+ *               (has phone / email, not LOST, not do-not-contact)
+ *   limit       rows to return (default 500, max 1000)
+ *   summary=1   -> { total, byStatus } instead of rows (same filters)
+ */
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
   const search = sp.get("search")?.trim();
-  const status = sp.get("status");
-  const source = sp.get("source");
+  const statuses = list(sp.get("status"));
+  const sources = list(sp.get("source"));
   const assignedTo = sp.get("assignedTo");
+  const tag = sp.get("tag")?.trim();
+  const eligible = sp.get("eligible");
 
-  const where: Record<string, unknown> = {};
-  if (status && status !== "ALL") where.status = status;
-  if (source && source !== "ALL") where.source = source;
-  if (assignedTo && assignedTo !== "ALL") where.assignedToId = assignedTo;
+  const and: Record<string, unknown>[] = [];
+  if (statuses.length) and.push({ status: { in: statuses } });
+  if (sources.length) and.push({ source: { in: sources } });
+  if (assignedTo && assignedTo !== "ALL") and.push({ assignedToId: assignedTo === "UNASSIGNED" ? null : assignedTo });
+  if (tag) and.push({ tags: { contains: tag } });
+  if (eligible === "WHATSAPP" || eligible === "EMAIL") {
+    and.push({ doNotContact: false }, { status: { not: "LOST" } });
+    if (eligible === "EMAIL") and.push({ email: { contains: "@" } });
+    else and.push({ phone: { not: null } }, { NOT: { phone: "" } });
+  }
   if (search) {
-    where.OR = [
-      { name: { contains: search } },
-      { email: { contains: search } },
-      { phone: { contains: search } },
-      { company: { contains: search } },
-      { city: { contains: search } },
-      { tags: { contains: search } },
-      { machineInterest: { contains: search } },
-    ];
+    and.push({
+      OR: [
+        { name: { contains: search } },
+        { email: { contains: search } },
+        { phone: { contains: search } },
+        { company: { contains: search } },
+        { city: { contains: search } },
+        { tags: { contains: search } },
+        { machineInterest: { contains: search } },
+      ],
+    });
+  }
+  const where = and.length ? { AND: and } : {};
+
+  if (sp.get("summary") === "1") {
+    const [total, groups] = await Promise.all([
+      db.contact.count({ where }),
+      db.contact.groupBy({ by: ["status"], where, _count: { _all: true } }),
+    ]);
+    const byStatus: Record<string, number> = {};
+    for (const g of groups) byStatus[g.status] = g._count._all;
+    return NextResponse.json({ total, byStatus });
   }
 
+  const limit = Math.min(Math.max(Number(sp.get("limit")) || 500, 1), 1000);
   const contacts = await db.contact.findMany({
     where,
     include,
     orderBy: { updatedAt: "desc" },
-    take: 500,
+    take: limit,
   });
   return NextResponse.json(contacts);
 }

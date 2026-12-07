@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin";
 import { db } from "@/lib/db";
 import { sendViaSmtp, smtpConfigured } from "@/lib/mailer";
 
@@ -11,6 +12,8 @@ import { sendViaSmtp, smtpConfigured } from "@/lib/mailer";
  * 502 = the SMTP server rejected the send (auth, relay, TLS errors).
  */
 export async function POST(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   const payload = (await req.json().catch(() => null)) as { to?: string } | null;
   const settings = await db.settings.findUnique({ where: { id: "default" } });
 

@@ -123,7 +123,7 @@ const NAV: { group: string; items: { id: ViewId; label: string; icon: React.Comp
 ];
 
 /** Sections only an admin may open (the API enforces the same rule). */
-const ADMIN_ONLY_VIEWS = new Set<ViewId>(["aihunter", "aiteam"]);
+const ADMIN_ONLY_VIEWS = new Set<ViewId>(["aihunter", "aiteam", "clients", "settings"]);
 
 const VIEW_TITLES: Record<ViewId, string> = {
   dashboard: "Dashboard",
@@ -555,7 +555,7 @@ export function CrmApp() {
           <div className="mx-auto max-w-[1680px] pb-4">
             {view === "dashboard" && <DashboardView />}
             {view === "leads" && <LeadsView />}
-            {view === "clients" && <ClientsView />}
+            {view === "clients" && isAdmin && <ClientsView />}
             {view === "pipeline" && <PipelineView />}
             {view === "followups" && <FollowUpsView />}
             {view === "inbox" && <InboxView />}
@@ -573,7 +573,7 @@ export function CrmApp() {
               </>
             )}
             {view === "team" && <TeamView />}
-            {view === "settings" && <SettingsView />}
+            {view === "settings" && isAdmin && <SettingsView />}
           </div>
         </main>
 

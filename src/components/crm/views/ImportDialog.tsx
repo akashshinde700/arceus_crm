@@ -38,6 +38,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
+import { useCrmStore } from "@/lib/store";
 import { apiFetch } from "@/lib/crm-client";
 import { cn } from "@/lib/utils";
 
@@ -228,6 +229,8 @@ export function ImportDialog({
   onImported: (info: ImportInfo) => void;
 }) {
   const { toast } = useToast();
+  // IndiaMART / Meta pulls use the company API keys - admin only (API enforces it)
+  const isAdmin = useCrmStore((s) => s.isAdmin);
   const [indiamartCsv, setIndiamartCsv] = useState("");
   const [indiamartBusy, setIndiamartBusy] = useState(false);
   const [fetchBusy, setFetchBusy] = useState(false);
@@ -363,14 +366,18 @@ export function ImportDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <Tabs defaultValue="indiamart" className="gap-4 pb-2">
-          <TabsList className="grid h-auto w-full grid-cols-3">
-            <TabsTrigger value="indiamart" className="h-11 sm:h-9">
-              <Store className="h-4 w-4" /> IndiaMART
-            </TabsTrigger>
-            <TabsTrigger value="meta" className="h-11 sm:h-9">
-              <Facebook className="h-4 w-4" /> Meta Ads
-            </TabsTrigger>
+        <Tabs defaultValue={isAdmin ? "indiamart" : "csv"} className="gap-4 pb-2">
+          <TabsList className={cn("grid h-auto w-full", isAdmin ? "grid-cols-3" : "grid-cols-1")}>
+            {isAdmin && (
+              <TabsTrigger value="indiamart" className="h-11 sm:h-9">
+                <Store className="h-4 w-4" /> IndiaMART
+              </TabsTrigger>
+            )}
+            {isAdmin && (
+              <TabsTrigger value="meta" className="h-11 sm:h-9">
+                <Facebook className="h-4 w-4" /> Meta Ads
+              </TabsTrigger>
+            )}
             <TabsTrigger value="csv" className="h-11 sm:h-9">
               <MapPin className="h-4 w-4" /> Maps / CSV
             </TabsTrigger>

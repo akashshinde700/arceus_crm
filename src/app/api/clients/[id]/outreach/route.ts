@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin";
 import { db } from "@/lib/db";
 import { kickCampaign } from "@/lib/campaign-queue";
 
@@ -9,6 +10,8 @@ import { kickCampaign } from "@/lib/campaign-queue";
  * campaign queue - branded AS the client (their sender name + signature).
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   const { id } = await params;
   try {
     const body = await req.json();

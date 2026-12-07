@@ -66,7 +66,7 @@ function LoginForm() {
       <Card className="w-full max-w-sm border-border/80 shadow-xl">
         <CardHeader className="items-center text-center">
           <div className="mx-auto mb-1 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
+            { }
             <img src="/logo.svg" alt="" className="h-7 w-7" />
           </div>
           <CardTitle className="text-xl">Arceus CRM</CardTitle>

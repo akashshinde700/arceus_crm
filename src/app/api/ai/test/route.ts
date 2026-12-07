@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin";
 import { aiChat } from "@/lib/ai-router";
 
 /**
@@ -7,7 +8,9 @@ import { aiChat } from "@/lib/ai-router";
  *
  * 200 = a provider answered (returns which one), 502 = all failed.
  */
-export async function POST() {
+export async function POST(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   const res = await aiChat(
     [
       { role: "system", content: "You are the Arceus CRM connectivity probe. Answer in one short line." },

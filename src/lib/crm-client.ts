@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 /** Small fetch helper with JSON + error handling.
  * Adds a 20s timeout so buttons never hang forever on flaky mobile networks,
@@ -39,7 +39,12 @@ export function useApi<T>(url: string | null, deps: unknown[] = []) {
   const [loading, setLoading] = useState(Boolean(url));
   const [error, setError] = useState<string | null>(null);
 
+  // Only the newest request may write state: a slow response for an old
+  // search/filter must never overwrite the result of a newer one.
+  const latest = useRef(0);
+
   const refetch = useCallback(async () => {
+    const ticket = ++latest.current;
     if (!url) {
       setLoading(false);
       return;
@@ -48,11 +53,11 @@ export function useApi<T>(url: string | null, deps: unknown[] = []) {
     try {
       setError(null);
       const result = await apiFetch<T>(url);
-      setData(result);
+      if (ticket === latest.current) setData(result);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Unknown error");
+      if (ticket === latest.current) setError(e instanceof Error ? e.message : "Unknown error");
     } finally {
-      setLoading(false);
+      if (ticket === latest.current) setLoading(false);
     }
   }, [url]);
 

@@ -144,7 +144,7 @@ export function PwaProvider() {
       {offline && (
         <div className="pointer-events-none fixed inset-x-0 top-0 z-[100] flex justify-center p-2 pt-safe">
           <span className="inline-flex items-center gap-2 rounded-full bg-amber-500 px-3 py-1.5 text-xs font-medium text-white shadow-lg">
-            <WifiOff className="h-3.5 w-3.5" /> Offline - showing cached data
+            <WifiOff className="h-3.5 w-3.5" /> Offline - changes will not save until you reconnect
           </span>
         </div>
       )}

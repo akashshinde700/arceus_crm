@@ -115,6 +115,7 @@ function MiniStat({
 export function AutopilotHealthPanel() {
   const { toast } = useToast();
   const setView = useCrmStore((s) => s.setView);
+  const isAdmin = useCrmStore((s) => s.isAdmin);
   const [health, setHealth] = useState<HealthData | null>(null);
   const [ticking, setTicking] = useState(false);
   const [togglingPause, setTogglingPause] = useState(false);
@@ -268,6 +269,7 @@ export function AutopilotHealthPanel() {
             {health.sendWindow.open ? `Sending ${health.sendWindow.label}` : `Quiet hours (${health.sendWindow.label})`}
           </span>
         </div>
+        {isAdmin && (
         <div className="flex items-center gap-2">
           <Button
             size="sm"
@@ -284,6 +286,7 @@ export function AutopilotHealthPanel() {
             {ticking ? "Running..." : "Force tick"}
           </Button>
         </div>
+        )}
       </div>
 
       {/* master pause banner */}

@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin";
 import { db } from "@/lib/db";
 
 export async function GET() {
   const members = await db.teamMember.findMany({
     include: {
-      contacts: { select: { id: true } },
+      _count: { select: { contacts: true } }, // count in SQL - 15k+ leads
       deals: { select: { id: true, stage: true, value: true } },
       followUps: { select: { id: true, status: true, dueDate: true } },
       scrapeJobs: { select: { id: true, totalFound: true, importedCount: true } },
@@ -21,7 +22,7 @@ export async function GET() {
     active: m.active,
     createdAt: m.createdAt,
     stats: {
-      leads: m.contacts.length,
+      leads: m._count.contacts,
       deals: m.deals.length,
       openDeals: m.deals.filter((d) => !["WON", "LOST"].includes(d.stage)).length,
       wonValue: m.deals.filter((d) => d.stage === "WON").reduce((s, d) => s + d.value, 0),
@@ -37,6 +38,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   try {
     const body = await req.json();
     if (!body.name?.trim() || !body.email?.trim()) {
@@ -52,7 +55,7 @@ export async function POST(req: NextRequest) {
         phone: body.phone || null,
       },
     });
-    return NextResponse.json(member, { status: 201 });
+    return NextResponse.json(member, { status: 201 }); // passwordHash omitted globally (lib/db)
   } catch (e) {
     const msg = e instanceof Error && e.message.includes("Unique") ? "Email already exists" : "Failed to create";
     return NextResponse.json({ error: msg }, { status: 500 });

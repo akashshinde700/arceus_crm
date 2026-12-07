@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin";
 import { db } from "@/lib/db";
 import { tickClientAutomation, remainingOutreachBudget } from "@/lib/client-automation";
 import { smtpConfigured } from "@/lib/mailer";
@@ -43,6 +44,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   const body = await req.json().catch(() => ({}));
   if (body?.clientId) {
     // nudge one client's nextHuntAt so the next tick picks it up immediately

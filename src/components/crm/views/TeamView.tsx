@@ -419,6 +419,7 @@ export function TeamView() {
   const bumpDataVersion = useCrmStore((s) => s.bumpDataVersion);
   const currentUserId = useCrmStore((s) => s.currentUserId);
   const setCurrentUserId = useCrmStore((s) => s.setCurrentUserId);
+  // admin / manager: manage members and split leads (API enforces the same)
   const canAssignLeads = useCrmStore((s) => s.isAdmin);
 
   const { data: members, loading, error, refetch } = useApi<TeamMemberWithStats[]>("/api/team", [dataVersion]);
@@ -589,9 +590,11 @@ export function TeamView() {
                 <Share2 className="h-4 w-4" /> Split leads
               </Button>
             )}
-            <Button onClick={openAdd}>
-              <UserPlus className="h-4 w-4" /> Add member
-            </Button>
+            {canAssignLeads && (
+              <Button onClick={openAdd}>
+                <UserPlus className="h-4 w-4" /> Add member
+              </Button>
+            )}
           </>
         }
       />
@@ -616,9 +619,11 @@ export function TeamView() {
           title="No team members yet"
           description="Add your first teammate to start assigning leads, deals and follow-ups."
           action={
-            <Button onClick={openAdd}>
-              <UserPlus className="h-4 w-4" /> Add member
-            </Button>
+            canAssignLeads ? (
+              <Button onClick={openAdd}>
+                <UserPlus className="h-4 w-4" /> Add member
+              </Button>
+            ) : undefined
           }
         />
       ) : (
@@ -675,10 +680,11 @@ export function TeamView() {
                 <div className="flex shrink-0 items-center gap-1">
                   <Switch
                     checked={m.active}
-                    disabled={busyId === m.id}
+                    disabled={busyId === m.id || !canAssignLeads}
                     onCheckedChange={(v) => toggleActive(m, v)}
                     aria-label={`Toggle active status for ${m.name}`}
                   />
+                  {canAssignLeads && (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Member actions">
@@ -703,6 +709,7 @@ export function TeamView() {
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
+                  )}
                 </div>
               </div>
 

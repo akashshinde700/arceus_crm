@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { signSessionToken, timingSafeEqualStr, verifyUserToken } from "@/lib/auth";
+import { clearFailures, clientIp, recordFailure, retryAfterSec } from "@/lib/rate-limit";
 
 export async function GET(req: NextRequest) {
   const secret = (process.env.CRM_API_SECRET || "").trim();
@@ -41,9 +42,14 @@ export async function POST(req: NextRequest) {
   }
   const body = (await req.json().catch(() => null)) as { secret?: string } | null;
   const candidate = String(body?.secret || "").trim();
+  const key = `secret:${clientIp(req)}`;
+  const wait = retryAfterSec(key);
+  if (wait > 0) return NextResponse.json({ error: `Too many failed attempts. Try again in ${Math.ceil(wait / 60)} minute(s).` }, { status: 429, headers: { "Retry-After": String(wait) } });
   if (!candidate || !timingSafeEqualStr(candidate, secret)) {
+    recordFailure(key);
     return NextResponse.json({ error: "Invalid API secret" }, { status: 401 });
   }
+  clearFailures(key);
   const token = signSessionToken(secret);
   const res = NextResponse.json({ ok: true });
   res.cookies.set("arceus_session", token, {
@@ -51,6 +57,7 @@ export async function POST(req: NextRequest) {
     sameSite: "lax",
     path: "/",
     maxAge: 60 * 60 * 24,
+    secure: process.env.NODE_ENV === "production",
   });
   return res;
 }

@@ -939,15 +939,29 @@ export function LeadsView() {
   const isAdmin = useCrmStore((s) => s.isAdmin);
   const openCampaignFor = useCrmStore((s) => s.openCampaignFor);
 
-  const contacts = useApi<Contact[]>("/api/contacts", [dataVersion]);
-  const team = useApi<TeamMember[]>("/api/team", [dataVersion]);
-  const settingsApi = useApi<Settings>("/api/settings", [dataVersion]);
-
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [sourceFilter, setSourceFilter] = useState("ALL");
   const [ownerFilter, setOwnerFilter] = useState("ALL");
+
+  // Filters run on the server so search reaches every lead, not just the
+  // newest page. Status chip counts come from the same filters minus status.
+  const filterQs = (withStatus: boolean) => {
+    const q = new URLSearchParams();
+    if (search.trim()) q.set("search", search.trim());
+    if (sourceFilter !== "ALL") q.set("source", sourceFilter);
+    if (ownerFilter !== "ALL") q.set("assignedTo", ownerFilter);
+    if (withStatus && statusFilter !== "ALL") q.set("status", statusFilter);
+    return q.toString();
+  };
+  const contacts = useApi<Contact[]>(`/api/contacts?${filterQs(true)}`, [dataVersion]);
+  const summary = useApi<{ total: number; byStatus: Record<string, number> }>(
+    `/api/contacts?summary=1&${filterQs(false)}`,
+    [dataVersion]
+  );
+  const team = useApi<TeamMember[]>("/api/team", [dataVersion]);
+  const settingsApi = useApi<Settings>("/api/settings", [dataVersion]);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Contact | null>(null);
@@ -974,11 +988,7 @@ export function LeadsView() {
 
   const allContacts = contacts.data ?? [];
 
-  const statusCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const c of allContacts) counts[c.status] = (counts[c.status] ?? 0) + 1;
-    return counts;
-  }, [allContacts]);
+  const statusCounts = useMemo(() => summary.data?.byStatus ?? {}, [summary.data]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -994,6 +1004,11 @@ export function LeadsView() {
       return hay.includes(q);
     });
   }, [allContacts, search, statusFilter, sourceFilter, ownerFilter]);
+  // never below what is on screen (summary may still be loading)
+  const matchingTotal = Math.max(
+    statusFilter === "ALL" ? summary.data?.total ?? 0 : summary.data?.byStatus[statusFilter] ?? 0,
+    filtered.length,
+  );
 
   const teamMembers = team.data ?? [];
 
@@ -1345,7 +1360,8 @@ export function LeadsView() {
           </SelectContent>
         </Select>
         <span className="ml-auto text-xs text-muted-foreground">
-          {filtered.length} of {allContacts.length} lead{allContacts.length === 1 ? "" : "s"}
+          {`${filtered.length} of ${matchingTotal} lead${matchingTotal === 1 ? "" : "s"}`}
+          {filtered.length < matchingTotal && " (newest shown - search or filter to narrow)"}
         </span>
       </div>
 
@@ -1363,7 +1379,7 @@ export function LeadsView() {
           )}
         >
           All
-          <span className="font-semibold tabular-nums">{allContacts.length}</span>
+          <span className="font-semibold tabular-nums">{summary.data?.total ?? 0}</span>
         </button>
         {CONTACT_STATUSES.filter((st) => st !== "LOST").map((st) => (
           <button
@@ -1427,7 +1443,7 @@ export function LeadsView() {
           </div>
         </>
       ) : filtered.length === 0 ? (
-        allContacts.length === 0 ? (
+        allContacts.length === 0 && !search.trim() && statusFilter === "ALL" && sourceFilter === "ALL" && ownerFilter === "ALL" ? (
           <EmptyState
             icon={Users}
             title="No leads yet"

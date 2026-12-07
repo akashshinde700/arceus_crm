@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ExternalLink, Info, Loader2, Megaphone, MessageCircle, Paperclip, Send, Sparkles } from "lucide-react";
 
-import { AudienceModeTabs, ContactPicker, MAX_RECIPIENTS, eligibleFor, type AudienceMode } from "@/components/crm/AudiencePicker";
+import { AudienceModeTabs, ContactPicker, MAX_RECIPIENTS, SENDABLE_STATUSES, useAudienceCount, type AudienceMode } from "@/components/crm/AudiencePicker";
 import { MediaPicker } from "@/components/crm/MediaPicker";
 
 import { ContactAvatar, EmptyState, MemberAvatar, PageHeader } from "@/components/crm/shared";
@@ -557,7 +557,7 @@ export function WhatsAppCenterView() {
 
   async function handleBulkSend() {
     const text = bulkMessage.trim();
-    if (!text || bulkSending || bulkAudience.length === 0 || bulkAudience.length > MAX_RECIPIENTS) return;
+    if (!text || bulkSending || !bulkCount || bulkCount > MAX_RECIPIENTS) return;
     setBulkSending(true);
     try {
       const resp = await apiFetch<{ id: string; total: number; note: string }>("/api/campaigns", {
@@ -567,8 +567,12 @@ export function WhatsAppCenterView() {
           channel: "WHATSAPP",
           body: text,
           mediaUrl: bulkMedia || undefined,
-          // exactly the leads shown in the dialog (server re-checks suppression)
-          audience: { contactIds: bulkAudience.map((c) => c.id) },
+          // picked leads by id; All / Filter by status - the server applies
+          // the same eligibility rules the on-screen count used
+          audience:
+            bulkMode === "selected"
+              ? { contactIds: bulkIds }
+              : { statuses: bulkMode === "all" ? SENDABLE_STATUSES : bulkStatuses },
         }),
       });
       toast({
@@ -590,15 +594,12 @@ export function WhatsAppCenterView() {
     }
   }
 
-  const bulkEligible = useMemo(() => eligibleFor(contacts, "WHATSAPP"), [contacts]);
-  const bulkAudience = useMemo(() => {
-    if (bulkMode === "all") return bulkEligible;
-    if (bulkMode === "selected") {
-      const ids = new Set(bulkIds);
-      return bulkEligible.filter((c) => ids.has(c.id));
-    }
-    return bulkEligible.filter((c) => bulkStatuses.includes(c.status));
-  }, [bulkEligible, bulkMode, bulkIds, bulkStatuses]);
+  // Count over ALL leads on the server (only while the dialog is open)
+  const serverCount = useAudienceCount(
+    "WHATSAPP",
+    !bulkOpen || bulkMode === "selected" ? null : { statuses: bulkMode === "all" ? SENDABLE_STATUSES : bulkStatuses }
+  );
+  const bulkCount = bulkMode === "selected" ? bulkIds.length : serverCount; // null while counting
 
   const composeHandlers: ComposeHandlers = {
     contactId,
@@ -771,7 +772,7 @@ export function WhatsAppCenterView() {
                 <AudienceModeTabs value={bulkMode} onChange={setBulkMode} />
               </div>
               {bulkMode === "selected" && (
-                <ContactPicker contacts={bulkEligible} selectedIds={bulkIds} onChange={setBulkIds} />
+                <ContactPicker channel="WHATSAPP" selectedIds={bulkIds} onChange={setBulkIds} />
               )}
               {bulkMode === "filter" && (
               <div className="flex flex-wrap gap-1.5">
@@ -799,9 +800,9 @@ export function WhatsAppCenterView() {
               </div>
               )}
               <p className="text-xs text-muted-foreground">
-                {bulkAudience.length} lead{bulkAudience.length === 1 ? "" : "s"} with a phone number will receive this message. Not-interested leads are always skipped automatically.
+                {bulkCount === null ? "Counting..." : `${bulkCount} lead${bulkCount === 1 ? "" : "s"} with a phone number will receive this message.`} Not-interested leads are always skipped automatically.
               </p>
-              {bulkAudience.length > MAX_RECIPIENTS && (
+              {(bulkCount ?? 0) > MAX_RECIPIENTS && (
                 <p className="text-xs font-medium text-amber-600 dark:text-amber-400" role="alert">
                   Max {MAX_RECIPIENTS} leads per campaign (protects your number from a WhatsApp ban). Use Filter or Select contacts to send in smaller batches.
                 </p>
@@ -851,10 +852,10 @@ export function WhatsAppCenterView() {
               type="button"
               className="w-full bg-emerald-600 text-white hover:bg-emerald-700"
               onClick={handleBulkSend}
-              disabled={!bulkMessage.trim() || bulkAudience.length === 0 || bulkAudience.length > MAX_RECIPIENTS || bulkSending}
+              disabled={!bulkMessage.trim() || !bulkCount || bulkCount > MAX_RECIPIENTS || bulkSending}
             >
               {bulkSending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-              {bulkSending ? "Starting..." : `Send to ${bulkAudience.length} lead${bulkAudience.length === 1 ? "" : "s"}`}
+              {bulkSending ? "Starting..." : `Send to ${bulkCount ?? "..."} lead${bulkCount === 1 ? "" : "s"}`}
             </Button>
           </div>
         </DialogContent>

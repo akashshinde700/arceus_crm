@@ -23,6 +23,9 @@ export async function POST(req: NextRequest) {
     if (action === "assign" && !(await getActor(req)).isAdmin) {
       return forbidden("Only an admin can assign leads.");
     }
+    if (action === "delete" && !(await getActor(req)).isAdmin) {
+      return forbidden("Only an admin can delete leads.");
+    }
 
     if (action === "status") {
       const status = String(body.value || "");

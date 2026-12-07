@@ -1,17 +1,24 @@
-/* Arceus CRM Service Worker - offline-first PWA (v4)
- * - Static assets: cache-first
- * - API GETs: network-first, cached for offline peek
- *   EXCEPT sensitive endpoints (/api/settings, /api/auth, /api/webhooks/*)
- * - Pages: network-first with offline fallback to the cached shell
+/* Arceus CRM Service Worker - installable PWA with a SAFE offline mode (v5)
+ * - Static build assets + icons: cache-first (no customer data in them)
+ * - API: network-only. CRM data (leads, chats, team) is NEVER written to
+ *   Cache Storage - it would outlive logout on shared phones/PCs. Offline,
+ *   API calls answer 503 {error:"offline"} so the UI shows a real error
+ *   instead of stale or someone else's data.
+ * - /uploads (customer media): network-only for the same reason
+ * - Pages: network-first; offline falls back to the cached shell or
+ *   /offline.html
+ * - CLEAR_DATA message (sent on logout) drops the runtime cache
  * - Update lifecycle: new SW waits, notifies open tabs, activates only
  *   when the user accepts the reload (SKIP_WAITING message)
  */
-const VERSION = "v4";
+const VERSION = "v5"; // bump on every SW change - activate() deletes older caches
 const CACHE = `arceus-crm-${VERSION}`;
 const RUNTIME = `arceus-crm-runtime-${VERSION}`;
 
+// "/" is NOT precached: it needs a session, so at install time it would
+// cache the login redirect. The shell is cached on first real navigation.
 const PRECACHE = [
-  "/",
+  "/offline.html",
   "/manifest.json",
   "/icon-96.png",
   "/icon-192.png",
@@ -20,13 +27,6 @@ const PRECACHE = [
   "/favicon.png",
   "/apple-touch-icon.png",
 ];
-
-/* URLs that must never be read from or written to cache (secrets / auth / volatile) */
-const NEVER_CACHE = ["/api/settings", "/api/auth"];
-
-function shouldNeverCache(pathname) {
-  return NEVER_CACHE.includes(pathname) || pathname.startsWith("/api/webhooks/");
-}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -65,36 +65,16 @@ self.addEventListener("fetch", (event) => {
       headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
     });
 
-  // API requests: network-first, cache successful GETs for offline peek
-  if (url.pathname.startsWith("/api/")) {
-    if (shouldNeverCache(url.pathname)) {
-      // Sensitive endpoint: network only, never cached
-      event.respondWith(fetch(request).catch(() => offlineJson({ error: "offline" })));
-      return;
-    }
-    event.respondWith(
-      fetch(request)
-        .then((res) => {
-          if (res.status === 200 && !url.searchParams.has("meta")) {
-            const clone = res.clone();
-            caches.open(RUNTIME).then((cache) => cache.put(request, clone));
-          }
-          return res;
-        })
-        .catch(() =>
-          caches
-            .match(request)
-            .then((cached) => cached || offlineJson({ error: "offline" }))
-        )
-    );
+  // API + customer media: network only, never cached (see header)
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/uploads/")) {
+    event.respondWith(fetch(request).catch(() => offlineJson({ error: "offline" })));
     return;
   }
 
   // Static assets: cache-first
   if (
     url.pathname.startsWith("/_next/static") ||
-    /\.(png|svg|jpg|jpeg|webp|ico|woff2?)$/.test(url.pathname) ||
-    url.pathname.startsWith("/uploads/")
+    /\.(png|svg|jpg|jpeg|webp|ico|woff2?)$/.test(url.pathname)
   ) {
     event.respondWith(
       caches.match(request).then(
@@ -122,13 +102,22 @@ self.addEventListener("fetch", (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(request).then((cached) => cached || caches.match("/")))
+      .catch(() =>
+        caches
+          .match(request)
+          .then((cached) => cached || (request.mode === "navigate" ? caches.match("/offline.html") : undefined))
+          .then((res) => res || offlineJson({ error: "offline" }))
+      )
   );
 });
 
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") {
     self.skipWaiting();
+  }
+  if (event.data && event.data.type === "CLEAR_DATA") {
+    // logout: forget cached pages of the previous user
+    event.waitUntil(caches.delete(RUNTIME));
   }
   if (event.data && event.data.type === "SHOW_NOTIFICATION") {
     const { title, body, url } = event.data;

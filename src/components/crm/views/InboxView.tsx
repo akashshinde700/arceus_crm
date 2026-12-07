@@ -585,6 +585,7 @@ export function InboxView() {
 
   /* ------- auto-reply rules dialog ------- */
   const [rulesOpen, setRulesOpen] = useState(false);
+  const isAdmin = useCrmStore((s) => s.isAdmin); // auto-reply rules are admin-only (API enforces it)
   const [rulesVersion, setRulesVersion] = useState(0);
   const rulesApi = useApi<RulesResponse>(rulesOpen ? "/api/auto-replies" : null, [rulesOpen, rulesVersion]);
   const rules = useMemo(() => rulesApi.data?.rules ?? [], [rulesApi.data]);
@@ -747,9 +748,11 @@ export function InboxView() {
               {openCount} open · {unreadTotal} unread
             </p>
           </div>
-          <Button variant="outline" size="icon" className="h-9 w-9 shrink-0" onClick={() => setRulesOpen(true)} aria-label="Auto-reply rules">
-            <Bot className="h-4 w-4" />
-          </Button>
+          {isAdmin && (
+            <Button variant="outline" size="icon" className="h-9 w-9 shrink-0" onClick={() => setRulesOpen(true)} aria-label="Auto-reply rules">
+              <Bot className="h-4 w-4" />
+            </Button>
+          )}
           <Button variant="outline" size="icon" className="h-9 w-9 shrink-0" onClick={() => setNewChatOpen(true)} aria-label="New chat">
             <Plus className="h-4 w-4" />
           </Button>

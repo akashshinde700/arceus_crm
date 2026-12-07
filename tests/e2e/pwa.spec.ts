@@ -59,13 +59,13 @@ test.describe("PWA assets", () => {
     // update lifecycle: waiting SW + explicit activation
     expect(body).toContain("SKIP_WAITING");
     expect(body).toContain("SW_UPDATE_READY");
-    // secrets (SMTP creds / API keys) must never be cached
-    expect(body).toContain("/api/settings");
-    expect(body).toContain("/api/auth");
-    expect(body).toContain("NEVER_CACHE");
+    // CRM data is never cached: every /api and /uploads request is network-only
+    expect(body).toContain('url.pathname.startsWith("/api/") || url.pathname.startsWith("/uploads/")');
     expect(body).toContain("arceus-crm");
+    // logout clears the runtime cache
+    expect(body).toContain("CLEAR_DATA");
     // offline fallback for navigations
-    expect(body).toContain('caches.match("/")');
+    expect(body).toContain('caches.match("/offline.html")');
   });
 });
 
@@ -88,22 +88,24 @@ test.describe("Service worker runtime", () => {
     expect((ready as { scope?: string }).scope).toContain("/");
   });
 
-  test("sensitive settings API response is NOT cached", async ({ page }) => {
+  test("API responses (settings, leads) are NOT cached", async ({ page }) => {
     await page.goto("/");
     await page.evaluate(async () => {
       // prime the runtime cache by fetching settings once
       await fetch("/api/settings").then((r) => r.json()).catch(() => {});
+      await fetch("/api/contacts").then((r) => r.json()).catch(() => {});
     });
     const cached = await page.evaluate(async () => {
       const cacheNames = await caches.keys();
       for (const name of cacheNames) {
         const cache = await caches.open(name);
-        const match = await cache.match("/api/settings");
-        if (match) return name;
+        for (const path of ["/api/settings", "/api/contacts"]) {
+          if (await cache.match(path)) return `${name} ${path}`;
+        }
       }
       return null;
     });
-    expect(cached, "api/settings must never be stored in any cache").toBeNull();
+    expect(cached, "CRM API data must never be stored in any cache").toBeNull();
   });
 });
 
@@ -135,9 +137,9 @@ test.describe("Offline behavior", () => {
     await expect(page.getByRole("heading", { level: 2, name: "Dashboard" })).toBeVisible();
     const context = page.context();
     await context.setOffline(true);
-    await expect(page.getByText("Offline - showing cached data")).toBeVisible();
+    await expect(page.getByText("Offline - changes will not save until you reconnect")).toBeVisible();
     await context.setOffline(false);
-    await expect(page.getByText("Offline - showing cached data")).toHaveCount(0);
+    await expect(page.getByText("Offline - changes will not save until you reconnect")).toHaveCount(0);
   });
 
   test("API request while offline fails gracefully (no fake success)", async ({ page }) => {

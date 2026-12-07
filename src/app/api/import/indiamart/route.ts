@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin";
 import { db } from "@/lib/db";
 import { parseCsv, pickColumn, mapIndiaMartRow } from "@/lib/csv";
 import { enrollAutoOutreach } from "@/lib/automations";
@@ -15,6 +16,8 @@ import { enrollAutoOutreach } from "@/lib/automations";
  *   Paste the Lead Manager CSV export (Lead Book -> Export).
  */
 export async function POST(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   try {
     const body = await req.json();
     const settings = await db.settings.findUnique({ where: { id: "default" } });

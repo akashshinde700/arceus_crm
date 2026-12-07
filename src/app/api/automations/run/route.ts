@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin";
 import { runAutomations, maybeDailyDigest } from "@/lib/automations";
 import { resumeCampaigns } from "@/lib/campaign-queue";
 import { tickEnrichment } from "@/lib/enrichment";
@@ -8,7 +9,9 @@ import { tickEnrichment } from "@/lib/enrichment";
  * Runs: follow-up alerts/nudges, cooldowns, auto touches, campaign resume,
  * one enrichment pass, and the daily digest check.
  */
-export async function POST() {
+export async function POST(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   try {
     const result = await runAutomations();
     const resumed = await resumeCampaigns();
@@ -24,6 +27,7 @@ export async function POST() {
   }
 }
 
-export async function GET() {
-  return POST();
+// GET is kept for old bookmarks / cron pings - same admin check as POST.
+export async function GET(req: NextRequest) {
+  return POST(req);
 }

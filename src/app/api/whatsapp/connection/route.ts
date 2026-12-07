@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin";
 import { getEvolutionSettings, waConnect, waConnectionState, waSetWebhook } from "@/lib/evolution";
 import { crmWebhookUrl } from "@/lib/wa-instances";
 
@@ -22,6 +23,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   const s = await getEvolutionSettings();
   if (!s) {
     return NextResponse.json({ ok: false, error: "Save the Evolution API URL, key and instance first." }, { status: 400 });

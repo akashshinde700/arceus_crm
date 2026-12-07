@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin";
 import { startClientHunt } from "@/lib/client-scraper";
 
 /**
@@ -8,6 +9,8 @@ import { startClientHunt } from "@/lib/client-scraper";
  * UI polls GET /api/clients/[id] (hunts list) until the hunt is DONE.
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   const { id } = await params;
   try {
     const body = await req.json().catch(() => ({}));

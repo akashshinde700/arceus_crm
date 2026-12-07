@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin";
 import { db } from "@/lib/db";
 import { unlink } from "fs/promises";
 import path from "path";
@@ -15,6 +16,8 @@ export async function GET(req: NextRequest) {
 
 /** DELETE /api/uploads?id=... - remove from library (and disk when local) */
 export async function DELETE(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   const id = req.nextUrl.searchParams.get("id");
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
   try {

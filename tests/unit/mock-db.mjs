@@ -14,6 +14,13 @@ export const db = new Proxy(
       if (prop === "$queryRaw" || prop === "$executeRawUnsafe") {
         return async () => [];
       }
+      // tests can stub the signed-in member: globalThis.__mockMember = { role, active }
+      if (prop === "teamMember") {
+        return new Proxy(
+          {},
+          { get: (_t, m) => (m === "findUnique" ? async () => globalThis.__mockMember ?? null : async () => null) }
+        );
+      }
       return noopModel;
     },
   }

@@ -200,7 +200,7 @@ test.describe("Honest offline saves", () => {
 
     await page.context().setOffline(true);
     // synchronize: wait until the app itself notices the connection is gone
-    await expect(page.getByText("Offline - showing cached data")).toBeVisible();
+    await expect(page.getByText("Offline - changes will not save until you reconnect")).toBeVisible();
     await newBtn.click();
     const dialog = page.getByRole("dialog");
     await dialog.locator("#fu-title").fill("PW offline test");

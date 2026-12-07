@@ -7,6 +7,10 @@ const root = path.resolve(import.meta.dirname, "../..");
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
+    // Next ships CJS entry points without an "exports" map; strict ESM needs the file
+    if (specifier === "next/server") {
+      return nextResolve("next/server.js", context);
+    }
     if (specifier === "@/lib/db") {
       return nextResolve(pathToFileURL(path.join(root, "tests/unit/mock-db.mjs")).href, context);
     }

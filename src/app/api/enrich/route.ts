@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin";
 import { enrichmentStatus, tickEnrichment } from "@/lib/enrichment";
 
 /**
@@ -15,6 +16,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   try {
     const body = await req.json().catch(() => ({}));
     const limit = Math.max(1, Math.min(20, Number(body?.limit) || 8));

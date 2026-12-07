@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin";
 import { db } from "@/lib/db";
 import { isSafeExternalUrl } from "@/lib/security";
 
@@ -7,6 +8,8 @@ import { isSafeExternalUrl } from "@/lib/security";
  * POST { url, apiKey?, instance, useSavedKey? }
  */
 export async function POST(req: NextRequest) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   const body = await req.json();
   const url = String(body.url || "").replace(/\/$/, "");
   let apiKey = String(body.apiKey || "").trim();
