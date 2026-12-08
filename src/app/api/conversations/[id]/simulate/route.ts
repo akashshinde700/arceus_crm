@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { canSeeConversation } from "@/lib/inbox-scope";
+import { getActor } from "@/lib/admin";
 import { db } from "@/lib/db";
 import { handleInboundMessage } from "@/lib/auto-reply";
 
@@ -11,6 +12,9 @@ import { handleInboundMessage } from "@/lib/auto-reply";
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  // fake-customer injection runs the full auto-reply engine - owner/manager only
+  const actor = await getActor(req);
+  if (!actor.isAdmin) return NextResponse.json({ error: "Only an admin can simulate customer messages." }, { status: 403 });
   if (!(await canSeeConversation(req, id))) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const payload = (await req.json().catch(() => ({}))) as { body?: string; mediaUrl?: string; fromName?: string };
   const text = (payload.body || "").trim();

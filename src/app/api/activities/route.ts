@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { getActor } from "@/lib/admin";
 
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
@@ -13,7 +14,7 @@ export async function GET(req: NextRequest) {
 
   const activities = await db.activity.findMany({
     where,
-    include: { user: true, contact: { select: { id: true, name: true, company: true } }, deal: { select: { id: true, title: true } } },
+    include: { user: { select: { id: true, name: true, color: true, role: true } }, contact: { select: { id: true, name: true, company: true } }, deal: { select: { id: true, title: true } } },
     orderBy: { createdAt: "desc" },
     take: limit,
   });
@@ -21,18 +22,24 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const actor = await getActor(req);
+  if (!actor.isAdmin && !actor.userId) {
+    return NextResponse.json({ error: "Sign in again to log activity." }, { status: 403 });
+  }
   try {
     const body = await req.json();
-    if (!body.type || !body.content) return NextResponse.json({ error: "type and content are required" }, { status: 400 });
+    const type = typeof body.type === "string" ? body.type.trim().toUpperCase().slice(0, 40) : "";
+    const content = typeof body.content === "string" ? body.content.trim().slice(0, 2000) : "";
+    if (!type || !content) return NextResponse.json({ error: "type and content are required" }, { status: 400 });
     const activity = await db.activity.create({
       data: {
-        type: body.type,
-        content: body.content,
+        type,
+        content,
         contactId: body.contactId || null,
         dealId: body.dealId || null,
-        userId: body.userId || null,
+        userId: actor.userId,
       },
-      include: { user: true, contact: { select: { id: true, name: true } } },
+      include: { user: { select: { id: true, name: true, color: true, role: true } }, contact: { select: { id: true, name: true } } },
     });
     return NextResponse.json(activity, { status: 201 });
   } catch (e) {

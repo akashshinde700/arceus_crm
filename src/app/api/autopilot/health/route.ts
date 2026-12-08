@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { requireAdmin } from "@/lib/admin";
 import { enrichmentStatus } from "@/lib/enrichment";
 import { schedulerHeartbeat, inSendWindow, sendWindowLabel, istHour } from "@/lib/autopilot-health";
 
@@ -9,7 +10,10 @@ import { schedulerHeartbeat, inSendWindow, sendWindowLabel, istHour } from "@/li
  * heartbeat, quiet send window, live hunts, campaign queue depth,
  * enrichment backlog, 24h failures and every auto-paused component.
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
+  // operational internals (queue depths, client names, hunt failures) are owner data
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
   const settings = await db.settings.findUnique({ where: { id: "default" } });
   const now = new Date();
 

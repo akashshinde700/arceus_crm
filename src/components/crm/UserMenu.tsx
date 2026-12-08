@@ -64,6 +64,8 @@ export function UserMenu({ me }: { me: UserMenuMember | null | undefined }) {
     } catch {
       // cache cleanup is best-effort; never block sign-out on it
     }
+    // full page load on sign-out: drops in-memory CRM state + cached pages
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.assign("/login");
   };
 

@@ -1,16 +1,35 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { aiChat, extractJson, INTERACTIVE_AI } from "@/lib/ai-router";
+import { getActor } from "@/lib/admin";
+import { clientIp, consumeHourlyQuota } from "@/lib/rate-limit";
+
+const MEMBER_AI_QUOTA_PER_HOUR = 60;
+const cap = (v: unknown, max: number) => String(v || "").slice(0, max);
 
 /**
  * AI-assisted drafting for emails and WhatsApp follow-up messages.
  * POST { channel: "email" | "whatsapp", contactId?, goal, tone?, extra? }
  */
 export async function POST(req: NextRequest) {
+  // AI calls cost money - signed-in users only, with an hourly cap for members
+  const actor = await getActor(req);
+  if (!actor.isAdmin && !actor.userId) {
+    return NextResponse.json({ error: "Sign in again to use AI drafting." }, { status: 403 });
+  }
+  if (!actor.isAdmin) {
+    const quota = consumeHourlyQuota(`ai:${actor.userId ?? clientIp(req)}`, MEMBER_AI_QUOTA_PER_HOUR);
+    if (!quota.allowed) {
+      return NextResponse.json(
+        { error: `Hourly AI limit reached. Try again in ${Math.ceil(quota.retryAfterSec / 60)} minute(s).` },
+        { status: 429, headers: { "Retry-After": String(quota.retryAfterSec) } }
+      );
+    }
+  }
   try {
     const body = await req.json();
     const channel = body.channel === "whatsapp" ? "whatsapp" : "email";
-    const goal = (body.goal || "").trim();
+    const goal = cap(body.goal, 500).trim();
     if (!goal) return NextResponse.json({ error: "goal (what the message should achieve) is required" }, { status: 400 });
 
     let contact: {
@@ -36,8 +55,9 @@ export async function POST(req: NextRequest) {
       ? `Contact details: name=${contact.name}, company=${contact.company || "unknown"}, position=${contact.position || "unknown"}, city=${contact.city || "unknown"}, current status=${contact.status}. Notes: ${contact.notes || "none"}.`
       : "No specific contact - write a generic template with {{name}} placeholder.";
 
-    const tone = body.tone || "professional and friendly";
-    const extra = body.extra?.trim() ? `Additional context from the sales rep: ${body.extra}` : "";
+    const tone = cap(body.tone, 60) || "professional and friendly";
+    const extraText = cap(body.extra, 1000).trim();
+    const extra = extraText ? `Additional context from the sales rep: ${extraText}` : "";
 
     const system =
       channel === "email"
