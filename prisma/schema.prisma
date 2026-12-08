@@ -539,7 +539,7 @@ model Settings {
   smtpPass                  String  @default("")
   // --- Automation engine ---
   // Auto outreach: every newly imported lead instantly gets an intro email + WhatsApp
-  autoOutreachEnabled       Boolean @default(true)
+  autoOutreachEnabled       Boolean @default(false) // opt-in: imported leads are NOT auto-emailed/WhatsApp-ed until you turn this on
   autoOutreachEmailSubject  String  @default("Arceus India - Packaging Machinery Catalog for {{company}}")
   autoOutreachEmailBody     String  @default("Hi {{name}},\n\nThank you for your interest in Arceus India! I have attached our machinery catalog covering filling, packing, sealing and handling machines.\n\nCould you share your requirement (product, pack size and output per minute)? We will send a quotation the same day.\n\nBest regards,\nArceus India Sales Team") @db.VarChar(500)
   autoOutreachWaBody        String  @default("Hi {{name}}, thanks for your enquiry to Arceus India! I have shared our packaging machinery catalog on email. Which machine are you looking for - filling, packing or sealing?")
@@ -571,19 +571,19 @@ model Settings {
   // --- Full autopilot (enrichment / touches / digest / AI agents) ---
   autoEnrichEnabled         Boolean @default(true) // AI enrichment of leads missing email/phone (every minute, capped)
   autoEnrichPerTick         Int     @default(8) // max leads enriched per engine tick
-  autoTouchEnabled          Boolean @default(true) // gentle follow-up touch when outreach got no reply
+  autoTouchEnabled          Boolean @default(false) // opt-in: one gentle touch after silence, only when you turn it on
   autoTouchDays             Int     @default(4) // days of silence after outreach before the touch fires
   autoTouchWaBody           String  @default("Hi {{name}}, just checking in! Did you get a chance to see our machinery catalog for {{company}}? If you share your requirement (product, pack size, output per minute) I will send a quotation right away.") @db.VarChar(500)
   autoTouchEmailSubject     String  @default("Quick follow-up on your machinery requirement - {{company}}")
   autoTouchEmailBody        String  @default("Hi {{name}},\n\nJust floating this back to the top of your inbox. If you are still evaluating packaging machinery for {{company}}, share your requirement (product, pack size and output per minute) and I will send an updated quotation the same day.\n\nBest regards,\nSales Team") @db.VarChar(500)
   dailyDigestEnabled        Boolean @default(true) // morning autopilot digest notification (9 AM IST)
   lastDigestDate            String  @default("") // YYYY-MM-DD (IST) of the last digest, prevents duplicates
-  aiAgentsAutoRun           Boolean @default(true) // AI agents perform their daily tasks right after the morning digest
+  aiAgentsAutoRun           Boolean @default(false) // AI agents perform their daily tasks right after the morning digest (opt-in; the crew otherwise only works when the owner presses "Run agents now")
   // --- Reply intent autopilot (the pipeline moves itself) ---
   autoIntentEnabled         Boolean @default(true) // AI classifies every inbound reply and auto-acts (LOST / QUALIFIED / Deal)
   autoDealEnabled           Boolean @default(true) // auto-create a pipeline Deal when a reply shows buying intent
   // --- Auto re-approach after the not-interested cool-down ---
-  autoReapproachEnabled     Boolean @default(true) // auto re-approach campaign when cooled-down leads resurface
+  autoReapproachEnabled     Boolean @default(false) // opt-in: no automatic re-approach campaign until you turn this on
   autoReapproachEmailSubject String @default("Still here if you need us - {{company}}")
   autoReapproachEmailBody   String  @default("Hi {{name}},\n\nA while back we spoke about machinery for {{company}} and you had put it on hold. No pressure at all - if the requirement has come back (new product line, higher output, replacing an old machine), just reply with the product and pack size and I will send a fresh quotation the same day.\n\nBest regards,\nSales Team") @db.VarChar(500)
   // --- Nightly autopilot maintenance ---

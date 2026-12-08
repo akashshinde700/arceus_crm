@@ -17,6 +17,14 @@ export default defineConfig({
   reporter: [["list"], ["html", { open: "never", outputFolder: "./tests/e2e/.report" }]],
   use: {
     baseURL: "http://localhost:3000",
+    // Optional: point at a specific chromium build (useful where the CDN is
+    // unreachable). Set CHROMIUM_EXECUTABLE_PATH=/path/to/chromium.
+    launchOptions: process.env.CHROMIUM_EXECUTABLE_PATH
+      ? {
+          executablePath: process.env.CHROMIUM_EXECUTABLE_PATH,
+          args: ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--headless=new"],
+        }
+      : undefined,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     viewport: { width: 1440, height: 900 },
@@ -37,7 +45,7 @@ export default defineConfig({
     },
   },
   webServer: {
-    command: "bun run dev",
+    command: process.env.E2E_DEV_COMMAND || "npm run dev",
     url: "http://localhost:3000",
     reuseExistingServer: true,
     timeout: 120_000,
@@ -54,8 +62,21 @@ export default defineConfig({
   },
   projects: [
     {
+      // The PWA service worker (public/sw.js) takes control of the page a
+      // second or two after load; once in control, API POSTs bypass
+      // page.route() (the duplicate-submission mock silently misses them and
+      // the real server answers instantly, closing the dialog). The suite
+      // does not need the SW, so block it everywhere except pwa.spec.ts.
       name: "chromium",
+      use: { browserName: "chromium", serviceWorkers: "block" },
+      testIgnore: /pwa\.spec\.ts$/,
+    },
+    {
+      // pwa.spec.ts verifies the service worker actually registers and
+      // activates, so it needs the real thing.
+      name: "chromium-pwa",
       use: { browserName: "chromium" },
+      testMatch: /pwa\.spec\.ts$/,
     },
   ],
 });

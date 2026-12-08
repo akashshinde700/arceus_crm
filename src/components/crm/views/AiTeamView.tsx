@@ -311,7 +311,7 @@ export function AiTeamView() {
         title="AI Team"
         description="Your always-on AI workers - they know your live pipeline and can draft messages, qualify leads and analyze sales"
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" onClick={handleRunAgents} disabled={runningAgents} className="gap-1.5">
               {runningAgents ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
               Run agents now
