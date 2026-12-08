@@ -1,6 +1,7 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
+import { dayBounds } from "@/lib/day-range";
 
 /**
  * GET /api/followups/counts - the single source of truth for the Follow-ups
@@ -14,11 +15,19 @@ const g = globalThis as unknown as {
   __calls?: { method: string; where: Record<string, unknown> }[];
 };
 
+// The route buckets against the real clock, so the fixtures are placed
+// relative to today in India (?tz=-330) - fixed dates only held on one day.
+const { startOfToday, startOfTomorrow } = dayBounds(new Date(), -330);
+const DAY = 86_400_000;
+
 // Rows as the route selects them (status + dueDate + contact{status,category})
 const rows = [
-  { status: "PENDING", dueDate: new Date("2026-12-05T10:00:00Z"), contact: { status: "CONTACTED", category: "QUOTATION" } },
-  { status: "PENDING", dueDate: new Date("2026-12-07T19:00:00Z"), contact: { status: "CONTACTED", category: "FOLLOW_UP" } },
-  { status: "PENDING", dueDate: new Date("2026-12-10T10:00:00Z"), contact: { status: "LOST", category: "QUOTATION" } },
+  // three days ago -> overdue
+  { status: "PENDING", dueDate: new Date(startOfToday.getTime() - 3 * DAY), contact: { status: "CONTACTED", category: "QUOTATION" } },
+  // 00:30 IST today = 19:00 UTC of the previous UTC day -> still "today" in India
+  { status: "PENDING", dueDate: new Date(startOfToday.getTime() + 30 * 60_000), contact: { status: "CONTACTED", category: "FOLLOW_UP" } },
+  // two days after tomorrow -> upcoming
+  { status: "PENDING", dueDate: new Date(startOfTomorrow.getTime() + 2 * DAY), contact: { status: "LOST", category: "QUOTATION" } },
 ];
 
 const GET = (await import("@/app/api/followups/counts/route")).GET;
@@ -59,7 +68,7 @@ describe("GET /api/followups/counts", () => {
     const res = await GET(req("?tz=-330"));
     assert.equal(res.status, 200);
     const body = (await res.json()) as { overdue: number; today: number; upcoming: number; completed: number; byCategory: Record<string, number> };
-    // 2026-12-05 < today(IST 12-08), 12-07 19:00Z = 12-08 00:30 IST = today, 12-10 upcoming
+    // 3 days ago = overdue, 00:30 IST today = today, after tomorrow = upcoming
     assert.deepEqual({ overdue: body.overdue, today: body.today, upcoming: body.upcoming, completed: body.completed }, {
       overdue: 1,
       today: 1,
