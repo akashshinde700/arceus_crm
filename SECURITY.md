@@ -28,6 +28,11 @@ unless you prefer to remain anonymous.
 - Inbound webhooks (`/api/webhooks/*`) require `WHATSAPP_WEBHOOK_SECRET` /
   `EMAIL_WEBHOOK_SECRET` / `META_APP_SECRET`; without them they return 503 and
   process nothing.
-- Backups written by the nightly maintenance live in `db/backups/` with
-  owner-only (0600) permissions and are git-ignored. They contain customer
-  PII — protect the host accordingly.
+- Backups written by the nightly maintenance live in `db/backups/`. They
+  contain customer PII. When `BACKUP_ENCRYPTION_KEY` (or `CRM_API_SECRET`) is
+  set they are **encrypted at rest with AES-256-GCM** (fresh scrypt salt and
+  IV per file, GCM tag verified on decrypt); otherwise they are written
+  plaintext with owner-only (0600) permissions. Either way they are
+  git-ignored. Set `BACKUP_ENCRYPTION_KEY` if backups must stay readable
+  across `CRM_API_SECRET` rotation. Restore with
+  `node scripts/backup-decrypt.mjs <backup.enc> <output-path>`.

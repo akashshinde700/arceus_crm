@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { kickCampaign, fillVars } from "@/lib/campaign-queue";
 import { getActor } from "@/lib/admin";
-import { isMuted } from "@/lib/lead-temp";
+import { filterEligibleRecipients } from "@/lib/lead-temp";
 import { CRM_TIME_ZONE } from "@/lib/day-range";
 import { CATEGORY_LABEL, NO_CATEGORY, categoriesWhere, parseCategoryList } from "@/lib/lead-category";
 import { GROUP_SIZE, eligibleWhere, groupWhere, resolveScope, runLeadUpkeep, scopeWhere } from "@/lib/lead-groups";
@@ -138,12 +138,8 @@ export async function POST(req: NextRequest) {
       candidates = await db.contact.findMany({ where: { AND: and } });
     }
 
-    // Final suppression + channel-validity filter
-    const recipients = candidates.filter((c) => {
-      if (isMuted(c)) return false; // Not interested / do-not-contact: never
-      if (channel === "EMAIL") return Boolean(c.email?.includes("@"));
-      return Boolean(c.phone);
-    });
+    // Final suppression + channel-validity filter (shared helper - keep it the only gate)
+    const recipients = filterEligibleRecipients(candidates, channel);
 
     if (recipients.length === 0) {
       return NextResponse.json(

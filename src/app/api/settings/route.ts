@@ -1,14 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/admin";
+import { getActor, requireAdmin } from "@/lib/admin";
 import { db } from "@/lib/db";
-import { sanitizeSettings, SECRET_KEYS } from "@/lib/settings-sanitize";
+import { adminSettings, memberSafeSettings, SECRET_KEYS } from "@/lib/settings-sanitize";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const actor = await getActor(req);
   let settings = await db.settings.findUnique({ where: { id: "default" } });
   if (!settings) {
     settings = await db.settings.create({ data: { id: "default" } });
   }
-  return NextResponse.json(sanitizeSettings(settings));
+  // Members (CALLER/REP) get the minimal view-model shape; admins get the full
+  // sanitized payload. Secrets never leave the server either way.
+  return NextResponse.json(actor.isAdmin ? adminSettings(settings) : memberSafeSettings(settings));
 }
 
 export async function PUT(req: NextRequest) {
@@ -89,7 +92,7 @@ export async function PUT(req: NextRequest) {
       update: data,
       create: { id: "default", ...data },
     });
-    return NextResponse.json(sanitizeSettings(settings));
+    return NextResponse.json(adminSettings(settings));
   } catch (e) {
     console.error("[settings] PUT failed:", e);
     return NextResponse.json({ error: "Failed to save settings" }, { status: 500 });

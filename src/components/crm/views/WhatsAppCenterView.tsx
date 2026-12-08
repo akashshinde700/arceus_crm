@@ -411,12 +411,7 @@ export function WhatsAppCenterView() {
   const contacts = contactsApi.data ?? [];
   const logs = logsApi.data ?? [];
 
-  // the API never returns the key itself, only whether one is saved
-  const evolutionConnected = Boolean(
-    settings?.evolutionApiUrl &&
-      (settings.evolutionApiKey || settings.configuredSecrets?.evolutionApiKey) &&
-      settings.evolutionInstance
-  );
+  const evolutionConnected = Boolean(settings?.evolutionConfigured);
 
   const [contactId, setContactId] = useState("");
   const [toPhone, setToPhone] = useState("");

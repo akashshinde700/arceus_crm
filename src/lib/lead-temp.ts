@@ -50,3 +50,19 @@ export function tempWhere(t: LeadTemp): Record<string, unknown> {
 export function isMuted(c: { status: string; doNotContact?: boolean | null }): boolean {
   return Boolean(c.doNotContact) || c.status === "LOST";
 }
+
+/**
+ * The final gate before a campaign is created: never message muted leads, and
+ * require a channel-usable address. Shared with the campaigns route so the
+ * suppression rule lives in exactly one place.
+ */
+export function filterEligibleRecipients<T extends { status: string; doNotContact?: boolean | null; email?: string | null; phone?: string | null }>(
+  candidates: readonly T[],
+  channel: "WHATSAPP" | "EMAIL"
+): T[] {
+  return candidates.filter((c) => {
+    if (isMuted(c)) return false;
+    if (channel === "EMAIL") return Boolean(c.email?.includes("@"));
+    return Boolean(c.phone);
+  });
+}

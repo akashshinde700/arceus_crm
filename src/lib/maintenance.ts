@@ -1,8 +1,9 @@
 import { db } from "@/lib/db";
 import { nightlyDedupeScan } from "@/lib/dedupe";
 import { dayStampInZone } from "@/lib/day-range";
-import { mkdirSync, copyFileSync, readdirSync, unlinkSync, writeFileSync, existsSync, chmodSync } from "node:fs";
+import { mkdirSync, copyFileSync, readdirSync, unlinkSync, writeFileSync, existsSync, chmodSync, readFileSync, renameSync } from "node:fs";
 import path from "node:path";
+import { backupKeyMaterial, encryptBackup } from "@/lib/backup-crypto";
 
 /**
  * AUTOPILOT v3 - SELF-START + SELF-HEAL + NIGHTLY MAINTENANCE.
@@ -195,19 +196,30 @@ async function takeBackup(): Promise<boolean> {
     const stamp = istDayStamp();
     const sqlitePath = sqlitePathFromEnv();
 
+    const keyMaterial = backupKeyMaterial();
     if (sqlitePath) {
-      const target = path.join(dir, `custom-${stamp}.db`);
+      const plainTmp = path.join(dir, `.custom-${stamp}.tmp`);
       try {
-        await db.$executeRawUnsafe(`VACUUM INTO '${target.replace(/'/g, "")}'`);
+        await db.$executeRawUnsafe(`VACUUM INTO '${plainTmp.replace(/'/g, "")}'`);
       } catch {
         if (!existsSync(sqlitePath)) return false;
-        copyFileSync(sqlitePath, target);
+        copyFileSync(sqlitePath, plainTmp);
       }
-      try { chmodSync(target, 0o600); } catch { /* best effort */ }
-      console.log(`[maintenance] SQLite backup taken: ${target}`);
+      if (keyMaterial) {
+        // encrypt to a .enc file, then drop the plaintext temp
+        const target = path.join(dir, `custom-${stamp}.db.enc`);
+        writeFileSync(target, encryptBackup(readFileSync(plainTmp), keyMaterial), { mode: 0o600 });
+        unlinkSync(plainTmp);
+        console.log(`[maintenance] SQLite backup taken (encrypted): ${target}`);
+      } else {
+        const target = path.join(dir, `custom-${stamp}.db`);
+        renameSync(plainTmp, target);
+        try { chmodSync(target, 0o600); } catch { /* best effort */ }
+        console.log(`[maintenance] SQLite backup taken: ${target}`);
+      }
     } else {
-      const target = path.join(dir, `snapshot-${stamp}.json`);
-      // written with mode 0600 below - contains contacts/deals/campaign PII
+      const target = path.join(dir, keyMaterial ? `snapshot-${stamp}.json.enc` : `snapshot-${stamp}.json`);
+      // contains contacts/deals/campaign PII - encrypted when a key is configured, else 0600 plaintext
       const [contacts, deals, campaigns, followUps, clients, settings] = await Promise.all([
         db.contact.findMany({ take: 5000 }),
         db.deal.findMany({ take: 5000 }),
@@ -230,18 +242,18 @@ async function takeBackup(): Promise<boolean> {
             claudeApiKey: "",
           }
         : null;
-      writeFileSync(
-        target,
+      const payload = Buffer.from(
         JSON.stringify({ exportedAt: new Date().toISOString(), contacts, deals, campaigns, followUps, clients, settings: sanitizedSettings }, null, 2),
-        { mode: 0o600 }
+        "utf8"
       );
-      console.log(`[maintenance] MySQL JSON snapshot taken: ${target}`);
+      writeFileSync(target, keyMaterial ? encryptBackup(payload, keyMaterial) : payload, { mode: 0o600 });
+      console.log(`[maintenance] MySQL JSON snapshot taken${keyMaterial ? " (encrypted)" : ""}: ${target}`);
     }
 
     // rotate: keep the newest BACKUP_KEEP files
     try {
       const files = readdirSync(dir)
-        .filter((f) => (f.startsWith("custom-") && f.endsWith(".db")) || (f.startsWith("snapshot-") && f.endsWith(".json")))
+        .filter((f) => (f.startsWith("custom-") && (f.endsWith(".db") || f.endsWith(".db.enc"))) || (f.startsWith("snapshot-") && (f.endsWith(".json") || f.endsWith(".json.enc"))))
         .sort();
       while (files.length > BACKUP_KEEP) {
         unlinkSync(path.join(dir, files.shift() as string));

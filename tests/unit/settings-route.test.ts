@@ -100,3 +100,46 @@ describe("PUT /api/settings", () => {
     assert.equal(seen!.smtpPass, undefined);
   });
 });
+
+describe("GET /api/settings", () => {
+  it("gives admins the full sanitized payload", async () => {
+    const { GET } = await import("@/app/api/settings/route");
+    g.__mockModel = {
+      settings: {
+        findUnique: async () => ({ id: "default", companyName: "Arceus", smtpHost: "mail.internal", smtpPass: "super-secret", evolutionApiUrl: "http://x", evolutionInstance: "i", evolutionApiKey: "evo-secret" }),
+        create: async () => ({ id: "default" }),
+      },
+    };
+    const res = await GET(new NextRequest("http://localhost/api/settings", { headers: { "x-api-key": SECRET } }));
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as Record<string, unknown>;
+    assert.equal(body.smtpHost, "mail.internal");
+    assert.equal(body.smtpPass, "");
+    assert.equal(body.evolutionConfigured, true);
+  });
+
+  it("gives non-admin members only the member-safe subset", async () => {
+    const { GET } = await import("@/app/api/settings/route");
+    const { signUserToken } = await import("@/lib/auth");
+    g.__mockModel = {
+      settings: {
+        findUnique: async () => ({ id: "default", companyName: "Arceus", smtpHost: "mail.internal", smtpPass: "super-secret", evolutionApiUrl: "http://10.0.0.5:8080", evolutionInstance: "sales", evolutionApiKey: "evo-secret", glmModel: "glm-4-flash", autoReplyGreeting: "hello", aiReplyPersona: "persona" }),
+        create: async () => ({ id: "default" }),
+      },
+    };
+    (globalThis as unknown as { __mockMember: { role: string; active: boolean } }).__mockMember = { role: "REP", active: true };
+    const cookie = signUserToken(SECRET, "member-1");
+    const res = await GET(new NextRequest("http://localhost/api/settings", { headers: { cookie: `arceus_session=${cookie}` } }));
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as Record<string, unknown>;
+    assert.equal(body.companyName, "Arceus");
+    assert.equal(body.evolutionConfigured, true);
+    assert.equal(body.smtpHost, undefined);
+    assert.equal(body.smtpPass, undefined);
+    assert.equal(body.evolutionApiUrl, undefined);
+    assert.equal(body.glmModel, undefined);
+    assert.equal(body.aiReplyPersona, undefined);
+    assert.equal(body.configuredSecrets, undefined);
+    delete (globalThis as unknown as { __mockMember?: unknown }).__mockMember;
+  });
+});
