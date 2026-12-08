@@ -57,6 +57,7 @@ export function WaLinkPanel({
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial link-state fetch on mount/endpoint change; setState happens after the network await, not synchronously in the effect body.
     void refresh();
   }, [endpoint]);
 

@@ -1,17 +1,7 @@
-:81 {
-	@transform_port_query {
-		query XTransformPort=*
-	}
-
-	handle @transform_port_query {
-		reverse_proxy localhost:{query.XTransformPort} {
-			header_up Host {host}
-			header_up X-Forwarded-For {remote_host}
-			header_up X-Forwarded-Proto {scheme}
-			header_up X-Real-IP {remote_host}
-		}
-	}
-
+# Localhost-only reverse proxy for the CRM (port 3000).
+# Binds to 127.0.0.1 deliberately: this file must never expose arbitrary host
+# ports to the network (no XTransformPort-style port query handling).
+127.0.0.1:81 {
 	handle {
 		reverse_proxy localhost:3000 {
 			header_up Host {host}

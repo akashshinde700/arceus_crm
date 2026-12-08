@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { hourInZone, configuredTzOffset, IST_TZ_OFFSET_MIN } from "@/lib/day-range";
 
 /**
  * AUTOPILOT HEALTH ENGINE - keeps the 24/7 autopilot honest.
@@ -46,9 +47,9 @@ export function schedulerHeartbeat(): { lastTickAt: number | null; ageSec: numbe
 
 /* --------------------------- SEND WINDOW --------------------------- */
 
-/** Current IST hour of day (0-23), works regardless of server timezone. */
+/** Current hour of day (0-23) in the CRM business timezone (CRM_TZ_OFFSET_MINUTES; IST fallback), regardless of server TZ. */
 export function istHour(d = new Date()): number {
-  return new Date(d.getTime() + 5.5 * 3_600_000).getUTCHours();
+  return hourInZone(d);
 }
 
 export interface SendWindowSettings {
@@ -75,7 +76,8 @@ export function inSendWindow(s: SendWindowSettings | null | undefined, now = new
 export function sendWindowLabel(s: SendWindowSettings | null | undefined): string {
   if (!s || !s.sendWindowEnabled) return "24x7 (no window)";
   const pad = (h: number) => `${String(h % 24).padStart(2, "0")}:00`;
-  return `${pad(s.sendWindowStartHour)}-${pad(s.sendWindowEndHour)} IST`;
+  const zone = configuredTzOffset() === IST_TZ_OFFSET_MIN ? "IST" : `UTC${configuredTzOffset() <= 0 ? "+" : "-"}${Math.abs(configuredTzOffset() / 60)}`;
+  return `${pad(s.sendWindowStartHour)}-${pad(s.sendWindowEndHour)} ${zone}`;
 }
 
 /* --------------------- FAILURE SELF-HEALING --------------------- */

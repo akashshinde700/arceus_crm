@@ -40,7 +40,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
     return NextResponse.json(followUp);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Failed to update" }, { status: 500 });
+    console.error("[api] request failed:", e);
+    return NextResponse.json({ error: "Failed to update" }, { status: 500 });
   }
 }
 

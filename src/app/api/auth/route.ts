@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { signSessionToken, timingSafeEqualStr, verifyUserToken } from "@/lib/auth";
+import { signSessionToken, timingSafeEqualStr, verifyAdminToken, verifyUserToken } from "@/lib/auth";
 import { clearFailures, clientIp, recordFailure, retryAfterSec } from "@/lib/rate-limit";
 
 export async function GET(req: NextRequest) {
@@ -9,6 +9,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ authRequired: false, authenticated: true, userId: null });
   }
   const cookie = req.cookies.get("arceus_session")?.value || "";
+  const adminSession = verifyAdminToken(secret, cookie);
   const session = verifyUserToken(secret, cookie);
   if (session?.userId) {
     // A signed cookie proves identity at issue time; re-check the member so
@@ -30,7 +31,7 @@ export async function GET(req: NextRequest) {
   }
   return NextResponse.json({
     authRequired: true,
-    authenticated: Boolean(session),
+    authenticated: Boolean(session || adminSession),
     userId: session?.userId ?? null,
   });
 }

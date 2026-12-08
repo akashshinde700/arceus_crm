@@ -213,6 +213,7 @@ export async function POST(req: NextRequest) {
       agents: undefined,
     });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "AI chat failed" }, { status: 500 });
+    console.error("[api] request failed:", e);
+    return NextResponse.json({ error: "AI chat failed" }, { status: 500 });
   }
 }

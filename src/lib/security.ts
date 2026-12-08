@@ -6,6 +6,9 @@ import net from "node:net";
  * and strict MIME/extension allowlists.
  */
 
+/** Max upload size (30MB). Shared by /api/upload (write) and /uploads/... (read). */
+export const MAX_UPLOAD_BYTES = 30 * 1024 * 1024;
+
 const BLOCKED_HOSTNAMES = new Set([
   "localhost",
   "localhost.localdomain",

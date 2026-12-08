@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readFile, stat } from "fs/promises";
-import { resolveSafeAttachmentPath } from "@/lib/security";
+import { resolveSafeAttachmentPath, MAX_UPLOAD_BYTES } from "@/lib/security";
 
 /**
  * GET /uploads/<file> - serve runtime-uploaded media.
@@ -15,6 +15,7 @@ import { resolveSafeAttachmentPath } from "@/lib/security";
  * Dev keeps working as before (the dev server reads public/ dynamically and
  * serves the file statically before this route is reached).
  *
+ * Size limit: identical to /api/upload (MAX_UPLOAD_BYTES).
  * Path safety: resolveSafeAttachmentPath() pins every request inside
  * public/uploads (no traversal, no null bytes); unknown extensions get
  * application/octet-stream. The middleware matcher skips extension-terminated
@@ -24,7 +25,7 @@ import { resolveSafeAttachmentPath } from "@/lib/security";
 
 export const runtime = "nodejs";
 
-const MAX_BYTES = 15 * 1024 * 1024; // keep in sync with /api/upload
+const MAX_BYTES = MAX_UPLOAD_BYTES; // same limit as /api/upload - files in between must not 404 after upload
 
 const MIME_BY_EXT: Record<string, string> = {
   png: "image/png",

@@ -53,7 +53,7 @@ yarn-error.log*
 
 # debug/tool dumps
 tool-results/
-brag-output/work/
+.zscripts/dev.pid
 
 # vercel
 .vercel

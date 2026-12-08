@@ -114,7 +114,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const config = await db.hunterConfig.update({ where: { id }, data });
     return NextResponse.json({ config });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Failed to update hunter" }, { status: 500 });
+    console.error("[api] request failed:", e);
+    return NextResponse.json({ error: "Failed to update hunter" }, { status: 500 });
   }
 }
 
@@ -126,6 +127,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     await db.hunterConfig.delete({ where: { id } });
     return NextResponse.json({ ok: true });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Failed to delete hunter" }, { status: 500 });
+    console.error("[api] request failed:", e);
+    return NextResponse.json({ error: "Failed to delete hunter" }, { status: 500 });
   }
 }

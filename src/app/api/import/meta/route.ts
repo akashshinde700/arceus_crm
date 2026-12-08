@@ -115,6 +115,7 @@ export async function POST(req: NextRequest) {
       { status: 201 }
     );
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Meta import failed" }, { status: 500 });
+    console.error("[api] request failed:", e);
+    return NextResponse.json({ error: "Meta import failed" }, { status: 500 });
   }
 }

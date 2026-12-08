@@ -17,7 +17,8 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     const machine = await db.machine.update({ where: { id }, data });
     return NextResponse.json(machine);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Failed to update machine" }, { status: 500 });
+    console.error("[api] request failed:", e);
+    return NextResponse.json({ error: "Failed to update machine" }, { status: 500 });
   }
 }
 
@@ -30,6 +31,7 @@ export async function DELETE(req: NextRequest, ctx: { params: Promise<{ id: stri
     const machine = await db.machine.update({ where: { id }, data: { active: false } });
     return NextResponse.json(machine);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Failed to delete machine" }, { status: 500 });
+    console.error("[api] request failed:", e);
+    return NextResponse.json({ error: "Failed to delete machine" }, { status: 500 });
   }
 }

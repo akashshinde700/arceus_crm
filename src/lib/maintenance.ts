@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { nightlyDedupeScan } from "@/lib/dedupe";
-import { mkdirSync, copyFileSync, readdirSync, unlinkSync, writeFileSync, existsSync } from "node:fs";
+import { dayStampInZone } from "@/lib/day-range";
+import { mkdirSync, copyFileSync, readdirSync, unlinkSync, writeFileSync, existsSync, chmodSync } from "node:fs";
 import path from "node:path";
 
 /**
@@ -57,7 +58,11 @@ export async function bootstrapAutopilot(): Promise<{ settingsReady: boolean; hu
           maxLeadsPerRun: 8,
           minScore: 60,
           autoImport: true,
-          autoEnroll: true,
+          // Never enrol hunted leads into outbound campaigns from the seeded
+          // starter hunter: autonomous cold outreach requires an explicit
+          // opt-in. The owner enables auto-enroll on the AI Hunter page once
+          // they have reviewed the first batch of leads.
+          autoEnroll: false,
           nextRunAt: new Date(Date.now() + 10 * 60_000), // first hunt ~10 min after boot
         },
       });
@@ -65,7 +70,7 @@ export async function bootstrapAutopilot(): Promise<{ settingsReady: boolean; hu
         data: {
           type: "SYSTEM",
           title: "Autopilot bootstrapped - starter hunter created",
-          body: `No hunter was configured, so the autopilot created one for ${company}: hunts packaging-machinery buyers across India every 6h, imports + enriches + auto-outreaches them. Adjust business types / locations on the AI Hunter page, or disable it there.`,
+          body: `No hunter was configured, so the autopilot created one for ${company}: hunts packaging-machinery buyers across India every 6h and imports them as leads. Outbound outreach is OFF until you enable auto-enroll on the AI Hunter page. Adjust business types / locations there, or disable it.`,
         },
       });
       result.hunterSeeded = true;
@@ -163,8 +168,9 @@ const DEAD_END_DAYS = 30;
 const STALE_DEAL_DAYS = 7;
 const BACKUP_KEEP = 7;
 
+/** Business-day stamp in the configured zone (env CRM_TZ_OFFSET_MINUTES, IST fallback) - same basis as the rest of the CRM. */
 function istDayStamp(d = new Date()): string {
-  return new Date(d.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+  return dayStampInZone(d);
 }
 
 /* ------------------------- NIGHTLY DB BACKUP ------------------------- */
@@ -184,7 +190,8 @@ function sqlitePathFromEnv(): string | null {
 async function takeBackup(): Promise<boolean> {
   try {
     const dir = path.join(process.cwd(), "db", "backups");
-    mkdirSync(dir, { recursive: true });
+    // Backups contain raw customer PII - owner-only directory and files.
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
     const stamp = istDayStamp();
     const sqlitePath = sqlitePathFromEnv();
 
@@ -196,9 +203,11 @@ async function takeBackup(): Promise<boolean> {
         if (!existsSync(sqlitePath)) return false;
         copyFileSync(sqlitePath, target);
       }
+      try { chmodSync(target, 0o600); } catch { /* best effort */ }
       console.log(`[maintenance] SQLite backup taken: ${target}`);
     } else {
       const target = path.join(dir, `snapshot-${stamp}.json`);
+      // written with mode 0600 below - contains contacts/deals/campaign PII
       const [contacts, deals, campaigns, followUps, clients, settings] = await Promise.all([
         db.contact.findMany({ take: 5000 }),
         db.deal.findMany({ take: 5000 }),
@@ -223,7 +232,8 @@ async function takeBackup(): Promise<boolean> {
         : null;
       writeFileSync(
         target,
-        JSON.stringify({ exportedAt: new Date().toISOString(), contacts, deals, campaigns, followUps, clients, settings: sanitizedSettings }, null, 2)
+        JSON.stringify({ exportedAt: new Date().toISOString(), contacts, deals, campaigns, followUps, clients, settings: sanitizedSettings }, null, 2),
+        { mode: 0o600 }
       );
       console.log(`[maintenance] MySQL JSON snapshot taken: ${target}`);
     }
@@ -370,6 +380,17 @@ export async function runNightlyMaintenance(): Promise<MaintenanceResult> {
 
     // 6. rotating DB backup (VACUUM INTO snapshot, keep last 7)
     out.backupTaken = await takeBackup();
+    if (!out.backupTaken) {
+      await db.notification
+        .create({
+          data: {
+            type: "SYSTEM",
+            title: "Nightly database backup failed",
+            body: "Snapshot could not be written to db/backups. Check disk space and database permissions - your leads are NOT backed up until this succeeds. The reminder will fire again tomorrow night.",
+          },
+        })
+        .catch(() => {});
+    }
     await db.settings.update({ where: { id: "default" }, data: { lastMaintenanceDate: today, lastBackupDate: out.backupTaken ? today : s.lastBackupDate } });
     out.ran = true;
     out.note = [

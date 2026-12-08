@@ -1,32 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin";
 import { db } from "@/lib/db";
-
-const SECRET_KEYS = [
-  "smtpPass",
-  "evolutionApiKey",
-  "indiamartApiKey",
-  "metaVerifyToken",
-  "glmApiKey",
-  "geminiApiKey",
-  "nvidiaApiKey",
-  "openrouterApiKey",
-  "claudeApiKey",
-] as const;
-
-type SecretKey = (typeof SECRET_KEYS)[number];
-
-/** Never return raw secrets to the browser; return "" + a boolean map of configured secrets. */
-export function sanitizeSettings<T extends Record<string, unknown>>(row: T): T & { configuredSecrets: Record<SecretKey, boolean> } {
-  const configuredSecrets = {} as Record<SecretKey, boolean>;
-  const copy = { ...row } as Record<string, unknown>;
-  for (const key of SECRET_KEYS) {
-    const val = String(copy[key] || "").trim();
-    configuredSecrets[key] = val.length > 0;
-    copy[key] = "";
-  }
-  return { ...(copy as T), configuredSecrets };
-}
+import { sanitizeSettings, SECRET_KEYS } from "@/lib/settings-sanitize";
 
 export async function GET() {
   let settings = await db.settings.findUnique({ where: { id: "default" } });
@@ -93,10 +68,8 @@ export async function PUT(req: NextRequest) {
     if ("businessHoursStart" in body) data.businessHoursStart = Math.max(0, Math.min(23, Number(body.businessHoursStart) || 9));
     if ("businessHoursEnd" in body) data.businessHoursEnd = Math.max(1, Math.min(24, Number(body.businessHoursEnd) || 19));
     if ("autoReplyCooldownMin" in body) data.autoReplyCooldownMin = Math.max(1, Math.min(720, Number(body.autoReplyCooldownMin) || 30));
-    // Delay bounds (humanized sending) vs day-based windows: different clamps
-    for (const key of ["waDelayMinSec", "waDelayMaxSec", "emailDelayMinSec", "emailDelayMaxSec"]) {
-      if (key in body) data[key] = Math.max(1, Math.min(3600, Number(body.waDelayMinSec ?? body[key]) || 10));
-    }
+    // Delay bounds (humanized sending) vs day-based windows: different clamps.
+    // One explicit clamp per key - cross-reading wa/email keys was error-prone.
     if ("waDelayMinSec" in body) data.waDelayMinSec = Math.max(1, Math.min(3600, Number(body.waDelayMinSec) || 15));
     if ("waDelayMaxSec" in body) data.waDelayMaxSec = Math.max(1, Math.min(3600, Number(body.waDelayMaxSec) || 45));
     if ("emailDelayMinSec" in body) data.emailDelayMinSec = Math.max(1, Math.min(3600, Number(body.emailDelayMinSec) || 10));
@@ -118,6 +91,7 @@ export async function PUT(req: NextRequest) {
     });
     return NextResponse.json(sanitizeSettings(settings));
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Failed to save" }, { status: 500 });
+    console.error("[settings] PUT failed:", e);
+    return NextResponse.json({ error: "Failed to save settings" }, { status: 500 });
   }
 }

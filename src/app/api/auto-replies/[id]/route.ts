@@ -23,7 +23,8 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     const rule = await db.autoReplyRule.update({ where: { id }, data });
     return NextResponse.json(rule);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Failed to update rule" }, { status: 500 });
+    console.error("[api] request failed:", e);
+    return NextResponse.json({ error: "Failed to update rule" }, { status: 500 });
   }
 }
 
@@ -35,6 +36,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     await db.autoReplyRule.delete({ where: { id } });
     return NextResponse.json({ ok: true });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Failed to delete rule" }, { status: 500 });
+    console.error("[api] request failed:", e);
+    return NextResponse.json({ error: "Failed to delete rule" }, { status: 500 });
   }
 }

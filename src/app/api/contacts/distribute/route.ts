@@ -84,7 +84,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ ok: true, assigned: leads.length, allocation });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Distribution failed" }, { status: 500 });
+    console.error("[api] request failed:", e);
+    return NextResponse.json({ error: "Distribution failed" }, { status: 500 });
   }
 }
 

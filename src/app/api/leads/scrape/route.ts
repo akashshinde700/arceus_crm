@@ -155,7 +155,7 @@ export async function POST(req: NextRequest) {
       { status: 202 }
     );
   } catch (e) {
-    const message = e instanceof Error ? e.message : "Scraping failed";
+    const message = "Scraping failed";
     if (jobId) {
       await db.scrapeJob
         .update({ where: { id: jobId }, data: { status: "FAILED", error: message.slice(0, 500), completedAt: new Date() } })
@@ -187,7 +187,7 @@ async function executeScrapeJob(jobId: string, params: ScrapeParams): Promise<vo
     });
     console.log(`[scrape] job ${jobId} done: found=${result.leads.length} provider=${result.provider}`);
   } catch (e) {
-    const message = e instanceof Error ? e.message : "Scrape failed";
+    const message = "Scrape failed";
     await db.scrapeJob
       .update({ where: { id: jobId }, data: { status: "FAILED", error: message.slice(0, 500), completedAt: new Date() } })
       .catch(() => {});

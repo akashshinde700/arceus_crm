@@ -71,6 +71,7 @@ export async function POST(req: NextRequest) {
     if (!parsed.message) return NextResponse.json({ error: "AI returned an incomplete message" }, { status: 502 });
     return NextResponse.json({ channel, message: parsed.message });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "AI drafting failed" }, { status: 500 });
+    console.error("[api] request failed:", e);
+    return NextResponse.json({ error: "AI drafting failed" }, { status: 500 });
   }
 }

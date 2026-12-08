@@ -18,6 +18,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
     return NextResponse.json({ runId: result.runId, note: "Hunt started - leads will appear in a minute or two." });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Failed to start run" }, { status: 500 });
+    console.error("[api] request failed:", e);
+    return NextResponse.json({ error: "Failed to start run" }, { status: 500 });
   }
 }

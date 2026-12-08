@@ -97,6 +97,7 @@ export async function POST(req: NextRequest) {
       emailPings: emailOk,
     });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Forward failed" }, { status: 500 });
+    console.error("[api] request failed:", e);
+    return NextResponse.json({ error: "Forward failed" }, { status: 500 });
   }
 }

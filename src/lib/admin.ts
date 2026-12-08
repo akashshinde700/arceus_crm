@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { signSessionToken, timingSafeEqualStr, verifyUserToken } from "@/lib/auth";
+import { timingSafeEqualStr, verifyAdminToken, verifyUserToken } from "@/lib/auth";
 
 /**
  * Who is calling, and are they an admin?
@@ -32,7 +32,7 @@ export async function getActor(req: NextRequest): Promise<Actor> {
   if (key && timingSafeEqualStr(key, secret)) return { isAdmin: true, userId: null };
 
   const cookie = req.cookies.get("arceus_session")?.value || "";
-  if (cookie && timingSafeEqualStr(cookie, signSessionToken(secret))) return { isAdmin: true, userId: null };
+  if (cookie && verifyAdminToken(secret, cookie)) return { isAdmin: true, userId: null };
 
   const session = verifyUserToken(secret, cookie);
   if (!session) return { isAdmin: false, userId: null };

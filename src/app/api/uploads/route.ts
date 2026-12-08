@@ -29,6 +29,7 @@ export async function DELETE(req: NextRequest) {
     await db.mediaAsset.delete({ where: { id } });
     return NextResponse.json({ ok: true });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Delete failed" }, { status: 500 });
+    console.error("[api] request failed:", e);
+    return NextResponse.json({ error: "Delete failed" }, { status: 500 });
   }
 }

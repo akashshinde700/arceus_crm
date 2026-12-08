@@ -64,7 +64,14 @@ function extractEmail(raw: string | undefined | null): string | null {
 
 export async function POST(req: NextRequest) {
   try {
-    if (process.env.EMAIL_WEBHOOK_SECRET && !verifyWebhookToken(req, process.env.EMAIL_WEBHOOK_SECRET)) {
+    // Fail closed: without a configured secret this endpoint would let anyone
+    // inject fake inbound mail - and the auto-reply engine would answer the
+    // spoofed sender with real outbound mail on our SMTP reputation.
+    if (!(process.env.EMAIL_WEBHOOK_SECRET || "").trim()) {
+      console.error("[webhooks/email] rejected POST: EMAIL_WEBHOOK_SECRET is not configured");
+      return NextResponse.json({ error: "Webhook not configured (set EMAIL_WEBHOOK_SECRET)" }, { status: 503 });
+    }
+    if (!verifyWebhookToken(req, process.env.EMAIL_WEBHOOK_SECRET)) {
       return NextResponse.json({ error: "Unauthorized webhook caller" }, { status: 401 });
     }
     const payload = (await req.json().catch(() => null)) as EmailWebhookPayload | null;
@@ -106,6 +113,6 @@ export async function POST(req: NextRequest) {
     });
   } catch (e) {
     console.error("[webhooks/email]", e);
-    return NextResponse.json({ received: true, error: e instanceof Error ? e.message : "processing failed" });
+    return NextResponse.json({ received: true, error: "processing failed" });
   }
 }

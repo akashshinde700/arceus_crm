@@ -459,6 +459,7 @@ export function CampaignsView() {
 
   // the role is known a moment after first paint: admins start on All leads, callers on their own
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- isAdmin arrives from the auth store after first paint; this effect re-bases the audience scope exactly once per role flip (documented "sync store -> local form" pattern). Rewriting to render-phase adjustment would change re-render semantics of the campaign builder without UI-level tests to catch regressions.
     setAudience((a) => {
       const scope = defaultAudience(isAdmin).scope;
       if (!isAdmin && a.scope === "me") return a;
@@ -470,6 +471,7 @@ export function CampaignsView() {
   // Leads picked on the Leads page arrive as a "Select contacts" audience.
   useEffect(() => {
     if (!campaignPresetIds) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- consumed exactly once per preset from the zustand store (Leads page -> campaign preset); must stay in an effect so clearCampaignPreset() (external store write) is not dispatched during render.
     setAudienceMode("selected");
     setPickedIds(campaignPresetIds);
     clearCampaignPreset();
@@ -499,6 +501,7 @@ export function CampaignsView() {
     if (!groups || audience.groupNo !== null || groups.totals.ready <= MAX_RECIPIENTS || groups.next === null) return;
     if (groups.channel !== channel || (groups.scope !== audience.scope && audience.scope !== "me")) return;
     const next = groups.next;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- suggestion arrives from the groups API payload (async); effect applies it only while groupNo is null so it fires at most once per fetched payload.
     setAudience((a) => (a.groupNo === null ? { ...a, groupNo: next } : a));
   }, [groups, audience.groupNo, audience.scope, channel]);
 

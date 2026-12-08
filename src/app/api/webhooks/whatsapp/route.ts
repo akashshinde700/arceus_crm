@@ -220,6 +220,6 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     console.error("[webhooks/whatsapp]", e);
     // still 200 - webhook endpoints must never bubble errors to the gateway
-    return NextResponse.json({ received: true, error: e instanceof Error ? e.message : "processing failed" });
+    return NextResponse.json({ received: true, error: "processing failed" });
   }
 }
