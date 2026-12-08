@@ -5,14 +5,17 @@ import {
   Bell,
   CalendarCheck,
   CalendarClock,
+  CalendarPlus,
   Check,
   CheckCircle2,
+  Contact as ContactIcon,
   MessageCircle,
   MoreHorizontal,
   Pencil,
   Phone,
   Plus,
   RefreshCw,
+  Search,
   ShieldAlert,
   Trash2,
   User,
@@ -66,13 +69,14 @@ import {
   MemberAvatar,
   PageHeader,
   PriorityTag,
+  TempBadge,
 } from "@/components/crm/shared";
 import { type CategoryFilter } from "@/lib/lead-category";
 import { useToast } from "@/hooks/use-toast";
 import { apiFetch, dueLabel, formatDate, useApi } from "@/lib/crm-client";
 import { LeadPicker } from "@/components/crm/LeadPicker";
 import { useCrmStore } from "@/lib/store";
-import { FOLLOWUP_TYPES, PRIORITIES, type Deal, type FollowUp, type TeamMember } from "@/lib/types";
+import { FOLLOWUP_TYPES, PRIORITIES, type Contact, type Deal, type FollowUp, type TeamMember } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const NONE = "NONE";
@@ -84,7 +88,19 @@ function whatsappDigits(phone: string): string {
 }
 
 type Bucket = "overdue" | "today" | "upcoming" | "completed";
+/** The follow-up buckets plus "leads": the person's own leads to plan for. */
+type Tab = Bucket | "leads";
 type Scope = "mine" | "everyone";
+/** My leads: only those with no pending follow-up, or all of them. */
+type LeadFilter = "NONE" | "ALL";
+/** A lead with its earliest pending follow-up (GET /api/contacts?next=1). */
+type PlannedLead = Contact & {
+  followUps?: { id: string; title: string; type: string; dueDate: string; priority: string }[];
+};
+
+const LEADS_PAGE = 50;
+/** Leads worth a follow-up: everything except Not interested / do-not-contact. */
+const WORKABLE_TEMPS = "HOT,WARM,COLD,CUSTOMER";
 type NotifState = "default" | "granted" | "denied" | "unsupported";
 type DueTone = ReturnType<typeof dueLabel>["tone"];
 
@@ -322,6 +338,91 @@ function FollowUpRow({
   );
 }
 
+/* ---------------- Lead row (My leads) ---------------- */
+
+function LeadRow({ lead, showOwner }: { lead: PlannedLead; showOwner: boolean }) {
+  const openContact = useCrmStore((s) => s.openContact);
+  const openFollowUpFor = useCrmStore((s) => s.openFollowUpFor);
+  const next = lead.followUps?.[0] ?? null;
+  const label = next ? dueLabel(next.dueDate) : null;
+  const details = [lead.company, lead.city, lead.phone].filter(Boolean).join(" - ");
+
+  return (
+    <Card className={cn("flex-row items-center gap-1.5 p-3 sm:gap-3", !next && "border-l-4 border-l-amber-400")}>
+      <div className="min-w-0 flex-1">
+        <button
+          type="button"
+          onClick={() => openContact(lead.id)}
+          className="block max-w-full truncate text-left text-sm font-medium hover:underline"
+          title="Open lead"
+        >
+          {lead.name}
+        </button>
+        {details && <p className="mt-0.5 truncate text-xs text-muted-foreground">{details}</p>}
+        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+          <TempBadge contact={lead} className="px-1.5 py-0 text-[10px]" />
+          <CategoryBadge contact={lead} className="px-1.5 py-0 text-[10px]" />
+          {next && label ? (
+            <span
+              className={cn("inline-flex min-w-0 items-center gap-1 text-xs font-medium", TONE_CLS[label.tone])}
+              title={next.title}
+            >
+              <CalendarClock className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className="truncate">
+                Next: {FOLLOWUP_TYPE_META[next.type]?.label ?? "Follow-up"} - {label.text}
+              </span>
+              {next.title.includes("(AI)") && (
+                <span
+                  className="rounded bg-violet-100 px-1 text-[10px] font-semibold text-violet-700 dark:bg-violet-500/15 dark:text-violet-300"
+                  title="Suggested by the AI team - it is assigned to you"
+                >
+                  AI
+                </span>
+              )}
+            </span>
+          ) : (
+            <span className="text-xs font-medium text-amber-600 dark:text-amber-400">No follow-up planned</span>
+          )}
+          {showOwner && <MemberAvatar name={lead.assignedTo?.name} color={lead.assignedTo?.color} size="xs" />}
+        </div>
+      </div>
+      {lead.phone && (
+        <a
+          href={`tel:${lead.phone.replace(/[^\d+]/g, "")}`}
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-emerald-600 transition-colors hover:bg-emerald-50 active:bg-emerald-100 dark:text-emerald-400 dark:hover:bg-emerald-500/10"
+          aria-label={`Call ${lead.name}`}
+          title={`Call ${lead.name}`}
+        >
+          <Phone className="h-4.5 w-4.5" />
+        </a>
+      )}
+      {lead.phone && (
+        <a
+          href={`https://wa.me/${whatsappDigits(lead.phone)}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-emerald-600 transition-colors hover:bg-emerald-50 active:bg-emerald-100 dark:text-emerald-400 dark:hover:bg-emerald-500/10"
+          aria-label={`WhatsApp ${lead.name}`}
+          title={`WhatsApp ${lead.name}`}
+        >
+          <MessageCircle className="h-4.5 w-4.5" />
+        </a>
+      )}
+      <Button
+        size="sm"
+        variant={next ? "outline" : "default"}
+        className="h-9 shrink-0 gap-1.5"
+        aria-label={`Schedule follow-up for ${lead.name}`}
+        title="Schedule a follow-up"
+        onClick={() => openFollowUpFor([{ id: lead.id, name: lead.name, status: lead.status, doNotContact: lead.doNotContact }])}
+      >
+        <CalendarPlus className="h-4 w-4" />
+        <span className="hidden sm:inline">Follow-up</span>
+      </Button>
+    </Card>
+  );
+}
+
 /* ---------------- Loading ---------------- */
 
 function ListSkeleton() {
@@ -344,8 +445,9 @@ export function FollowUpsView() {
   const dataVersion = useCrmStore((s) => s.dataVersion);
 
   // Until the user picks a tab, open the first one that has work in it
-  // (Overdue, then Today, then Upcoming) instead of an empty "Overdue".
-  const [chosenBucket, setBucket] = useState<Bucket | null>(null);
+  // (Overdue, then Today, then Upcoming; with nothing pending, My leads)
+  // instead of an empty "Overdue".
+  const [chosenTab, setTab] = useState<Tab | null>(null);
   // Whose follow-ups: "mine" = assigned to me (the daily work list),
   // "everyone" = the whole team's list (admins can narrow to one member).
   // Remembered per browser so each visit starts where the user left off.
@@ -372,10 +474,22 @@ export function FollowUpsView() {
   const [owner, setOwner] = useState("ALL");
   // lead type of the follow-up's lead (Fresh AI ... Long term planning)
   const [types, setTypes] = useState<CategoryFilter[]>([]);
+  // My leads tab: which leads, the search box (debounced) and how many rows
+  const [leadFilter, setLeadFilter] = useState<LeadFilter>("NONE");
+  const [leadSearchInput, setLeadSearchInput] = useState("");
+  const [leadSearch, setLeadSearch] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setLeadSearch(leadSearchInput.trim()), 300);
+    return () => clearTimeout(t);
+  }, [leadSearchInput]);
+  // "Show more" grows the page for one exact query; any filter change starts over
+  const [shownLeads, setShownLeads] = useState({ key: "", limit: LEADS_PAGE });
   const [notif, setNotif] = useState<NotifState>("default");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<FollowUp | null>(null);
   const [saving, setSaving] = useState(false);
+  // did the user pick the assignee themselves (incl. "Unassigned")?
+  const [assigneeTouched, setAssigneeTouched] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<FollowUp | null>(null);
   const [form, setForm] = useState<FollowUpFormState>({
     title: "",
@@ -481,14 +595,50 @@ export function FollowUpsView() {
     completed: countsApi.data?.completed ?? 0,
   };
 
-  const autoBucket: Bucket = counts.overdue > 0 ? "overdue" : counts.today > 0 ? "today" : counts.upcoming > 0 ? "upcoming" : "today";
-  const bucket: Bucket = chosenBucket ?? (countsApi.data ? autoBucket : "today");
+  // nothing pending at all -> open My leads: planning the next step is the work
+  const autoTab: Tab = counts.overdue > 0 ? "overdue" : counts.today > 0 ? "today" : counts.upcoming > 0 ? "upcoming" : "leads";
+  const tab: Tab = chosenTab ?? (countsApi.data ? autoTab : "today");
+  const leadsTab = tab === "leads";
+  const bucket: Bucket = tab === "leads" ? "today" : tab;
   // Until the counts arrive the opening tab is not known yet: load nothing
   // (skeleton) instead of briefly showing an empty "today" list.
-  const bucketKnown = chosenBucket !== null || countsApi.data !== null || countsApi.error !== null;
+  const bucketKnown = chosenTab !== null || countsApi.data !== null || countsApi.error !== null;
   const typeQuery = types.length ? `&category=${types.join(",")}` : "";
-  const listUrl = bucketKnown ? `/api/followups?bucket=${bucket}&tz=${tz}${ownerQuery}${typeQuery}` : null;
+  const listUrl = bucketKnown && !leadsTab ? `/api/followups?bucket=${bucket}&tz=${tz}${ownerQuery}${typeQuery}` : null;
   const listApi = useApi<FollowUp[]>(listUrl, [dataVersion]);
+
+  /* ----- My leads: the person's own leads, to plan the next step ----- */
+
+  // Members always get their own leads here; admins follow Mine / Everyone
+  // (and the owner pick) exactly like the follow-up tabs.
+  const leadsOwner = isAdmin ? effectiveOwner : "me";
+  const leadsOwnerQuery = leadsOwner === "ALL" ? "" : `&assignedTo=${encodeURIComponent(leadsOwner)}`;
+  const leadsAreMine = !isAdmin || (currentUserId !== null && leadsOwner === currentUserId);
+  const leadsOwnerName = leadsOwner === "ALL" || leadsAreMine ? null : (team.find((m) => m.id === leadsOwner)?.name ?? null);
+  // Not-interested leads are never listed here, so the Lost type is left out
+  const leadTypes = types.filter((t) => t !== "LOST");
+  const leadTypeQuery = leadTypes.length ? `&category=${leadTypes.join(",")}` : "";
+  const leadsQuery = `followUp=${leadFilter}&temp=${WORKABLE_TEMPS}${leadsOwnerQuery}${leadTypeQuery}`;
+  // the tab badge, the two filter counts and the type chip counts
+  const leadsSummaryApi = useApi<{
+    total: number;
+    byCategory: Record<string, number>;
+    byFollowUp?: { NONE: number; PENDING: number };
+  }>(`/api/contacts?summary=1&${leadsQuery}`, [dataVersion]);
+  const leadsKey = `${leadsQuery}|${leadSearch}`;
+  const leadLimit = shownLeads.key === leadsKey ? shownLeads.limit : LEADS_PAGE;
+  const leadsApi = useApi<PlannedLead[]>(
+    leadsTab
+      ? `/api/contacts?next=1&sort=temp&${leadsQuery}&limit=${leadLimit}${leadSearch ? `&search=${encodeURIComponent(leadSearch)}` : ""}`
+      : null,
+    [dataVersion]
+  );
+  const leadRows = leadsApi.data ?? [];
+  const leadsWithout = leadsSummaryApi.data?.byFollowUp?.NONE ?? 0;
+  const leadsWith = leadsSummaryApi.data?.byFollowUp?.PENDING ?? 0;
+  const canShowMoreLeads = leadRows.length >= leadLimit && leadLimit < 1000;
+  const showMoreLeads = () => setShownLeads({ key: leadsKey, limit: Math.min(leadLimit + LEADS_PAGE, 1000) });
+  const activeError = leadsTab ? leadsApi.error : listApi.error;
 
   /* ----- group overdue/today by due date ----- */
 
@@ -554,11 +704,19 @@ export function FollowUpsView() {
       dealId: NONE,
       assignedToId: currentUserId ?? NONE,
     });
+    setAssigneeTouched(false);
     setDialogOpen(true);
   };
 
+  // A new follow-up opened before the signed-in user was known (page still
+  // loading) starts as "Unassigned"; unless the user picks that on purpose it
+  // is theirs - it used to be saved unassigned and vanish from "Mine".
+  const formAssignee =
+    form.assignedToId === NONE && !editing && !assigneeTouched && currentUserId ? currentUserId : form.assignedToId;
+
   const openEdit = (fu: FollowUp) => {
     setEditing(fu);
+    setAssigneeTouched(false);
     setForm({
       title: fu.title,
       description: fu.description ?? "",
@@ -591,7 +749,7 @@ export function FollowUpsView() {
       priority: form.priority,
       contactId: form.contactId === NONE ? null : form.contactId,
       dealId: form.dealId === NONE ? null : form.dealId,
-      assignedToId: form.assignedToId === NONE ? null : form.assignedToId,
+      assignedToId: formAssignee === NONE ? null : formAssignee,
       userId: currentUserId,
     };
     try {
@@ -661,7 +819,7 @@ export function FollowUpsView() {
         <MiniCount label="Upcoming" count={counts.upcoming} dot="bg-emerald-500" tone="text-emerald-600 dark:text-emerald-400" />
       </div>
 
-      <Tabs value={bucket} onValueChange={(v) => setBucket(v as Bucket)}>
+      <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
         <TabsList className="h-auto w-full flex-wrap justify-start">
           {BUCKET_META.map((b) => (
             <TabsTrigger
@@ -676,37 +834,63 @@ export function FollowUpsView() {
               </span>
             </TabsTrigger>
           ))}
+          {/* the leads themselves - plan the next step for each one from here */}
+          <TabsTrigger value="leads" className="gap-1.5" title="Leads with no follow-up planned">
+            <ContactIcon className="h-3.5 w-3.5" aria-hidden />
+            {leadsAreMine ? "My leads" : "Leads"}
+            <span
+              className={cn(
+                "rounded-full px-1.5 text-[10px] font-semibold tabular-nums",
+                leadsWithout > 0
+                  ? "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
+                  : "bg-muted text-muted-foreground"
+              )}
+            >
+              {leadsWithout.toLocaleString("en-IN")}
+            </span>
+          </TabsTrigger>
         </TabsList>
       </Tabs>
 
       <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-        {/* Whose follow-ups - the one switch that keeps everyone's data clear */}
-        <div className="inline-flex rounded-lg border p-0.5" role="group" aria-label="Whose follow-ups to show">
-          <Button
-            variant={scope === "mine" ? "secondary" : "ghost"}
-            size="sm"
-            className="h-8 gap-1.5"
-            aria-pressed={scope === "mine"}
-            onClick={() => setScope("mine")}
-          >
-            <User className="h-3.5 w-3.5" /> Mine
-          </Button>
-          <Button
-            variant={scope === "everyone" ? "secondary" : "ghost"}
-            size="sm"
-            className="h-8 gap-1.5"
-            aria-pressed={scope === "everyone"}
-            onClick={() => setScope("everyone")}
-          >
-            <Users className="h-3.5 w-3.5" /> Everyone
-          </Button>
-        </div>
+        {/* Whose follow-ups - the one switch that keeps everyone's data clear
+            (on My leads only admins can look past their own leads) */}
+        {(!leadsTab || isAdmin) && (
+          <div className="inline-flex rounded-lg border p-0.5" role="group" aria-label="Whose follow-ups to show">
+            <Button
+              variant={scope === "mine" ? "secondary" : "ghost"}
+              size="sm"
+              className="h-8 gap-1.5"
+              aria-pressed={scope === "mine"}
+              onClick={() => setScope("mine")}
+            >
+              <User className="h-3.5 w-3.5" /> Mine
+            </Button>
+            <Button
+              variant={scope === "everyone" ? "secondary" : "ghost"}
+              size="sm"
+              className="h-8 gap-1.5"
+              aria-pressed={scope === "everyone"}
+              onClick={() => setScope("everyone")}
+            >
+              <Users className="h-3.5 w-3.5" /> Everyone
+            </Button>
+          </div>
+        )}
         <span className="text-xs text-muted-foreground">
-          {scope === "mine"
-            ? "Follow-ups assigned to you - your daily work list."
-            : isAdmin
-              ? "The whole team's follow-ups. Pick a person to narrow down."
-              : "The whole team's follow-ups."}
+          {leadsTab
+            ? leadsAreMine
+              ? "Your leads, Hot first. The AI team only adds reminders to leads with nothing planned."
+              : leadsOwnerName
+                ? `${leadsOwnerName}'s leads, Hot first.`
+                : scope === "everyone"
+                  ? "Everyone's leads, Hot first. Pick a person to narrow down."
+                  : "All leads, Hot first."
+            : scope === "mine"
+              ? "Follow-ups assigned to you - your daily work list."
+              : isAdmin
+                ? "The whole team's follow-ups. Pick a person to narrow down."
+                : "The whole team's follow-ups."}
         </span>
         {scope === "everyone" && isAdmin && (
           <Select value={owner} onValueChange={setOwner}>
@@ -724,25 +908,120 @@ export function FollowUpsView() {
           </Select>
         )}
         <span className="text-xs text-muted-foreground sm:ml-auto">
-          {listApi.data?.length ?? 0} in {BUCKET_META.find((b) => b.value === bucket)?.label.toLowerCase()}
+          {leadsTab
+            ? leadSearch
+              ? `${leadRows.length}${canShowMoreLeads ? "+" : ""} found`
+              : `${leadRows.length.toLocaleString("en-IN")} of ${(leadsSummaryApi.data?.total ?? 0).toLocaleString("en-IN")} leads`
+            : `${listApi.data?.length ?? 0} in ${BUCKET_META.find((b) => b.value === bucket)?.label.toLowerCase()}`}
         </span>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-medium text-muted-foreground">Lead type:</span>
-        <LeadTypeChips value={types} onChange={setTypes} counts={typeCounts} label="Filter follow-ups by lead type" />
+        <LeadTypeChips
+          value={leadsTab ? leadTypes : types}
+          onChange={setTypes}
+          counts={leadsTab ? (leadsSummaryApi.data?.byCategory ?? {}) : typeCounts}
+          hide={leadsTab ? ["LOST"] : undefined}
+          label={leadsTab ? "Filter leads by lead type" : "Filter follow-ups by lead type"}
+        />
       </div>
 
-      {listApi.error && (
+      {leadsTab && (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-lg border p-0.5" role="group" aria-label="Which leads to show">
+            <Button
+              variant={leadFilter === "NONE" ? "secondary" : "ghost"}
+              size="sm"
+              className="h-8 gap-1.5"
+              aria-pressed={leadFilter === "NONE"}
+              onClick={() => setLeadFilter("NONE")}
+            >
+              <CalendarPlus className="h-3.5 w-3.5" /> Needs follow-up
+              <span className="tabular-nums text-muted-foreground">{leadsWithout.toLocaleString("en-IN")}</span>
+            </Button>
+            <Button
+              variant={leadFilter === "ALL" ? "secondary" : "ghost"}
+              size="sm"
+              className="h-8 gap-1.5"
+              aria-pressed={leadFilter === "ALL"}
+              onClick={() => setLeadFilter("ALL")}
+            >
+              All
+              <span className="tabular-nums text-muted-foreground">{(leadsWithout + leadsWith).toLocaleString("en-IN")}</span>
+            </Button>
+          </div>
+          <div className="relative w-full sm:ml-auto sm:w-64">
+            <Search
+              className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden
+            />
+            <Input
+              type="search"
+              value={leadSearchInput}
+              onChange={(e) => setLeadSearchInput(e.target.value)}
+              placeholder="Search name, phone, company..."
+              className="h-9 pl-8"
+              aria-label="Find a lead"
+            />
+          </div>
+        </div>
+      )}
+
+      {activeError && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
-          <span>{listApi.error}</span>
-          <Button size="sm" variant="outline" onClick={() => void listApi.refetch()} className="ml-auto">
+          <span>{activeError}</span>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void (leadsTab ? leadsApi.refetch() : listApi.refetch())}
+            className="ml-auto"
+          >
             <RefreshCw /> Retry
           </Button>
         </div>
       )}
 
-      {!bucketKnown || (listApi.loading && !listApi.data) ? (
+      {leadsTab ? (
+        leadsApi.loading && !leadsApi.data ? (
+          <ListSkeleton />
+        ) : leadRows.length === 0 ? (
+          leadsApi.error ? null : (
+            <EmptyState
+              icon={leadSearch ? Search : CalendarCheck}
+              title={
+                leadSearch
+                  ? `No leads match "${leadSearch}"`
+                  : leadFilter === "NONE" && leadsWith > 0
+                    ? "Every lead has a next step"
+                    : "No leads here yet"
+              }
+              description={
+                leadSearch
+                  ? "Try a name, phone number, company or city."
+                  : leadFilter === "NONE" && leadsWith > 0
+                    ? "Each lead has a follow-up planned. New leads show up here until they get one."
+                    : leadTypes.length > 0
+                      ? "No leads of the chosen lead type."
+                      : leadsAreMine
+                        ? "Leads assigned to you show up here."
+                        : "No leads match these filters."
+              }
+            />
+          )
+        ) : (
+          <div className="max-h-[65vh] space-y-2 overflow-y-auto pr-1 scrollbar-slim">
+            {leadRows.map((lead) => (
+              <LeadRow key={lead.id} lead={lead} showOwner={!leadsAreMine} />
+            ))}
+            {canShowMoreLeads && (
+              <Button variant="outline" className="w-full" onClick={showMoreLeads} disabled={leadsApi.loading}>
+                {leadsApi.loading ? "Loading..." : "Show more"}
+              </Button>
+            )}
+          </div>
+        )
+      ) : !bucketKnown || (listApi.loading && !listApi.data) ? (
         <ListSkeleton />
       ) : (listApi.data ?? []).length === 0 ? (
         <EmptyState
@@ -891,7 +1170,13 @@ export function FollowUpsView() {
               </div>
               <div className="grid grid-cols-1 gap-2">
                 <Label htmlFor="fu-assignee">Assign to</Label>
-                <Select value={form.assignedToId} onValueChange={(v) => setForm((f) => ({ ...f, assignedToId: v }))}>
+                <Select
+                  value={formAssignee}
+                  onValueChange={(v) => {
+                    setAssigneeTouched(true);
+                    setForm((f) => ({ ...f, assignedToId: v }));
+                  }}
+                >
                   <SelectTrigger id="fu-assignee" className="w-full">
                     <SelectValue placeholder="Unassigned" />
                   </SelectTrigger>

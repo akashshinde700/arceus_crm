@@ -487,7 +487,69 @@ test.describe("Follow-ups from leads", () => {
       if (overdue > 0) expect(selected).toMatch(/^Overdue/);
       else if (today > 0) expect(selected).toMatch(/^Today/);
       else if (upcoming > 0) expect(selected).toMatch(/^Upcoming/);
-      else expect(selected).toMatch(/^Today/);
+      // nothing pending at all -> the person's leads, to plan the next step
+      else expect(selected).toMatch(/^(My leads|Leads)/);
     }).toPass({ timeout: 10_000 });
+  });
+
+  test("My leads tab: a lead with no follow-up -> schedule from the row -> it moves to 'All' with its next step", async ({ page, request }) => {
+    // open dev mode signs in as the first team member; "Mine" = their leads
+    const team = (await (await request.get("/api/team")).json()) as { id: string }[];
+    test.skip(team.length < 1, "needs a team member in the dev database");
+    const name = `PW my lead ${Date.now()}`;
+    const lead = (await (
+      await request.post("/api/contacts", {
+        data: { name, phone: "+91 90000 54321", status: "NEW", score: 40, source: "MANUAL", assignedToId: team[0].id },
+      })
+    ).json()) as Lead;
+    expect(lead.id).toBeTruthy();
+    try {
+      await page.addInitScript(() => {
+        try {
+          window.localStorage.setItem("arceus.followups.scope", "mine");
+        } catch {}
+      });
+      await page.goto("/?view=followups");
+      await expect(page.getByRole("heading", { level: 2, name: "Follow-ups" })).toBeVisible();
+      await page.getByRole("tab", { name: /My leads|Leads/ }).click();
+
+      // "Needs follow-up" is the default list; find the new lead in it
+      const which = page.getByRole("group", { name: "Which leads to show" });
+      await expect(which.getByRole("button", { name: /^Needs follow-up/ })).toHaveAttribute("aria-pressed", "true");
+      await page.getByLabel("Find a lead").fill(name);
+      const schedule = page.getByRole("button", { name: `Schedule follow-up for ${name}` });
+      await expect(schedule).toBeVisible();
+      const row = page.locator("div.rounded-xl.border").filter({ has: schedule });
+      await expect(row.getByText("No follow-up planned")).toBeVisible();
+      await expect(row.getByRole("link", { name: `Call ${name}` })).toHaveAttribute("href", "tel:+919000054321");
+      await expect(row.getByRole("link", { name: `WhatsApp ${name}` })).toHaveAttribute("href", "https://wa.me/919000054321");
+
+      // plan the next step right from the row
+      await schedule.click();
+      const dialog = page.getByRole("dialog", { name: "Schedule follow-up" });
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole("button", { name: "Tomorrow 10 AM" }).click();
+      await dialog.getByRole("button", { name: "Schedule", exact: true }).click();
+      await expect(page.getByText("Follow-up scheduled", { exact: true })).toBeVisible();
+      await expect(dialog).toBeHidden();
+
+      // planned -> it leaves "Needs follow-up" ...
+      await expect(schedule).toHaveCount(0);
+      // ... and "All" shows it with its next step
+      await which.getByRole("button", { name: /^All/ }).click();
+      await expect(schedule).toBeVisible();
+      await expect(row.getByText(/Next: Call - Tomorrow/)).toBeVisible();
+      await expect(row.getByText("No follow-up planned")).toHaveCount(0);
+
+      // the follow-up is on this lead and belongs to its owner
+      const fus: Fu[] = await (await request.get(`/api/followups?contactId=${lead.id}`)).json();
+      expect(fus).toHaveLength(1);
+      expect(fus[0].assignedToId).toBe(team[0].id);
+      expect(fus[0].type).toBe("CALL");
+    } finally {
+      const fus: Fu[] = await (await request.get(`/api/followups?contactId=${lead.id}`)).json();
+      for (const f of fus) await request.delete(`/api/followups/${f.id}`); // tidy up test records
+      await request.delete(`/api/contacts/${lead.id}`);
+    }
   });
 });

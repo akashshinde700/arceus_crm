@@ -34,7 +34,7 @@ const STEPS: {
     icon: CalendarCheck,
     cls: "bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400",
     title: "2. Follow-ups - your daily work list",
-    body: "Every morning open Follow-ups. It opens on whatever needs you first (Overdue, then Today) and callers see their own list by default. Work from the top: call, email or WhatsApp the lead, then tick it done. Postponed? Snooze it.",
+    body: "Every morning open Follow-ups. It opens on whatever needs you first (Overdue, then Today) and callers see their own list by default. Work from the top: call, email or WhatsApp the lead, then tick it done. Postponed? Snooze it. The My leads tab lists your own leads - plan the next follow-up for any lead that has none.",
   },
   {
     icon: MessageCircle,

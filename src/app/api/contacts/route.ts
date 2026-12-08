@@ -37,6 +37,12 @@ const TEMP_ORDER: LeadTemp[] = ["HOT", "WARM", "COLD", "CUSTOMER", "DEAD"];
  *               NONE for not set) - see lib/lead-category
  *   group       campaign group number among all leads (lib/lead-groups)
  *   ownerGroup  campaign group number among the owner's own leads
+ *   followUp    NONE (no pending follow-up planned) | PENDING (at least one) |
+ *               ALL (no filter, but the summary still counts both)
+ *   next=1      each row carries `followUps`: its earliest pending follow-up
+ *               (at most one) - the Follow-ups page "My leads" tab
+ *               Members only count and see their OWN follow-ups here, the
+ *               same rule as GET /api/followups; admins see everyone's.
  *   sort        updated (default, newest first) | temp (Hot > Warm > Cold >
  *               Customer > Not interested; inside a type: score, then newest)
  *   offset      rows to skip (pagination)
@@ -47,14 +53,18 @@ const TEMP_ORDER: LeadTemp[] = ["HOT", "WARM", "COLD", "CUSTOMER", "DEAD"];
  *               byOwner (member id | UNASSIGNED -> count) the owner filter,
  *               byCategory (type | NONE -> count) the type filter,
  *               so each filter keeps showing its own counts.
+ *               With ?followUp= also byFollowUp { NONE, PENDING }, which
+ *               ignores the follow-up filter.
  */
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
+  let actorP: ReturnType<typeof getActor> | null = null;
+  const actor = () => (actorP ??= getActor(req));
   const search = sp.get("search")?.trim();
   const statuses = list(sp.get("status"));
   const sources = list(sp.get("source"));
   let assignedTo = sp.get("assignedTo");
-  if (assignedTo === "me") assignedTo = (await getActor(req)).userId ?? "UNASSIGNED";
+  if (assignedTo === "me") assignedTo = (await actor()).userId ?? "UNASSIGNED";
   const temps = list(sp.get("temp")).filter((t): t is LeadTemp => (LEAD_TEMPS as string[]).includes(t));
   const tag = sp.get("tag")?.trim();
   const eligible = sp.get("eligible");
@@ -86,6 +96,22 @@ export async function GET(req: NextRequest) {
       ],
     });
   }
+  // Follow-up planning (Follow-ups page, "My leads"). Only the pending
+  // follow-ups this caller may see count: members their own, admins all -
+  // the same rule as GET /api/followups.
+  const followUpFilter = sp.get("followUp");
+  const withNext = sp.get("next") === "1";
+  const fuActor = followUpFilter !== null || withNext ? await actor() : null;
+  const pendingFu: Record<string, unknown> | null = !fuActor
+    ? null
+    : fuActor.isAdmin
+      ? { status: "PENDING" }
+      : { status: "PENDING", assignedToId: fuActor.userId ?? { in: [] } };
+  const planned = (has: boolean, fu: Record<string, unknown>) => ({ followUps: has ? { some: fu } : { none: fu } });
+  // byFollowUp ignores the follow-up filter, like every other summary count
+  const baseNoFollowUp = [...base];
+  if (pendingFu && followUpFilter === "NONE") base.push(planned(false, pendingFu));
+  if (pendingFu && followUpFilter === "PENDING") base.push(planned(true, pendingFu));
   // owner kept apart so per-person counts can ignore the owner filter
   const ownerC =
     assignedTo && assignedTo !== "ALL" ? [{ assignedToId: assignedTo === "UNASSIGNED" ? null : assignedTo }] : [];
@@ -98,7 +124,8 @@ export async function GET(req: NextRequest) {
 
   if (sp.get("summary") === "1") {
     const notCat = [...base, ...ownerC, ...statusC, ...tempC];
-    const [total, groups, tempCounts, owners, typed, lost] = await Promise.all([
+    const notFollowUp = [...baseNoFollowUp, ...ownerC, ...statusC, ...tempC, ...catC];
+    const [total, groups, tempCounts, owners, typed, lost, followUpCounts] = await Promise.all([
       db.contact.count({ where }),
       db.contact.groupBy({ by: ["status"], where: { AND: [...base, ...ownerC, ...tempC, ...catC] }, _count: { _all: true } }),
       Promise.all(
@@ -107,6 +134,12 @@ export async function GET(req: NextRequest) {
       db.contact.groupBy({ by: ["assignedToId"], where: { AND: [...base, ...statusC, ...tempC, ...catC] }, _count: { _all: true } }),
       db.contact.groupBy({ by: ["category"], where: { AND: [...notCat, { status: { not: "LOST" } }] }, _count: { _all: true } }),
       db.contact.count({ where: { AND: [...notCat, { status: "LOST" }] } }),
+      pendingFu && followUpFilter !== null
+        ? Promise.all([
+            db.contact.count({ where: { AND: [...notFollowUp, planned(false, pendingFu)] } }),
+            db.contact.count({ where: { AND: [...notFollowUp, planned(true, pendingFu)] } }),
+          ])
+        : null,
     ]);
     // per person (key "UNASSIGNED" for leads without an owner)
     const byOwner: Record<string, number> = {};
@@ -121,16 +154,31 @@ export async function GET(req: NextRequest) {
       const key = isStoredCategory(g.category) ? g.category : NO_CATEGORY;
       byCategory[key] = (byCategory[key] ?? 0) + g._count._all;
     }
-    return NextResponse.json({ total, byStatus, byTemp, byOwner, byCategory });
+    // leads with no pending follow-up vs with one; ignores the follow-up filter
+    const byFollowUp = followUpCounts ? { NONE: followUpCounts[0], PENDING: followUpCounts[1] } : undefined;
+    return NextResponse.json({ total, byStatus, byTemp, byOwner, byCategory, ...(byFollowUp ? { byFollowUp } : {}) });
   }
 
   const limit = Math.min(Math.max(Number(sp.get("limit")) || 500, 1), 1000);
   const offset = Math.max(Number(sp.get("offset")) || 0, 0);
+  // ?next=1 -> the lead's earliest pending follow-up rides along (at most one)
+  const rowInclude =
+    withNext && pendingFu
+      ? {
+          ...include,
+          followUps: {
+            where: pendingFu,
+            orderBy: { dueDate: "asc" as const },
+            take: 1,
+            select: { id: true, title: true, type: true, dueDate: true, priority: true },
+          },
+        }
+      : include;
 
   if (sp.get("sort") !== "temp") {
     const contacts = await db.contact.findMany({
       where,
-      include,
+      include: rowInclude,
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
       skip: offset,
       take: limit,
@@ -152,7 +200,7 @@ export async function GET(req: NextRequest) {
     }
     const rows = await db.contact.findMany({
       where: w,
-      include,
+      include: rowInclude,
       orderBy: [{ score: "desc" }, { updatedAt: "desc" }, { id: "asc" }],
       skip,
       take: limit - out.length,

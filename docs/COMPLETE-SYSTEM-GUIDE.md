@@ -80,6 +80,7 @@ Every 60 seconds (`tick()`), the engine runs in strict order:
   3. **Auto Customer Nudge:** After configured overdue days (inside send window), sends a polite WhatsApp/Email nudge and stamps `customerNudgedAt`.
   4. **Cool-Down Re-Approach:** When a `LOST` lead's cool-down period ends, notifies the owner (`cooldownNotified`) to review and optionally re-approach.
 - **Lead type filter:** chips on the page (`/api/followups?category=FOLLOW_UP,QUOTATION`) narrow the list and the tab counts to follow-ups whose lead has that type; each row shows the lead's type badge.
+- **My leads tab:** the person's own leads (Not interested / do-not-contact left out), Hot first, so they plan the next step themselves. "Needs follow-up" lists leads with no pending follow-up (the tab badge counts them), "All" shows every lead with its next follow-up (`AI` tag when Riya/Arjun created it). Each row: call, WhatsApp, open lead, schedule a follow-up (the shared quick dialog). Data: `/api/contacts?followUp=NONE|ALL&next=1&sort=temp&temp=HOT,WARM,COLD,CUSTOMER` plus `summary=1` for `byFollowUp`. Members always get their own leads and only their own follow-ups count; admins follow Mine / Everyone and the owner pick. With nothing pending in Overdue / Today / Upcoming the page opens on this tab.
 
 ### 3.5 Clients — Agency Lead-Gen Mode (`ClientsView.tsx`, `client-scraper.ts`, `client-automation.ts`)
 - **Purpose:** Run lead generation and outreach **on behalf of agency clients** under their own brand/pitch.
@@ -116,6 +117,7 @@ Every 60 seconds (`tick()`), the engine runs in strict order:
 - **4 Live Database Agents:**
   - **Riya (`sdr`):** Creates `HIGH` follow-up + intro note for fresh hot leads (`NEW`, `score >= 70`) without a pending task.
   - **Arjun (`followup`):** Schedules WhatsApp follow-up for `CONTACTED`/`QUALIFIED` leads idle 5+ days.
+  - Riya and Arjun only create reminder tasks (no message goes out from them), only for leads without a pending follow-up, and assign them to the lead's owner (a lead without an owner: the first admin). A lead that already has a follow-up planned is left alone.
   - **Meera (`analyst`):** Computes live stage totals, stuck deals, and top source → posts `AI Analyst Insights` notification.
   - **Dev (`support`):** Closes `OPEN` threads silent for 7+ days into `RESOLVED`.
 

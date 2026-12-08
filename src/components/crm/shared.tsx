@@ -223,6 +223,7 @@ export function LeadTypeChips({
   onChange,
   counts,
   sending = false,
+  hide,
   label = "Lead type",
 }: {
   value: CategoryFilter[];
@@ -231,6 +232,8 @@ export function LeadTypeChips({
   counts?: Record<string, number>;
   /** bulk-send context: Lost leads can never be messaged */
   sending?: boolean;
+  /** types left out of this list (e.g. Lost where it can never match) */
+  hide?: CategoryFilter[];
   label?: string;
 }) {
   const toggle = (c: CategoryFilter) => onChange(value.includes(c) ? value.filter((x) => x !== c) : [...value, c]);
@@ -247,7 +250,7 @@ export function LeadTypeChips({
       >
         All types
       </button>
-      {CATEGORY_FILTERS.map((c) => {
+      {CATEGORY_FILTERS.filter((c) => !hide?.includes(c)).map((c) => {
         const meta = CATEGORY_META[c];
         const on = value.includes(c);
         const blocked = sending && c === "LOST";
