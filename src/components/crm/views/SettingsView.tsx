@@ -233,7 +233,7 @@ export function SettingsView() {
   const [waInstance, setWaInstance] = useState("");
 
   // Automation engine
-  const [autoOutreachEnabled, setAutoOutreachEnabled] = useState(true);
+  const [autoOutreachEnabled, setAutoOutreachEnabled] = useState(false);
   const [autoOutreachEmailSubject, setAutoOutreachEmailSubject] = useState("");
   const [autoOutreachEmailBody, setAutoOutreachEmailBody] = useState("");
   const [autoOutreachWaBody, setAutoOutreachWaBody] = useState("");
@@ -254,17 +254,17 @@ export function SettingsView() {
   // Full autopilot (enrichment / touches / digest / AI agents)
   const [autoEnrichEnabled, setAutoEnrichEnabled] = useState(true);
   const [autoEnrichPerTick, setAutoEnrichPerTick] = useState("8");
-  const [autoTouchEnabled, setAutoTouchEnabled] = useState(true);
+  const [autoTouchEnabled, setAutoTouchEnabled] = useState(false);
   const [autoTouchDays, setAutoTouchDays] = useState("4");
   const [autoTouchWaBody, setAutoTouchWaBody] = useState("");
   const [autoTouchEmailSubject, setAutoTouchEmailSubject] = useState("");
   const [autoTouchEmailBody, setAutoTouchEmailBody] = useState("");
   const [dailyDigestEnabled, setDailyDigestEnabled] = useState(true);
-  const [aiAgentsAutoRun, setAiAgentsAutoRun] = useState(true);
+  const [aiAgentsAutoRun, setAiAgentsAutoRun] = useState(false);
   // reply intent autopilot + auto re-approach
   const [autoIntentEnabled, setAutoIntentEnabled] = useState(true);
   const [autoDealEnabled, setAutoDealEnabled] = useState(true);
-  const [autoReapproachEnabled, setAutoReapproachEnabled] = useState(true);
+  const [autoReapproachEnabled, setAutoReapproachEnabled] = useState(false);
   const [autoReapproachEmailSubject, setAutoReapproachEmailSubject] = useState("");
   const [autoReapproachEmailBody, setAutoReapproachEmailBody] = useState("");
   // quiet send window (autopilot politeness)
@@ -371,7 +371,7 @@ export function SettingsView() {
       setAiAgentsAutoRun(Boolean(settings.aiAgentsAutoRun));
       setAutoIntentEnabled(Boolean(settings.autoIntentEnabled ?? true));
       setAutoDealEnabled(Boolean(settings.autoDealEnabled ?? true));
-      setAutoReapproachEnabled(Boolean(settings.autoReapproachEnabled ?? true));
+      setAutoReapproachEnabled(Boolean(settings.autoReapproachEnabled ?? false));
       setAutoReapproachEmailSubject(settings.autoReapproachEmailSubject || "");
       setAutoReapproachEmailBody(settings.autoReapproachEmailBody || "");
       setSendWindowEnabled(Boolean(settings.sendWindowEnabled ?? true));

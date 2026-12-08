@@ -3,6 +3,8 @@ import { db } from "@/lib/db";
 import { dayBounds, parseTzOffset } from "@/lib/day-range";
 import { categoriesWhere, parseCategoryList } from "@/lib/lead-category";
 import { computeFollowupCounts } from "@/lib/followup-counts";
+import { getActor } from "@/lib/admin";
+import { ownerScope } from "@/lib/followup-guard";
 
 /**
  * GET /api/followups/counts?tz=&assignedTo=&category=
@@ -23,13 +25,19 @@ import { computeFollowupCounts } from "@/lib/followup-counts";
  * Response: { overdue, today, upcoming, completed, byCategory }
  */
 export async function GET(req: NextRequest) {
+  const actor = await getActor(req);
+  if (!actor.isAdmin && !actor.userId) {
+    return NextResponse.json({ error: "Sign in again to see follow-ups." }, { status: 403 });
+  }
   const sp = req.nextUrl.searchParams;
   const tzOffset = parseTzOffset(sp.get("tz"));
   const { startOfToday, startOfTomorrow: endOfToday } = dayBounds(new Date(), tzOffset);
 
   const assignedTo = sp.get("assignedTo");
-  const ownerWhere: Record<string, unknown> =
-    assignedTo && assignedTo !== "ALL" ? { assignedToId: assignedTo } : {};
+  // members always get their own counts; admins may filter freely (or see all)
+  const scope = ownerScope(actor, assignedTo);
+  if ("error" in scope) return scope.error;
+  const ownerWhere: Record<string, unknown> = scope.assignedToId ? { assignedToId: scope.assignedToId } : {};
 
   const typeWhere = categoriesWhere(parseCategoryList(sp.get("category")));
   const contactWhere = typeWhere ? { contact: { is: typeWhere } } : {};

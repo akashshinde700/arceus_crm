@@ -64,11 +64,16 @@ test.describe("Follow-up lifecycle", () => {
     await expect(page.getByRole("heading", { level: 2, name: "Follow-ups" })).toBeVisible();
 
     let postCount = 0;
+    // hold the mocked response open until the test releases it, so the
+    // busy state can never race the observer
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
     await page.route("**/api/followups", async (route) => {
       if (route.request().method() === "POST") {
         postCount += 1;
-        // slow the server down so the button stays in its busy state
-        await new Promise((r) => setTimeout(r, 1200));
+        await gate;
         const body = route.request().postDataJSON() as { title: string };
         await route.fulfill({
           status: 201,
@@ -88,17 +93,24 @@ test.describe("Follow-up lifecycle", () => {
     });
 
     const DUP_TITLE = `PW dup-guard ${Date.now()}`;
-    // header button (an empty list adds a second one)
-    await page.getByRole("button", { name: "New Follow-up" }).first().click();
     const dialog = page.getByRole("dialog");
-    await dialog.locator("#fu-title").fill(DUP_TITLE);
     const tomorrow = new Date(Date.now() + 24 * 3600 * 1000);
     const pad = (n: number) => String(n).padStart(2, "0");
-    await dialog.locator("#fu-due").fill(`${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}T09:00`);
+    const dueLocal = `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}T09:00`;
 
-    const saveBtn = dialog.getByRole("button", { name: "Create follow-up" });
-    // first tap enters the busy state (label flips to "Saving...")
-    await saveBtn.click();
+    // In dev (Turbopack), lazy chunk compiles can remount the shell mid-test
+    // and silently eat a click. Retry the whole open->fill->fire sequence as
+    // one unit; dead attempts fire nothing, so postCount still ends at 1.
+    await expect(async () => {
+      if (!(await dialog.isVisible().catch(() => false))) {
+        // header button (an empty list adds a second one)
+        await page.getByRole("button", { name: "New Follow-up" }).first().click();
+      }
+      await dialog.locator("#fu-title").fill(DUP_TITLE);
+      await dialog.locator("#fu-due").fill(dueLocal);
+      await dialog.getByRole("button", { name: "Create follow-up" }).dispatchEvent("click");
+      await expect(dialog.getByRole("button", { name: "Saving..." })).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 25_000, intervals: [500, 1000, 2000] });
     const busy = dialog.getByRole("button", { name: "Saving..." });
     await expect(busy).toBeVisible();
     // double-tap simulation: two more physical taps on the now-disabled button.
@@ -107,9 +119,12 @@ test.describe("Follow-up lifecycle", () => {
       (el as HTMLElement).click();
       (el as HTMLElement).click();
     });
-    await expect(page.getByText("Follow-up created", { exact: true })).toBeVisible({ timeout: 10000 });
-
+    // the double-tap must not have fired a second request
     expect(postCount, "only ONE POST may leave the browser").toBe(1);
+    // let the server respond - the success path runs exactly once
+    release();
+    await expect(page.getByText("Follow-up created", { exact: true })).toBeVisible({ timeout: 10000 });
+    expect(postCount, "still exactly one POST after the response").toBe(1);
     await page.unroute("**/api/followups");
 
     // cleanup via API (the record exists only in the browser-mocked world:
@@ -396,6 +411,9 @@ test.describe("Follow-ups from leads", () => {
 
   test("Leads row menu -> Schedule follow-up -> shows up in Follow-ups", async ({ page, request }) => {
     const title = `PW quick ${Date.now()}`;
+    // the created follow-up belongs to the lead's owner; in the default "mine"
+    // scope (open mode -> first member) it may be hidden, so look at everyone's list
+    await page.addInitScript(() => { try { window.localStorage.setItem("arceus.followups.scope", "everyone"); } catch {} });
     await page.goto("/");
     await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Leads", exact: true }).click();
     await expect(page.getByRole("navigation", { name: "Leads pages" })).toBeVisible();

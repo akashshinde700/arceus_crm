@@ -31,7 +31,8 @@ Every 60 seconds (`tick()`), the engine runs in strict order:
    - `tickHunters()`: Runs due `HunterConfig` jobs with city rotation.
    - `tickClientAutomation()`: Runs due client hunts and daily-capped client outreach.
    - `tickEnrichment()`: Enriches leads missing email/phone/website (max 3 attempts).
-   - `maybeDailyDigest()`: Posts daily summary, triggers 4 live AI Team agents (`aiAgentsAutoRun`), and runs `runNightlyMaintenance()` (DB backups + log cleanup).
+   - `maybeDailyDigest()`: Posts daily summary; triggers the 4 AI Team agents only when `aiAgentsAutoRun` is switched ON (default OFF - the AI crew works when the owner presses "Run agents now"), and runs `runNightlyMaintenance()` (DB backups + log cleanup).
+   - Outbound sending is opt-in end to end: `autoOutreachEnabled` (new leads enrolled into outreach), `autoTouchEnabled` (one gentle touch after silence) and `autoReapproachEnabled` (cool-down re-approach campaign) all default OFF - the CRM never messages a lead on its own until you switch the engine on in Settings. Reply-intent autopilot (`autoIntentEnabled`/`autoDealEnabled`) is separate and stays ON by default.
 
 ---
 

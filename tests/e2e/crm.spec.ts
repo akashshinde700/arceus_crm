@@ -27,6 +27,9 @@ test.describe("App shell", () => {
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 2, name: "Dashboard" })).toBeVisible();
     await expect(page.getByRole("heading", { name: /Good (morning|afternoon|evening)/i })).toBeVisible();
+    // the dashboard opens in "Simple view" (today's focus + key numbers);
+    // charts/pipeline live behind the explicit "Full dashboard" switch.
+    await page.getByRole("button", { name: "Full dashboard", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Pipeline by stage" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Recent activity" })).toBeVisible();
     // sticky footer text
@@ -78,12 +81,17 @@ test.describe("Leads", () => {
     await search.fill("");
 
     // -- delete via row actions menu (mobile card + desktop table both render in DOM)
-    await page
-      .getByLabel(`Lead actions for ${UNIQUE}`)
-      .filter({ visible: true })
-      .click();
-    const menu = page.getByRole("menu");
-    await menu.getByRole("menuitem", { name: "Delete" }).click();
+    // the open dropdown can detach under a re-render; reopen and retry as a unit
+    await expect(async () => {
+      await page
+        .getByLabel(`Lead actions for ${UNIQUE}`)
+        .filter({ visible: true })
+        .click();
+      await page
+        .getByRole("menu")
+        .getByRole("menuitem", { name: "Delete" })
+        .click({ timeout: 1_000 });
+    }).toPass({ timeout: 15_000 });
     const confirm = page.getByRole("alertdialog", { name: "Delete this lead?" });
     await expect(confirm).toBeVisible();
     await confirm.getByRole("button", { name: "Delete", exact: true }).click();
