@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { sendWaText, sendWaMedia, waConfigured } from "@/lib/evolution";
+import { sendWaText, sendWaMedia, waConfigured, isGroupJid } from "@/lib/evolution";
 import { fillVars } from "@/lib/campaign-queue";
 import { pickSender } from "@/lib/wa-instances";
 import { sessionUserId } from "@/lib/auth";
@@ -38,10 +38,16 @@ export async function POST(req: NextRequest) {
     if (!body.toPhone?.trim() || !body.message?.trim()) {
       return NextResponse.json({ error: "toPhone and message are required" }, { status: 400 });
     }
+    // A WhatsApp GROUP (JID ending in @g.us): no lead to mute-check and no
+    // wa.me deep link exists for groups - delivery is Evolution-API only.
+    const group = isGroupJid(String(body.toPhone));
     // Not interested / do-not-contact leads never get WhatsApp - also when the
-    // number is typed by hand (matched on the last 10 digits).
-    const tail = String(body.toPhone).replace(/\D/g, "").slice(-10);
-    const muted = await db.contact.findFirst({
+    // number is typed by hand (matched on the last 10 digits). Groups have no
+    // lead record, so the mute check does not apply to them.
+    const tail = group ? "" : String(body.toPhone).replace(/\D/g, "").slice(-10);
+    const muted = group
+      ? null
+      : await db.contact.findFirst({
       where: {
         OR: [
           ...(body.contactId ? [{ id: body.contactId as string }] : []),
@@ -80,6 +86,14 @@ export async function POST(req: NextRequest) {
     const mediaUrl = rawMedia && rawMedia.startsWith("/")
       ? `${origin}${rawMedia}`
       : rawMedia;
+
+    // A group has no wa.me deep link - delivery must go through the gateway.
+    if (group && !(settings && waConfigured(settings))) {
+      return NextResponse.json(
+        { error: "WhatsApp groups need the Evolution API connected - configure it in Settings > WhatsApp." },
+        { status: 400 }
+      );
+    }
 
     let status = "SENT";
     let viaApi = false;
@@ -124,7 +138,13 @@ export async function POST(req: NextRequest) {
 
     if (status !== "FAILED") {
       await db.activity.create({
-        data: { type: "WHATSAPP", content: `WhatsApp message sent to ${log.toPhone}${mediaUrl ? " (with media)" : ""}`, contactId: log.contactId, dealId: log.dealId, userId: log.sentById },
+        data: {
+          type: "WHATSAPP",
+          content: `WhatsApp message sent to ${group ? "group" : log.toPhone}${group ? ` ${log.toPhone}` : ""}${mediaUrl ? " (with media)" : ""}`,
+          contactId: log.contactId,
+          dealId: log.dealId,
+          userId: log.sentById,
+        },
       });
     }
 
@@ -134,15 +154,22 @@ export async function POST(req: NextRequest) {
         viaApi,
         // Manual wa.me fallback keeps the media link so the agent can still
         // paste it; when Evolution delivered, keep the prefill text clean.
-        waLink: buildWaLink(log.toPhone, viaApi || !mediaUrl ? log.message : `${log.message}\n${mediaUrl}`),
+        // Groups have no wa.me link at all - API delivery only.
+        waLink: group ? null : buildWaLink(log.toPhone, viaApi || !mediaUrl ? log.message : `${log.message}\n${mediaUrl}`),
         error,
-        note: viaApi
-          ? mediaUrl
-            ? "Delivered via Evolution API with media"
-            : "Delivered via Evolution API"
-          : status === "FAILED"
-            ? `Evolution API send failed${error ? `: ${error}` : ""} - open wa.me link to send manually`
-            : "Open the wa.me link to send this message via WhatsApp",
+        note: group
+          ? viaApi
+            ? mediaUrl
+              ? "Delivered to the group via Evolution API with media"
+              : "Delivered to the group via Evolution API"
+            : `Group send failed${error ? `: ${error}` : ""}`
+          : viaApi
+            ? mediaUrl
+              ? "Delivered via Evolution API with media"
+              : "Delivered via Evolution API"
+            : status === "FAILED"
+              ? `Evolution API send failed${error ? `: ${error}` : ""} - open wa.me link to send manually`
+              : "Open the wa.me link to send this message via WhatsApp",
       },
       { status: 201 }
     );

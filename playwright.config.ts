@@ -22,6 +22,19 @@ export default defineConfig({
     viewport: { width: 1440, height: 900 },
     actionTimeout: 15_000,
     navigationTimeout: 30_000,
+    // Every test starts signed-out of the guide: the shell opens the
+    // first-visit "How to use" dialog whenever the flag is missing, and its
+    // overlay aria-hides the whole app (nav buttons become unfindable). A
+    // storage state gives each fresh context the flag from the start.
+    storageState: {
+      cookies: [],
+      origins: [
+        {
+          origin: "http://localhost:3000",
+          localStorage: [{ name: "arceus.guide.seen", value: "1" }],
+        },
+      ],
+    },
   },
   webServer: {
     command: "bun run dev",
