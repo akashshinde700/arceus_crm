@@ -15,8 +15,12 @@ import { NextRequest, NextResponse } from "next/server";
  *         (user login from POST /api/auth/login, or the API-secret
  *         session from POST /api/auth)
  *
- * When `CRM_API_SECRET` is not set, everything passes through
- * (single-user / local dev mode).
+ * When `CRM_API_SECRET` is not set, everything passes through in development /
+ * local single-user mode. In production (NODE_ENV=production) a missing secret
+ * fails closed with HTTP 500 instead of exposing the whole CRM.
+ *
+ * `/api/autopilot/health` is NOT public: it reports queue depths, failures and
+ * client names, so it requires the same session/key as any other API route.
  *
  * Static assets, PWA files (sw.js, manifest, icons) and uploaded media are
  * excluded via the matcher regex below - they carry no session state and
@@ -24,7 +28,7 @@ import { NextRequest, NextResponse } from "next/server";
  */
 
 const PUBLIC_API_PREFIXES = ["/api/auth", "/api/webhooks/"];
-const PUBLIC_API_PATHS = ["/api", "/api/autopilot/health"];
+const PUBLIC_API_PATHS = ["/api"];
 const PUBLIC_PAGE_PATHS = ["/login", "/offline"];
 
 const SESSION_MAX_AGE_DAYS = 30;
@@ -78,7 +82,24 @@ async function verifySession(secret: string, cookie: string): Promise<{ userId: 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const secret = (process.env.CRM_API_SECRET || "").trim();
-  if (!secret) return NextResponse.next();
+  if (!secret) {
+    // Fail closed in production: without CRM_API_SECRET the CRM would be a
+    // world-open send/read/write API (email + WhatsApp relays, imports, settings).
+    if (process.env.NODE_ENV === "production") {
+      if (pathname.startsWith("/api")) {
+        return NextResponse.json(
+          { error: "Server misconfigured: CRM_API_SECRET is not set. Set it and redeploy." },
+          { status: 500 }
+        );
+      }
+      return new NextResponse(
+        "CRM misconfigured: CRM_API_SECRET is not set. Set it and redeploy.",
+        { status: 500 }
+      );
+    }
+    // dev/local single-user mode: everything passes through
+    return NextResponse.next();
+  }
 
   const cookie = req.cookies.get("arceus_session")?.value || "";
   const session = cookie ? await verifySession(secret, cookie) : null;

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { mkdir, writeFile } from "fs/promises";
 import path from "path";
-import { safeExtForMime } from "@/lib/security";
+import { safeExtForMime, MAX_UPLOAD_BYTES } from "@/lib/security";
 
 /**
  * Media upload endpoint - powers media on WhatsApp, Email and Bulk campaigns.
@@ -12,7 +12,7 @@ import { safeExtForMime } from "@/lib/security";
 
 export const runtime = "nodejs";
 
-const MAX_BYTES = 30 * 1024 * 1024; // 30MB (keep in sync with MediaPicker + next.config proxyClientMaxBodySize)
+const MAX_BYTES = MAX_UPLOAD_BYTES; // keep in sync with MediaPicker + next.config proxyClientMaxBodySize + /uploads/...
 
 function sanitizeBaseName(name: string): string {
   const stem = name.replace(/\.[^.]+$/, "");
@@ -64,6 +64,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ asset, url, name: asset.original, size: asset.size, mime }, { status: 201 });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Upload failed" }, { status: 500 });
+    console.error("[api] request failed:", e);
+    return NextResponse.json({ error: "Upload failed" }, { status: 500 });
   }
 }

@@ -19,6 +19,10 @@ export const CRM_TIME_ZONE = "Asia/Kolkata";
 
 const DAY_MS = 86_400_000;
 
+export function configuredTzOffset(): number {
+  return envDefault();
+}
+
 function envDefault(): number {
   const raw = typeof process !== "undefined" ? process.env?.CRM_TZ_OFFSET_MINUTES : undefined;
   const n = raw === undefined || raw === "" ? NaN : Number(raw);
@@ -38,6 +42,16 @@ export function startOfDayInZone(at: Date, tzOffsetMin: number = envDefault()): 
   const wall = new Date(at.getTime() - tzOffsetMin * 60_000); // wall-clock time in UTC fields
   wall.setUTCHours(0, 0, 0, 0);
   return new Date(wall.getTime() + tzOffsetMin * 60_000);
+}
+
+/** Hour of day (0-23) in the given zone. */
+export function hourInZone(at: Date, tzOffsetMin: number = envDefault()): number {
+  return new Date(at.getTime() - tzOffsetMin * 60_000).getUTCHours();
+}
+
+/** Calendar-day stamp (YYYY-MM-DD) in the given zone - single source of truth for nightly jobs. */
+export function dayStampInZone(at: Date = new Date(), tzOffsetMin: number = envDefault()): string {
+  return new Date(at.getTime() - tzOffsetMin * 60_000).toISOString().slice(0, 10);
 }
 
 /** Today's and tomorrow's midnight in the given zone. */

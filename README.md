@@ -33,7 +33,7 @@ Autonomous B2B sales & lead-generation CRM built with Next.js 16, React 19, Pris
    npx prisma generate
    npm run db:push
    # Optional demo seed:
-   # bun run scripts/seed.ts
+   # npx tsx scripts/seed.ts
    ```
 
 4. **Run development server**
@@ -44,19 +44,40 @@ Autonomous B2B sales & lead-generation CRM built with Next.js 16, React 19, Pris
 
    Open [http://localhost:3000](http://localhost:3000).
 
+   Requires Node.js >= 22. npm is the supported package manager (there is no Bun/Yarn lockfile — `package-lock.json` is the lockfile, and CI uses `npm ci`).
+
 ## Scripts
 
 - `npm run dev` — Start Next.js development server on port 3000
 - `npm run build` — Build production standalone bundle
+- `npm start` — Run the standalone production server (`node .next/standalone/server.js`)
 - `npm run lint` — Run ESLint checks
 - `npm run typecheck` — Run TypeScript compiler checks (`tsc --noEmit`)
 - `npm test` — Run unit tests (`node --test`)
 - `npm run test:e2e` — Run Playwright end-to-end tests
+- `npm run db:push` — `prisma db push` (loss-checked; no `--accept-data-loss`)
+- `npm run db:migrate:deploy` — Apply committed migrations (`prisma migrate deploy`); see `prisma/migrations/README.md` for generating the `0_init` baseline and baselining existing databases
+
+## Migrations & database changes
+
+The project historically used `db push` only. `prisma/migrations/README.md`
+documents (a) generating the one-time `0_init` baseline (requires network
+access to binaries.prisma.sh), (b) `prisma migrate deploy` for fresh deploys,
+and (c) `prisma migrate resolve --applied 0_init` for existing databases.
+After the baseline lands, schema changes must go through migrations — do not
+reintroduce `db push --accept-data-loss`.
 
 ## Security & Webhooks
 
+- **Production requires `CRM_API_SECRET`.** Without it the middleware refuses all requests with HTTP 500 (fail-closed). Without it in development, the CRM runs in open single-user mode.
 - Secrets in `Settings` (`smtpPass`, `evolutionApiKey`, `indiamartApiKey`, `metaVerifyToken`, and AI API keys incl. `openrouterApiKey`) are masked by `GET /api/settings` and preserved on partial `PUT /api/settings` updates.
-- Set `CRM_API_SECRET` in `.env` to protect `/api/*` endpoints with bearer/API-key or signed session cookie authentication.
-- Set `WHATSAPP_WEBHOOK_SECRET`, `EMAIL_WEBHOOK_SECRET`, and `META_APP_SECRET` to enforce authentication on inbound webhook routes.
+- `WHATSAPP_WEBHOOK_SECRET`, `EMAIL_WEBHOOK_SECRET`, and `META_APP_SECRET` are **required for the corresponding webhook to process anything** — without them the endpoint returns HTTP 503 (WhatsApp also allows the Evolution API key from Settings as its token). There is no built-in default token.
+- `/api/autopilot/health` requires the same session/key as every other API route (it exposes queue depths and client names — do not put it on an unauthenticated monitor).
+- Backups from nightly maintenance are written to `db/backups/` with 0600 permissions; they contain customer PII and are git-ignored.
+- Secrets in `.env` may include `CRM_TZ_OFFSET_MINUTES` (minutes to ADD to local time to get UTC; India = `-330`) — defaults to IST.
 - AI provider fallback chain: **GLM → Claude → OpenRouter (free `:free` models) → Gemini → NVIDIA → built-in GLM SDK**. Add keys in *Settings → AI keys*; every provider is optional and the first one that answers wins.
 - Optional `OBSCURA_FETCH_URL`: Point to a self-hosted [Obscura](https://github.com/h4ckf0r0day/obscura) HTTP rendering sidecar (`node scripts/obscura-sidecar.mjs`) if you need headless JS-rendered fallback when scraping SPA websites; plain `fetch` (with stealth browser headers) + search-index fallback remains the zero-dependency default.
+
+## CI
+
+`.github/workflows/ci.yml` runs `npm ci`, `prisma generate`, `lint`, `typecheck` and the unit test suite on every PR and every push to `main`. Keep it green.

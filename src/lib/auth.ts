@@ -55,6 +55,21 @@ export function signSessionToken(secret: string): string {
   return `${payload}.${sig}`;
 }
 
+/** Verify the API-secret (owner) session cookie: signature + day tolerance (issue day or today). */
+export function verifyAdminToken(secret: string, token: string | null | undefined): boolean {
+  if (!token) return false;
+  const dot = token.lastIndexOf(".");
+  if (dot <= 0) return false;
+  const payload = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  if (!payload.startsWith("crm-admin:")) return false;
+  const day = Number(payload.slice("crm-admin:".length));
+  const expected = crypto.createHmac("sha256", secret).update(payload).digest("hex");
+  if (!timingSafeEqualStr(sig, expected)) return false;
+  const today = Math.floor(Date.now() / 86_400_000);
+  return Number.isFinite(day) && day >= today - 1 && day <= today + 1;
+}
+
 /* ------------------------------------------------------------------ */
 /* User login sessions (POST /api/auth/login)                          */
 /*                                                                    */
@@ -106,7 +121,7 @@ export function isRequestAuthorized(req: NextRequest): boolean {
 
   const cookie = req.cookies.get("arceus_session")?.value || "";
   // any validly-signed session cookie (admin API token or user login) authorises API calls
-  if (cookie && (verifyUserToken(secret, cookie) || timingSafeEqualStr(cookie, signSessionToken(secret)))) {
+  if (cookie && (verifyUserToken(secret, cookie) || verifyAdminToken(secret, cookie))) {
     return true;
   }
   return false;

@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { aiChat, INTERACTIVE_AI, type AiMessage } from "@/lib/ai-router";
 import { sendWaText, sendWaMedia, waConfigured, normalizePhone, type EvolutionSettings } from "@/lib/evolution";
+import { hourInZone } from "@/lib/day-range";
 import { memberForInstance, pickSender } from "@/lib/wa-instances";
 import { classifyReplyIntent, applyReplyIntent } from "@/lib/reply-intent";
 import { sendViaSmtp, smtpConfigured } from "@/lib/mailer";
@@ -94,9 +95,9 @@ function absUrl(url: string, base: string): string {
   return url.startsWith("/") ? `${base.replace(/\/$/, "")}${url}` : url;
 }
 
-/** Current IST hour of day (0-23) - independent of the server timezone. */
+/** Current hour of day (0-23) in the CRM business timezone - independent of server TZ. */
 function istHour(): number {
-  return new Date(Date.now() + 5.5 * 3_600_000).getUTCHours();
+  return hourInZone(new Date());
 }
 
 /* ------------------------------------------------------------------ */

@@ -1,19 +1,20 @@
 {
-  "name": "nextjs_tailwind_shadcn_ts",
+  "name": "arceus-crm",
   "version": "0.2.1",
   "private": true,
   "scripts": {
     "dev": "next dev -p 3000",
-    "build": "next build && cp -r .next/static .next/standalone/.next/ && cp -r public .next/standalone/",
-    "start": "NODE_ENV=production bun .next/standalone/server.js 2>&1 | tee server.log",
+    "build": "next build && node scripts/copy-standalone-static.mjs",
+    "start": "node .next/standalone/server.js 2>&1 | tee server.log",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --import ./tests/unit/register-alias.mjs --test tests/unit/*.test.ts",
-    "db:push": "prisma db push --accept-data-loss",
+    "db:push": "prisma db push",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:reset": "prisma migrate reset",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "db:migrate:deploy": "prisma migrate deploy"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -94,6 +95,11 @@
     "playwright": "^1.65.1",
     "tailwindcss": "^4",
     "tw-animate-css": "^1.3.5",
-    "typescript": "^5"
+    "typescript": "^5",
+    "tsx": "^4.20.3"
+  },
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22"
   }
 }

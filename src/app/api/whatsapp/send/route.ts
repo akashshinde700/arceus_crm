@@ -33,6 +33,6 @@ export async function POST(req: NextRequest) {
     const data = await res.json().catch(() => ({}));
     return NextResponse.json({ ok: res.ok, state: data?.instance?.state || data?.state || "unknown" });
   } catch (e) {
-    return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : "Connection failed" });
+    return NextResponse.json({ ok: false, error: "Connection failed" });
   }
 }

@@ -19,6 +19,7 @@ export async function POST(req: NextRequest) {
       results: result.results,
     });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Agent run failed" }, { status: 500 });
+    console.error("[api] request failed:", e);
+    return NextResponse.json({ error: "Agent run failed" }, { status: 500 });
   }
 }

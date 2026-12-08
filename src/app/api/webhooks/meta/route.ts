@@ -16,7 +16,10 @@ export async function GET(req: NextRequest) {
   const token = sp.get("hub.verify_token");
   const challenge = sp.get("hub.challenge");
   const settings = await db.settings.findUnique({ where: { id: "default" } });
-  if (mode === "subscribe" && token && token === (settings?.metaVerifyToken || "arceus-crm")) {
+  // No default verify token: if the CRM admin has not set metaVerifyToken in
+  // Settings, verification fails closed instead of accepting a well-known token.
+  const expected = (settings?.metaVerifyToken || "").trim();
+  if (mode === "subscribe" && token && expected && token === expected) {
     return new NextResponse(challenge || "ok", { status: 200 });
   }
   return NextResponse.json({ error: "Verification failed - token mismatch" }, { status: 403 });
@@ -49,11 +52,15 @@ interface MetaLeadgenPayload {
 export async function POST(req: NextRequest) {
   try {
     const rawBody = await req.text();
-    if (process.env.META_APP_SECRET) {
-      const sig = req.headers.get("x-hub-signature-256");
-      if (!verifyMetaSignature(rawBody, sig, process.env.META_APP_SECRET)) {
-        return NextResponse.json({ error: "Invalid X-Hub-Signature-256" }, { status: 401 });
-      }
+    // Fail closed: without META_APP_SECRET anyone could POST fake leadgen
+    // events, create contacts, and trigger outbound auto-outreach.
+    if (!(process.env.META_APP_SECRET || "").trim()) {
+      console.error("[webhooks/meta] rejected POST: META_APP_SECRET is not configured");
+      return NextResponse.json({ error: "Webhook not configured (set META_APP_SECRET)" }, { status: 503 });
+    }
+    const sig = req.headers.get("x-hub-signature-256");
+    if (!verifyMetaSignature(rawBody, sig, process.env.META_APP_SECRET)) {
+      return NextResponse.json({ error: "Invalid X-Hub-Signature-256" }, { status: 401 });
     }
     const payload = JSON.parse(rawBody) as MetaLeadgenPayload;
     if (payload.object !== "page") {
@@ -134,6 +141,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ received: true, imported: created.length, skipped, autoOutreach: outreach.enrolled });
   } catch (e) {
     console.error("[webhooks/meta]", e);
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Webhook processing failed" }, { status: 500 });
+    return NextResponse.json({ error: "Webhook processing failed" }, { status: 500 });
   }
 }

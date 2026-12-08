@@ -109,6 +109,7 @@ function BulkWizard({ onClose, templates }: { onClose: () => void; templates: Bu
     if (!groups || audience.groupNo !== null || groups.totals.ready <= MAX_RECIPIENTS || groups.next === null) return;
     if (groups.scope !== audience.scope && audience.scope !== "me") return;
     const next = groups.next;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- suggestion arrives from the groups API payload (async); effect applies it only while groupNo is null so it fires at most once per fetched payload.
     setAudience((a) => (a.groupNo === null ? { ...a, groupNo: next } : a));
   }, [groups, audience.groupNo, audience.scope]);
 

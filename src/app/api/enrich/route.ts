@@ -11,7 +11,8 @@ export async function GET() {
   try {
     return NextResponse.json(await enrichmentStatus());
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "status failed" }, { status: 500 });
+    console.error("[api] request failed:", e);
+    return NextResponse.json({ error: "status failed" }, { status: 500 });
   }
 }
 
@@ -24,6 +25,7 @@ export async function POST(req: NextRequest) {
     const result = await tickEnrichment({ limit });
     return NextResponse.json(result);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Enrichment run failed" }, { status: 500 });
+    console.error("[api] request failed:", e);
+    return NextResponse.json({ error: "Enrichment run failed" }, { status: 500 });
   }
 }
