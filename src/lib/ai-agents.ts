@@ -61,6 +61,14 @@ async function hasPendingFollowUp(contactId: string): Promise<boolean> {
   return count > 0;
 }
 
+/**
+ * Leads that already wait on a pending follow-up are excluded in the query
+ * itself. Filtering them after `take` let the first N leads (highest score /
+ * oldest touch) that still had open tasks fill the whole batch, so every run
+ * created 0 tasks and newer leads were never reached.
+ */
+const NO_PENDING_FOLLOW_UP = { followUps: { none: { status: "PENDING" } } } as const;
+
 /* ------------------------- Riya - SDR ------------------------- */
 
 async function runSdr(): Promise<AgentTaskSummary> {
@@ -70,7 +78,7 @@ async function runSdr(): Promise<AgentTaskSummary> {
 
   const assignee = await defaultAssignee();
   const hot = await db.contact.findMany({
-    where: { status: "NEW", score: { gte: 70 }, doNotContact: false },
+    where: { status: "NEW", score: { gte: 70 }, doNotContact: false, ...NO_PENDING_FOLLOW_UP },
     orderBy: { score: "desc" },
     take: 5,
   });
@@ -115,7 +123,7 @@ async function runFollowupAgent(): Promise<AgentTaskSummary> {
   const assignee = await defaultAssignee();
   const coldCutoff = new Date(Date.now() - 5 * 86_400_000);
   const candidates = await db.contact.findMany({
-    where: { status: { in: ["CONTACTED", "QUALIFIED"] }, doNotContact: false, updatedAt: { lt: coldCutoff } },
+    where: { status: { in: ["CONTACTED", "QUALIFIED"] }, doNotContact: false, updatedAt: { lt: coldCutoff }, ...NO_PENDING_FOLLOW_UP },
     orderBy: { updatedAt: "asc" },
     take: 8,
   });

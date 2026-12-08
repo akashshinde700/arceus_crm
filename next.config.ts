@@ -31,6 +31,15 @@ const prodCsp = [
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // File tracing copies every folder the server code builds a path into:
+  // db/backups (nightly backup target) shipped the local machine's DB
+  // snapshots, and route traces pulled in src/lib sources. Neither is runtime
+  // code - the server creates db/backups itself and runs the compiled
+  // .next/server. (lib/maintenance.ts also marks those paths turbopackIgnore;
+  // this is the route-level backstop.)
+  outputFileTracingExcludes: {
+    "*": ["./db/**/*", "./src/**/*"],
+  },
   reactStrictMode: false,
   // Hide the "Next.js (stale)" dev badge - it sat over the sidebar collapse
   // button in the bottom-left corner and intercepted clicks.

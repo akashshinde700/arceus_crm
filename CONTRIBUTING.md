@@ -21,7 +21,7 @@ CI runs the same three steps on every PR — a red CI will not be merged.
 ## Conventions
 
 - TypeScript strict; path alias `@/*` -> `./src/*`.
-- API routes live in `src/app/api/**/route.ts` and rely on `src/middleware.ts`
+- API routes live in `src/app/api/**/route.ts` and rely on `src/proxy.ts` (Next 16 name for middleware)
   for authentication when `CRM_API_SECRET` is set. Destructive/admin-only
   routes additionally use `requireAdmin` from `src/lib/admin.ts`.
 - Route files may only export HTTP verbs (+ Next config) — put helpers in

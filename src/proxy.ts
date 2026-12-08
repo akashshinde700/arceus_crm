@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/lib/db";
 
 /**
- * Auth middleware: page gate + API protection.
+ * Auth proxy (Next 16 name for middleware; runs on the Node.js runtime):
+ * page gate + API protection.
  *
  * When `CRM_API_SECRET` is set in the environment:
  *   - every PAGE (except /login) requires a signed-in session
@@ -22,6 +24,11 @@ import { NextRequest, NextResponse } from "next/server";
  * `/api/autopilot/health` is NOT public: it reports queue depths, failures and
  * client names, so it requires the same session/key as any other API route.
  *
+ * A team-member cookie stays validly signed for 30 days, so the signature
+ * alone cannot tell that the member was deleted or deactivated since. The
+ * member is therefore looked up (cached for 30 s); a gone/inactive member's
+ * cookie is treated as signed-out and cleared.
+ *
  * Static assets, PWA files (sw.js, manifest, icons) and uploaded media are
  * excluded via the matcher regex below - they carry no session state and
  * must stay reachable for service workers / WhatsApp media fetches.
@@ -32,6 +39,29 @@ const PUBLIC_API_PATHS = ["/api"];
 const PUBLIC_PAGE_PATHS = ["/login", "/offline"];
 
 const SESSION_MAX_AGE_DAYS = 30;
+const SESSION_COOKIE = "arceus_session";
+
+/** member id -> still allowed in? One DB read per member per 30 s, not per request. */
+const memberCache = new Map<string, { active: boolean; at: number }>();
+const MEMBER_CACHE_MS = 30_000;
+
+/**
+ * Is the signed-in member still present and active? A database error fails
+ * open: nothing behind the proxy can read data without the database either,
+ * and a DB blip must not sign the whole team out (clearing their cookies).
+ */
+async function memberIsActive(userId: string): Promise<boolean> {
+  const hit = memberCache.get(userId);
+  if (hit && Date.now() - hit.at < MEMBER_CACHE_MS) return hit.active;
+  try {
+    const member = await db.teamMember.findUnique({ where: { id: userId }, select: { active: true } });
+    const active = Boolean(member && member.active !== false);
+    memberCache.set(userId, { active, at: Date.now() });
+    return active;
+  } catch {
+    return true;
+  }
+}
 
 function timingSafeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
@@ -79,7 +109,13 @@ async function verifySession(secret: string, cookie: string): Promise<{ userId: 
   return null;
 }
 
-export async function middleware(req: NextRequest) {
+/** Expire the session cookie (same attributes /api/auth uses). */
+function endSession(res: NextResponse): NextResponse {
+  res.cookies.set(SESSION_COOKIE, "", { httpOnly: true, sameSite: "lax", path: "/", maxAge: 0 });
+  return res;
+}
+
+export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const secret = (process.env.CRM_API_SECRET || "").trim();
   if (!secret) {
@@ -101,8 +137,8 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  const cookie = req.cookies.get("arceus_session")?.value || "";
-  const session = cookie ? await verifySession(secret, cookie) : null;
+  const cookie = req.cookies.get(SESSION_COOKIE)?.value || "";
+  let session = cookie ? await verifySession(secret, cookie) : null;
 
   if (pathname.startsWith("/api")) {
     if (
@@ -120,6 +156,10 @@ export async function middleware(req: NextRequest) {
     }
 
     if (session) {
+      // member deleted / deactivated since signing in -> the session is over
+      if (session.userId && !(await memberIsActive(session.userId))) {
+        return endSession(NextResponse.json({ error: "Your session has ended - sign in again" }, { status: 401 }));
+      }
       return NextResponse.next();
     }
 
@@ -130,12 +170,21 @@ export async function middleware(req: NextRequest) {
   }
 
   // ---- Pages ----
+  // a member deleted / deactivated since signing in is signed out (no
+  // /login <-> / redirect loop: the stale cookie counts as no session)
+  let ended = false;
+  if (session?.userId && !(await memberIsActive(session.userId))) {
+    session = null;
+    ended = true;
+  }
+  const finish = (res: NextResponse) => (ended ? endSession(res) : res);
+
   if (PUBLIC_PAGE_PATHS.includes(pathname)) {
     // already signed in -> skip the login screen
     if (session?.userId && pathname === "/login") {
       return NextResponse.redirect(new URL("/", req.url));
     }
-    return NextResponse.next();
+    return finish(NextResponse.next());
   }
 
   if (session?.userId) {
@@ -144,7 +193,7 @@ export async function middleware(req: NextRequest) {
 
   const loginUrl = new URL("/login", req.url);
   if (pathname !== "/") loginUrl.searchParams.set("next", pathname);
-  return NextResponse.redirect(loginUrl);
+  return finish(NextResponse.redirect(loginUrl));
 }
 
 export const config = {

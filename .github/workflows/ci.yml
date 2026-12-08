@@ -20,3 +20,9 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      # the production build catches what lint/types/unit tests cannot (fonts,
+      # assets, route config, file-tracing warnings). No database is needed:
+      # every data route renders on demand.
+      - run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"

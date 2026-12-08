@@ -180,7 +180,7 @@ function sqlitePathFromEnv(): string | null {
   const url = (process.env.DATABASE_URL || "").trim();
   if (!url.startsWith("file:")) return null;
   const rel = url.slice("file:".length).split("?")[0];
-  return path.isAbsolute(rel) ? rel : path.resolve(process.cwd(), rel);
+  return path.isAbsolute(rel) ? rel : path.resolve(/*turbopackIgnore: true*/ process.cwd(), rel);
 }
 
 /**
@@ -190,7 +190,7 @@ function sqlitePathFromEnv(): string | null {
  */
 async function takeBackup(): Promise<boolean> {
   try {
-    const dir = path.join(process.cwd(), "db", "backups");
+    const dir = path.join(/*turbopackIgnore: true*/ process.cwd(), "db", "backups");
     // Backups contain raw customer PII - owner-only directory and files.
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const stamp = istDayStamp();
@@ -198,27 +198,27 @@ async function takeBackup(): Promise<boolean> {
 
     const keyMaterial = backupKeyMaterial();
     if (sqlitePath) {
-      const plainTmp = path.join(dir, `.custom-${stamp}.tmp`);
+      const plainTmp = path.join(/*turbopackIgnore: true*/ dir, `.custom-${stamp}.tmp`);
       try {
         await db.$executeRawUnsafe(`VACUUM INTO '${plainTmp.replace(/'/g, "")}'`);
       } catch {
-        if (!existsSync(sqlitePath)) return false;
-        copyFileSync(sqlitePath, plainTmp);
+        if (!existsSync(/*turbopackIgnore: true*/ sqlitePath)) return false;
+        copyFileSync(/*turbopackIgnore: true*/ sqlitePath, plainTmp);
       }
       if (keyMaterial) {
         // encrypt to a .enc file, then drop the plaintext temp
-        const target = path.join(dir, `custom-${stamp}.db.enc`);
+        const target = path.join(/*turbopackIgnore: true*/ dir, `custom-${stamp}.db.enc`);
         writeFileSync(target, encryptBackup(readFileSync(plainTmp), keyMaterial), { mode: 0o600 });
         unlinkSync(plainTmp);
         console.log(`[maintenance] SQLite backup taken (encrypted): ${target}`);
       } else {
-        const target = path.join(dir, `custom-${stamp}.db`);
+        const target = path.join(/*turbopackIgnore: true*/ dir, `custom-${stamp}.db`);
         renameSync(plainTmp, target);
         try { chmodSync(target, 0o600); } catch { /* best effort */ }
         console.log(`[maintenance] SQLite backup taken: ${target}`);
       }
     } else {
-      const target = path.join(dir, keyMaterial ? `snapshot-${stamp}.json.enc` : `snapshot-${stamp}.json`);
+      const target = path.join(/*turbopackIgnore: true*/ dir, keyMaterial ? `snapshot-${stamp}.json.enc` : `snapshot-${stamp}.json`);
       // contains contacts/deals/campaign PII - encrypted when a key is configured, else 0600 plaintext
       const [contacts, deals, campaigns, followUps, clients, settings] = await Promise.all([
         db.contact.findMany({ take: 5000 }),
@@ -256,7 +256,7 @@ async function takeBackup(): Promise<boolean> {
         .filter((f) => (f.startsWith("custom-") && (f.endsWith(".db") || f.endsWith(".db.enc"))) || (f.startsWith("snapshot-") && (f.endsWith(".json") || f.endsWith(".json.enc"))))
         .sort();
       while (files.length > BACKUP_KEEP) {
-        unlinkSync(path.join(dir, files.shift() as string));
+        unlinkSync(path.join(/*turbopackIgnore: true*/ dir, files.shift() as string));
       }
     } catch {
       // rotation is best-effort

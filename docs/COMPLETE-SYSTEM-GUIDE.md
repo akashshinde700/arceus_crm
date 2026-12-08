@@ -119,11 +119,11 @@ Every 60 seconds (`tick()`), the engine runs in strict order:
   - **Meera (`analyst`):** Computes live stage totals, stuck deals, and top source → posts `AI Analyst Insights` notification.
   - **Dev (`support`):** Closes `OPEN` threads silent for 7+ days into `RESOLVED`.
 
-### 3.10 Team, Settings, Multi-AI & Security (`TeamView`, `SettingsView`, `ai-router.ts`, `middleware.ts`)
+### 3.10 Team, Settings, Multi-AI & Security (`TeamView`, `SettingsView`, `ai-router.ts`, `proxy.ts`)
 - **Team (`TeamView.tsx`):** Manage `ADMIN`, `MANAGER`, `REP` roles, active flags, and user switching in topbar.
 - **5-Provider AI Fallback (`src/lib/ai-router.ts`):** `GLM` → `Claude` → `Gemini` → `NVIDIA NIM` → `Built-in SDK` (45s timeout each; testable via `POST /api/ai/test`). NVIDIA uses `nemotron-3-ultra` (30 s) then `nemotron-3.5-super`, with thinking switched off and any `<think>` text stripped.
 - **Secret Masking (`GET/PUT /api/settings`):** Masks stored credentials and exposes `configuredSecrets` booleans; partial updates preserve existing secrets.
-- **Auth & Webhooks (`src/middleware.ts`, `src/lib/auth.ts`):** Optional `CRM_API_SECRET` enforces Bearer / `x-api-key` / HMAC-signed `arceus_session` cookie (`/api/auth`). Webhooks validate `WHATSAPP_WEBHOOK_SECRET`, `EMAIL_WEBHOOK_SECRET`, and `META_APP_SECRET`.
+- **Auth & Webhooks (`src/proxy.ts`, `src/lib/auth.ts`):** Optional `CRM_API_SECRET` enforces Bearer / `x-api-key` / HMAC-signed `arceus_session` cookie (`/api/auth`); a member who is deleted or deactivated loses API and page access within 30 s (the proxy re-checks the member). Webhooks validate `WHATSAPP_WEBHOOK_SECRET`, `EMAIL_WEBHOOK_SECRET`, and `META_APP_SECRET`.
 - **Backups (`src/lib/maintenance.ts`):** Nightly MySQL/SQLite backups to `db/backups/` and old log pruning.
 
 ---
