@@ -34,6 +34,16 @@ export function normalizePhone(phone: string): string {
   return digits;
 }
 
+/**
+ * A WhatsApp GROUP target (Baileys JID, e.g. "314159265@g.us"). Group JIDs
+ * must reach the gateway untouched - normalizePhone would turn them into
+ * digits and the send would land nowhere. wa.me deep links do not work for
+ * groups either, so callers fall back to API-only delivery for them.
+ */
+export function isGroupJid(target: string): boolean {
+  return /@g\.us$/i.test(target.trim());
+}
+
 async function post(url: string, apiKey: string, payload: unknown, timeoutMs = 15_000): Promise<WaSendResult> {
   try {
     const res = await fetch(url, {
@@ -78,12 +88,13 @@ async function linkedError(s: EvolutionSettings): Promise<string | null> {
     : `WhatsApp number "${s.evolutionInstance}" is disconnected (state: ${state}). Relink it in Settings > WhatsApp.`;
 }
 
-/** Send a plain text WhatsApp message. */
+/** Send a plain text WhatsApp message (a phone number or a group JID). */
 export async function sendWaText(s: EvolutionSettings, phone: string, text: string): Promise<WaSendResult> {
   const down = await linkedError(s);
   if (down) return { ok: false, error: down, viaApi: false };
   const url = `${waGateway(s)}/message/sendText/${s.evolutionInstance}`;
-  return post(url, s.evolutionApiKey, { number: normalizePhone(phone), text });
+  const target = isGroupJid(phone) ? phone.trim() : normalizePhone(phone);
+  return post(url, s.evolutionApiKey, { number: target, text });
 }
 
 /** Guess media type from URL extension (default: document for PDFs, image otherwise). */
@@ -143,6 +154,7 @@ export async function sendWaMedia(
   const type = guessMediaType(mediaUrl);
   const base = `${waGateway(s)}/message/sendMedia/${s.evolutionInstance}`;
   const name = fileNameFromUrl(mediaUrl);
+  const target = isGroupJid(phone) ? phone.trim() : normalizePhone(phone);
 
   // media (up to 30MB) must be downloaded + re-uploaded by the gateway - give
   // it a generous 120s so large videos/catalogs/PDFs never time out
@@ -150,7 +162,7 @@ export async function sendWaMedia(
     base,
     s.evolutionApiKey,
     {
-      number: normalizePhone(phone),
+      number: target,
       mediatype: type,
       media: mediaUrl,
       caption: caption || undefined,
@@ -165,7 +177,7 @@ export async function sendWaMedia(
     base,
     s.evolutionApiKey,
     {
-      number: normalizePhone(phone),
+      number: target,
       mediaMessage: {
         mediatype: type,
         media: mediaUrl,
@@ -191,6 +203,71 @@ export async function waConnectionState(s: EvolutionSettings): Promise<{ ok: boo
     return { ok: res.ok, state: data?.instance?.state || data?.state || "unknown" };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Connection failed" };
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* WhatsApp groups (fetch only - membership is managed in WhatsApp)   */
+/* ------------------------------------------------------------------ */
+
+export interface WaGroup {
+  /** Group JID, e.g. "314159265@g.us" - the send target. */
+  jid: string;
+  /** Group name (WhatsApp calls it "subject"). */
+  name: string;
+  /** Participant count, 0 when the gateway did not include it. */
+  participants: number;
+}
+
+function countParticipants(raw: unknown): number {
+  if (!Array.isArray(raw)) return 0;
+  return raw.length;
+}
+
+/**
+ * Parse the /group/fetchAll answer of every known Evolution shape into
+ * { jid, name, participants } rows, skipping entries without a group JID.
+ * Pure function - unit tested (tests/unit/wa-groups.test.ts).
+ */
+export function parseWaGroups(data: unknown): WaGroup[] {
+  const raw = Array.isArray(data)
+    ? data
+    : data && typeof data === "object" && Array.isArray((data as { groups?: unknown }).groups)
+      ? (data as { groups: unknown[] }).groups
+      : [];
+  const out: WaGroup[] = [];
+  for (const g of raw) {
+    if (!g || typeof g !== "object") continue;
+    const rec = g as Record<string, unknown>;
+    const jid = typeof rec.id === "string" ? rec.id : typeof rec.jid === "string" ? rec.jid : "";
+    if (!isGroupJid(jid)) continue;
+    const name =
+      (typeof rec.subject === "string" && rec.subject.trim()) ||
+      (typeof rec.name === "string" && rec.name.trim()) ||
+      jid;
+    out.push({ jid, name, participants: countParticipants(rec.participants) });
+  }
+  return out;
+}
+
+/**
+ * List every WhatsApp group the instance is a member of
+ * (GET /group/fetchAll/{instance}). Never throws.
+ */
+export async function waFetchGroups(s: EvolutionSettings): Promise<{ ok: boolean; groups: WaGroup[]; error?: string }> {
+  try {
+    const res = await fetch(`${waGateway(s)}/group/fetchAll/${s.evolutionInstance}`, {
+      headers: { apikey: s.evolutionApiKey },
+      signal: AbortSignal.timeout(20_000),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const text = JSON.stringify(data).slice(0, 180);
+      return { ok: false, groups: [], error: `HTTP ${res.status}${text ? `: ${text}` : ""}` };
+    }
+    return { ok: true, groups: parseWaGroups(data) };
+  } catch (e) {
+    return { ok: false, groups: [], error: e instanceof Error ? e.message : "Group fetch failed" };
   }
 }
 
