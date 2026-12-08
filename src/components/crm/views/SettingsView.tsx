@@ -648,7 +648,10 @@ export function SettingsView() {
     try {
       const contacts = await apiFetch<Contact[]>("/api/contacts");
       const escapeCsv = (v: string | number | null | undefined): string => {
-        const s = v === null || v === undefined ? "" : String(v);
+        let s = v === null || v === undefined ? "" : String(v);
+        // spreadsheet formula injection guard (CWE-1236): scraped/lead data can
+        // contain cells like "=HYPERLINK(...)" - prefix so Excel keeps it text
+        if (/^[\s]*[=+\-@]/.test(s)) s = `'${s}`;
         return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
       };
       const header = ["name", "email", "phone", "company", "city", "status", "source", "score", "owner"];

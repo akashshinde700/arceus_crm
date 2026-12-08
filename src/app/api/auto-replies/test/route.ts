@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { getActor } from "@/lib/admin";
 import { ruleMatches } from "@/lib/auto-reply";
 
 /**
@@ -12,6 +13,10 @@ import { ruleMatches } from "@/lib/auto-reply";
  * preview. Nothing is sent and nothing is persisted - pure evaluation.
  */
 export async function POST(req: NextRequest) {
+  const actor = await getActor(req);
+  if (!actor.isAdmin && !actor.userId) {
+    return NextResponse.json({ error: "Sign in again to test rules." }, { status: 403 });
+  }
   const payload = (await req.json().catch(() => null)) as { body?: string; channel?: string } | null;
   const text = payload?.body?.trim();
   if (!text) {

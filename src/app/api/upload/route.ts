@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { getActor } from "@/lib/admin";
+import { clientIp, consumeHourlyQuota } from "@/lib/rate-limit";
 import { mkdir, writeFile } from "fs/promises";
 import path from "path";
 import { safeExtForMime, MAX_UPLOAD_BYTES } from "@/lib/security";
@@ -25,6 +27,17 @@ function sanitizeBaseName(name: string): string {
 }
 
 export async function POST(req: NextRequest) {
+  // uploads consume shared disk - signed-in users only, with an hourly cap for members
+  const actor = await getActor(req);
+  if (!actor.isAdmin && !actor.userId) {
+    return NextResponse.json({ error: "Sign in again to upload files." }, { status: 403 });
+  }
+  if (!actor.isAdmin) {
+    const quota = consumeHourlyQuota(`upload:${actor.userId ?? clientIp(req)}`, 120);
+    if (!quota.allowed) {
+      return NextResponse.json({ error: "Too many uploads. Try again later." }, { status: 429, headers: { "Retry-After": String(quota.retryAfterSec) } });
+    }
+  }
   try {
     const form = await req.formData();
     const file = form.get("file");

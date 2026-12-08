@@ -247,6 +247,8 @@ export function CrmApp() {
         if (cancelled) return;
         setAuthOpen(Boolean(data.authRequired));
         if (data.authRequired && !data.authenticated) {
+          // full page load, not a client transition - drop all in-memory CRM state
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination
           window.location.assign("/login");
           return;
         }

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { canSeeConversation } from "@/lib/inbox-scope";
+import { getActor } from "@/lib/admin";
+import { clientIp, consumeHourlyQuota } from "@/lib/rate-limit";
 import { db } from "@/lib/db";
 import { aiChat, INTERACTIVE_AI, type AiMessage } from "@/lib/ai-router";
 import { getAutoReplySettings } from "@/lib/auto-reply";
@@ -11,6 +13,19 @@ import { getAutoReplySettings } from "@/lib/auto-reply";
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  const actor = await getActor(req);
+  if (!actor.isAdmin && !actor.userId) {
+    return NextResponse.json({ error: "Sign in again to use AI suggestions." }, { status: 403 });
+  }
+  if (!actor.isAdmin) {
+    const quota = consumeHourlyQuota(`ai:${actor.userId ?? clientIp(req)}`, 60);
+    if (!quota.allowed) {
+      return NextResponse.json(
+        { error: `Hourly AI limit reached. Try again in ${Math.ceil(quota.retryAfterSec / 60)} minute(s).` },
+        { status: 429, headers: { "Retry-After": String(quota.retryAfterSec) } }
+      );
+    }
+  }
   if (!(await canSeeConversation(req, id))) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const body = await req.json().catch(() => ({}));
   const instruction = (body.instruction || "").toString().slice(0, 300);

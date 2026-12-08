@@ -133,6 +133,8 @@ model FollowUp {
   customerNudgedAt DateTime? // customer was auto-reminded via WhatsApp/Email (overdue > N days)
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
+
+  @@index([status, dueDate]) // autopilot + dashboard scan "PENDING due before/after X" every tick
 }
 
 // Activity timeline entries
@@ -272,6 +274,8 @@ model CampaignMessage {
   sentAt     DateTime?
   repliedAt  DateTime? // set when the recipient replied after receiving this message
   createdAt  DateTime  @default(now())
+
+  @@index([campaignId, status, createdAt]) // the queue claims the oldest PENDING message per campaign
 }
 
 // In-app alerts for the owner (missed follow-ups, cool-downs, forwarded leads...)
@@ -330,6 +334,7 @@ model ChatMessage {
   createdAt      DateTime     @default(now())
 
   @@index([conversationId, createdAt])
+  @@index([externalId]) // webhook dedup does findFirst({ externalId }) per inbound message
 }
 
 // Keyword rules for the auto-reply engine (checked before the AI fallback)

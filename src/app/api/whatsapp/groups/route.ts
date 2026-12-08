@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { getEvolutionSettings, waFetchGroups, cachedWaState } from "@/lib/evolution";
 import { withInstance } from "@/lib/wa-instances";
 import { sessionUserId } from "@/lib/auth";
+import { getActor } from "@/lib/admin";
 
 /**
  * WhatsApp GROUPS of the signed-in member's number (or the shared company
@@ -16,6 +17,10 @@ import { sessionUserId } from "@/lib/auth";
  * picks a target to message. Each row: { jid, name, participants }.
  */
 export async function GET(req: NextRequest) {
+  const actor = await getActor(req);
+  if (!actor.isAdmin && !actor.userId) {
+    return NextResponse.json({ ok: false, instance: null, groups: [], error: "Sign in again to list WhatsApp groups." }, { status: 403 });
+  }
   const base = await getEvolutionSettings();
   if (!base) {
     return NextResponse.json({ ok: false, instance: null, groups: [], error: "Evolution API is not configured - set the URL, key and instance in Settings > WhatsApp." }, { status: 200 });

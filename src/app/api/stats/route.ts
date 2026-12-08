@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { getActor } from "@/lib/admin";
 import { dayBounds, parseTzOffset } from "@/lib/day-range";
 
 // Owner/user info the dashboard shows - never the whole TeamMember row.
@@ -14,6 +15,11 @@ const member = { select: { id: true, name: true, color: true, role: true } };
  * Response shape is unchanged.
  */
 export async function GET(req: NextRequest) {
+  // dashboard aggregates the whole book - any signed-in user, never anonymous
+  const actor = await getActor(req);
+  if (!actor.isAdmin && !actor.userId) {
+    return NextResponse.json({ error: "Sign in again to see stats." }, { status: 403 });
+  }
   const now = new Date();
   // The caller's calendar day (the dashboard sends ?tz= like /api/followups
   // does), not the server's UTC day - so "due today" means the same thing on

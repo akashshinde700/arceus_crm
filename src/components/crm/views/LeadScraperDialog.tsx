@@ -186,7 +186,10 @@ function toCsv(rows: string[][]): string {
     .map((row) =>
       row
         .map((cell) => {
-          const v = (cell ?? "").replace(/\r?\n/g, " ");
+          let v = (cell ?? "").replace(/\r?\n/g, " ");
+          // spreadsheet formula injection guard (CWE-1236) - scraped data is
+          // attacker-influenced; never let a cell become a live Excel formula
+          if (/^[\s]*[=+\-@]/.test(v)) v = `'${v}`;
           return /[",;]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
         })
         .join(",")

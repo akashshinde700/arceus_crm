@@ -2,7 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { sendViaSmtp, smtpConfigured } from "@/lib/mailer";
 import { resolveSafeAttachmentPath } from "@/lib/security";
+import { getActor } from "@/lib/admin";
+import { clientIp, consumeHourlyQuota } from "@/lib/rate-limit";
 import path from "path";
+
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const MAX_RECIPIENTS = 10;
+const MEMBER_SEND_QUOTA_PER_HOUR = 60;
+const MEMBER_VIEW = { select: { id: true, name: true, color: true, role: true } };
 
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
@@ -12,7 +19,7 @@ export async function GET(req: NextRequest) {
   if (contactId) where.contactId = contactId;
   const emails = await db.emailLog.findMany({
     where,
-    include: { contact: { select: { id: true, name: true, company: true } }, sentBy: true },
+    include: { contact: { select: { id: true, name: true, company: true } }, sentBy: MEMBER_VIEW },
     orderBy: { createdAt: "desc" },
     take: limit,
   });
@@ -30,10 +37,40 @@ function toNodemailerAttachment(a: { url: string; filename?: string }): { filena
 }
 
 export async function POST(req: NextRequest) {
+  const actor = await getActor(req);
+  if (!actor.isAdmin && !actor.userId) {
+    return NextResponse.json({ error: "Sign in again to send email." }, { status: 403 });
+  }
+  // members get an hourly send quota (owner/manager unaffected) - the shared
+  // SMTP must not become an open relay for a misused member account
+  if (!actor.isAdmin) {
+    const quota = consumeHourlyQuota(`email:${actor.userId ?? clientIp(req)}`, MEMBER_SEND_QUOTA_PER_HOUR);
+    if (!quota.allowed) {
+      return NextResponse.json(
+        { error: `Hourly send limit reached. Try again in ${Math.ceil(quota.retryAfterSec / 60)} minute(s).` },
+        { status: 429, headers: { "Retry-After": String(quota.retryAfterSec) } }
+      );
+    }
+  }
   try {
     const body = await req.json();
-    if (!body.toEmail?.trim() || !body.subject?.trim() || !body.body?.trim()) {
-      return NextResponse.json({ error: "toEmail, subject and body are required" }, { status: 400 });
+    const toEmail = String(body.toEmail || "").trim().toLowerCase();
+    if (!toEmail || !EMAIL_RE.test(toEmail) || !body.subject?.trim() || !body.body?.trim()) {
+      return NextResponse.json({ error: "A valid toEmail, subject and body are required" }, { status: 400 });
+    }
+    if (body.subject.length > 300 || body.body.length > 50_000) {
+      return NextResponse.json({ error: "Subject or body too long" }, { status: 400 });
+    }
+    const recipients = (v: unknown) =>
+      String(v || "")
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean)
+        .slice(0, MAX_RECIPIENTS);
+    const cc = recipients(body.cc);
+    const bcc = recipients(body.bcc);
+    if ([...cc, ...bcc].some((a) => !EMAIL_RE.test(a))) {
+      return NextResponse.json({ error: "Invalid cc/bcc address" }, { status: 400 });
     }
     // Append signature if provided by settings
     let finalBody = body.body;
@@ -68,9 +105,9 @@ export async function POST(req: NextRequest) {
           companyName: settings!.companyName,
         },
         {
-          to: body.toEmail.trim(),
-          cc: body.cc,
-          bcc: body.bcc,
+          to: toEmail,
+          cc: cc.join(", ") || undefined,
+          bcc: bcc.join(", ") || undefined,
           subject: body.subject.trim(),
           body: finalBody,
           priority: body.priority === "high" || body.priority === "low" ? body.priority : "normal",
@@ -85,36 +122,40 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const email = await db.emailLog.create({
-      data: {
-        toEmail: body.toEmail.trim(),
-        cc: body.cc?.trim() || null,
-        bcc: body.bcc?.trim() || null,
-        subject: body.subject.trim(),
-        body: finalBody,
-        attachments: attachments.length ? JSON.stringify(attachments) : null,
-        status,
-        error,
-        contactId: body.contactId || null,
-        dealId: body.dealId || null,
-        sentById: body.sentById || null,
-      },
-      include: { contact: true, sentBy: true },
-    });
-
-    await db.activity.create({
-      data: {
-        type: "EMAIL",
-        content:
-          status === "SENT"
-            ? `Email sent to ${email.toEmail}: "${email.subject}"${attachments.length ? ` (${attachments.length} attachment${attachments.length > 1 ? "s" : ""})` : ""}`
-            : status === "FAILED"
-              ? `Email FAILED to ${email.toEmail}: "${email.subject}" - ${error}`
-              : `Email queued (demo mode, no SMTP configured) to ${email.toEmail}: "${email.subject}"`,
-        contactId: email.contactId,
-        dealId: email.dealId,
-        userId: email.sentById,
-      },
+    // log row + timeline activity atomically (they must never drift apart)
+    const email = await db.$transaction(async (tx) => {
+      const created = await tx.emailLog.create({
+        data: {
+          toEmail,
+          cc: cc.join(", ") || null,
+          bcc: bcc.join(", ") || null,
+          subject: body.subject.trim(),
+          body: finalBody,
+          attachments: attachments.length ? JSON.stringify(attachments) : null,
+          status,
+          error,
+          contactId: body.contactId || null,
+          dealId: body.dealId || null,
+          // the sender is whoever is signed in, never a client-supplied id
+          sentById: actor.userId ?? null,
+        },
+        include: { contact: { select: { id: true, name: true, company: true } }, sentBy: MEMBER_VIEW },
+      });
+      await tx.activity.create({
+        data: {
+          type: "EMAIL",
+          content:
+            status === "SENT"
+              ? `Email sent to ${created.toEmail}: "${created.subject}"${attachments.length ? ` (${attachments.length} attachment${attachments.length > 1 ? "s" : ""})` : ""}`
+              : status === "FAILED"
+                ? `Email FAILED to ${created.toEmail}: "${created.subject}" - ${error}`
+                : `Email queued (demo mode, no SMTP configured) to ${created.toEmail}: "${created.subject}"`,
+          contactId: created.contactId,
+          dealId: created.dealId,
+          userId: created.sentById,
+        },
+      });
+      return created;
     });
 
     // Non-2xx so the client shows a clear error toast, but the log row is still saved.

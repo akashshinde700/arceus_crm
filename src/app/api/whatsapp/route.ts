@@ -3,8 +3,13 @@ import { db } from "@/lib/db";
 import { sendWaText, sendWaMedia, waConfigured, isGroupJid } from "@/lib/evolution";
 import { fillVars } from "@/lib/campaign-queue";
 import { pickSender } from "@/lib/wa-instances";
+import { getActor } from "@/lib/admin";
 import { sessionUserId } from "@/lib/auth";
 import { isMuted } from "@/lib/lead-temp";
+import { consumeHourlyQuota } from "@/lib/rate-limit";
+
+const MEMBER_VIEW = { select: { id: true, name: true, color: true, role: true } };
+const MEMBER_SEND_QUOTA_PER_HOUR = 60;
 
 function buildWaLink(phone: string, message: string): string {
   const digits = phone.replace(/[^0-9]/g, "");
@@ -12,6 +17,10 @@ function buildWaLink(phone: string, message: string): string {
 }
 
 export async function GET(req: NextRequest) {
+  const actor = await getActor(req);
+  if (!actor.isAdmin && !actor.userId) {
+    return NextResponse.json({ error: "Sign in again to see the WhatsApp log." }, { status: 403 });
+  }
   const sp = req.nextUrl.searchParams;
   const contactId = sp.get("contactId");
   const limit = Math.min(Number(sp.get("limit")) || 50, 200);
@@ -19,7 +28,7 @@ export async function GET(req: NextRequest) {
   if (contactId) where.contactId = contactId;
   const logs = await db.whatsAppLog.findMany({
     where,
-    include: { contact: { select: { id: true, name: true, company: true } }, sentBy: true },
+    include: { contact: { select: { id: true, name: true, company: true } }, sentBy: MEMBER_VIEW },
     orderBy: { createdAt: "desc" },
     take: limit,
   });
@@ -33,6 +42,10 @@ export async function GET(req: NextRequest) {
  * Media: pass { mediaUrl } to attach an image/PDF (Evolution API sendMedia).
  */
 export async function POST(req: NextRequest) {
+  const actor = await getActor(req);
+  if (!actor.isAdmin && !actor.userId) {
+    return NextResponse.json({ error: "Sign in again to send WhatsApp messages." }, { status: 403 });
+  }
   try {
     const body = await req.json();
     if (!body.toPhone?.trim() || !body.message?.trim()) {
@@ -102,9 +115,21 @@ export async function POST(req: NextRequest) {
     // sendWaText/sendWaMedia refuse with an actionable "disconnected - relink"
     // error when the instance is not linked (see linkedError in lib/evolution).
     if (settings && waConfigured(settings)) {
-      // the sender's own number when linked, else the lead owner's, else shared
+      // gateway sends relay through a real WhatsApp number - cap members like email
+      if (!actor.isAdmin) {
+        const quota = consumeHourlyQuota(`wa:${actor.userId}`, MEMBER_SEND_QUOTA_PER_HOUR);
+        if (!quota.allowed) {
+          return NextResponse.json(
+            { error: `Hourly WhatsApp send limit reached. Try again in ${Math.ceil(quota.retryAfterSec / 60)} minute(s).` },
+            { status: 429, headers: { "Retry-After": String(quota.retryAfterSec) } }
+          );
+        }
+      }
+      // the sender's own number when linked, else the lead owner's, else shared.
+      // The sender is always derived from the session - a client-supplied
+      // sentById must never select which WhatsApp number the message leaves from.
       const sender = await pickSender(settings, {
-        memberId: sessionUserId(req) || body.sentById || null,
+        memberId: sessionUserId(req) ?? null,
         contactId: body.contactId || null,
       });
       const res = mediaUrl
@@ -131,9 +156,9 @@ export async function POST(req: NextRequest) {
         error,
         contactId: body.contactId || null,
         dealId: body.dealId || null,
-        sentById: body.sentById || null,
+        sentById: sessionUserId(req) ?? null,
       },
-      include: { contact: true, sentBy: true },
+      include: { contact: { select: { id: true, name: true, company: true } }, sentBy: MEMBER_VIEW },
     });
 
     if (status !== "FAILED") {

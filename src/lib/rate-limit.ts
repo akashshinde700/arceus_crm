@@ -45,3 +45,29 @@ export function recordFailure(key: string): void {
 export function clearFailures(key: string): void {
   failures.delete(key);
 }
+
+/* ------------------------------------------------------------------ */
+/* Hourly usage quota for costly member actions (not a failure limiter).*/
+/* Stops a compromised/misused member account from relaying email,      */
+/* burning AI credit or filling the disk; normal sales work never hits  */
+/* it. Per process, like the failure limiter above.                     */
+/* ------------------------------------------------------------------ */
+const QUOTA_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+const quotaCounts = new Map<string, number[]>();
+
+/** Consume one slot from an hourly quota. Returns allowed + retry hint. */
+export function consumeHourlyQuota(key: string, maxPerHour: number): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const list = (quotaCounts.get(key) || []).filter((t) => now - t < QUOTA_WINDOW_MS);
+  if (list.length >= maxPerHour) {
+    quotaCounts.set(key, list);
+    return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((list[0] + QUOTA_WINDOW_MS - now) / 1000)) };
+  }
+  list.push(now);
+  quotaCounts.set(key, list);
+  if (quotaCounts.size > 5000) {
+    const oldest = quotaCounts.keys().next().value;
+    if (oldest) quotaCounts.delete(oldest);
+  }
+  return { allowed: true, retryAfterSec: 0 };
+}
