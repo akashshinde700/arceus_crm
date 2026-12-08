@@ -418,12 +418,7 @@ export function CampaignsView() {
   const waMax = settings?.waDelayMaxSec ?? 120;
   const emMin = settings?.emailDelayMinSec ?? 3;
   const emMax = settings?.emailDelayMaxSec ?? 10;
-  // the API never returns the key itself, only whether one is saved
-  const evolutionConnected = Boolean(
-    settings?.evolutionApiUrl &&
-      (settings.evolutionApiKey || settings.configuredSecrets?.evolutionApiKey) &&
-      settings.evolutionInstance
-  );
+  const evolutionConnected = Boolean(settings?.evolutionConfigured);
 
   // Create-campaign form state
   const [channel, setChannel] = useState<Channel>("EMAIL");
@@ -457,24 +452,31 @@ export function CampaignsView() {
   // Automations
   const [runningAutomations, setRunningAutomations] = useState(false);
 
-  // the role is known a moment after first paint: admins start on All leads, callers on their own
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- isAdmin arrives from the auth store after first paint; this effect re-bases the audience scope exactly once per role flip (documented "sync store -> local form" pattern). Rewriting to render-phase adjustment would change re-render semantics of the campaign builder without UI-level tests to catch regressions.
+  // the role is known a moment after first paint: admins start on All leads, callers on their own.
+  // Render-phase adjustment (React "adjust state during render" pattern): runs during the same
+  // render that observes the role flip, instead of an effect after paint.
+  const [prevIsAdmin, setPrevIsAdmin] = useState(isAdmin);
+  if (prevIsAdmin !== isAdmin) {
+    setPrevIsAdmin(isAdmin);
     setAudience((a) => {
       const scope = defaultAudience(isAdmin).scope;
       if (!isAdmin && a.scope === "me") return a;
       if (isAdmin && a.scope !== "me") return a;
       return { ...a, scope, groupNo: null };
     });
-  }, [isAdmin]);
+  }
 
   // Leads picked on the Leads page arrive as a "Select contacts" audience.
-  useEffect(() => {
-    if (!campaignPresetIds) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- consumed exactly once per preset from the zustand store (Leads page -> campaign preset); must stay in an effect so clearCampaignPreset() (external store write) is not dispatched during render.
+  // Local state is consumed with the render-phase adjustment pattern; the external
+  // store write stays in an effect (it must not dispatch during render).
+  const [consumedPreset, setConsumedPreset] = useState<string[] | null>(null);
+  if (campaignPresetIds && consumedPreset !== campaignPresetIds) {
+    setConsumedPreset(campaignPresetIds);
     setAudienceMode("selected");
     setPickedIds(campaignPresetIds);
-    clearCampaignPreset();
+  }
+  useEffect(() => {
+    if (campaignPresetIds) clearCampaignPreset();
   }, [campaignPresetIds, clearCampaignPreset]);
 
   /* ---------------------------- audience estimate --------------------------- */
@@ -488,22 +490,21 @@ export function CampaignsView() {
   }, [audienceMode, statuses, source, debouncedTag]);
   // Filter mode with no status ticked = nobody (no request)
   const noStatus = audienceMode === "filter" && statuses.length === 0;
-  const summary = useAudienceSummary(channel, listMode && !noStatus ? audience : null, filterExtra);
   const groupsApi = useLeadGroups(channel, audience.scope, audience.categories, listMode && !noStatus, [dataVersion], filterExtra);
   const groups = listMode && !noStatus ? groupsApi.data : null;
+  // more leads than one campaign may carry: the suggestion lives in the async
+  // groups payload and is derived here at render time; an explicit pick wins.
+  const suggestedGroupNo =
+    groups && audience.groupNo === null && groups.totals.ready > MAX_RECIPIENTS && groups.next !== null &&
+    groups.channel === channel &&
+    (groups.scope === audience.scope || audience.scope === "me")
+      ? groups.next
+      : null;
+  const effAudience = suggestedGroupNo !== null ? { ...audience, groupNo: suggestedGroupNo } : audience;
+  const summary = useAudienceSummary(channel, listMode && !noStatus ? effAudience : null, filterExtra);
   const serverCount = summary.total;
   const audienceCount = audienceMode === "selected" ? pickedIds.length : serverCount ?? 0;
   const counting = listMode && serverCount === null;
-
-  // more leads than one campaign may carry: start on the suggested group
-  // (only from groups of the scope + channel on screen, not a stale answer)
-  useEffect(() => {
-    if (!groups || audience.groupNo !== null || groups.totals.ready <= MAX_RECIPIENTS || groups.next === null) return;
-    if (groups.channel !== channel || (groups.scope !== audience.scope && audience.scope !== "me")) return;
-    const next = groups.next;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- suggestion arrives from the groups API payload (async); effect applies it only while groupNo is null so it fires at most once per fetched payload.
-    setAudience((a) => (a.groupNo === null ? { ...a, groupNo: next } : a));
-  }, [groups, audience.groupNo, audience.scope, channel]);
 
   // "By group" tab: every group of the scope (all lead types) with its campaigns
   const overview = useLeadGroups(channel, audience.scope, [], historyTab === "groups", [dataVersion]);
@@ -595,7 +596,7 @@ export function CampaignsView() {
               : {
                   scope: audience.scope,
                   categories: audience.categories,
-                  groupNo: audience.groupNo ?? undefined,
+                  groupNo: effAudience.groupNo ?? undefined,
                   ...(audienceMode === "all"
                     ? { statuses: SENDABLE_STATUSES }
                     : { statuses, sources: source !== "all" ? [source] : undefined, tag: tag.trim() || undefined }),
@@ -913,7 +914,7 @@ export function CampaignsView() {
                 <GroupList
                   data={groups}
                   loading={groupsApi.loading}
-                  value={audience.groupNo}
+                  value={effAudience.groupNo}
                   onPick={(groupNo) => setAudience({ ...audience, groupNo })}
                   wholeCount={groups ? groups.totals.ready : null}
                 />

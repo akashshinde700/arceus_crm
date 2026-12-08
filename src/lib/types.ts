@@ -346,6 +346,8 @@ export interface Settings {
   aiReplyPersona: string;
   notifyOnAutoReply: boolean;
   configuredSecrets?: Record<string, boolean>;
+  /** true when the Evolution instance is fully configured (works for admins and members) */
+  evolutionConfigured?: boolean;
 }
 
 export interface GeneratedLead {

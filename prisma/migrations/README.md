@@ -1,30 +1,13 @@
 # Database migrations
 
-`schema.prisma` is the source of truth. Historically this project used
-`prisma db push` only, so there is no committed migration history yet.
-
-## Generating the baseline migration (one-time, needs network)
-
-`prisma migrate diff` downloads the `schema-engine` binary from
-binaries.prisma.sh, which is unreachable from sandboxed/CI-less networks.
-Run this once on a machine with normal internet access and commit the result:
-
-```bash
-mkdir -p prisma/migrations/0_init
-npx prisma migrate diff \
-  --from-empty \
-  --to-schema-datamodel prisma/schema.prisma \
-  --script > prisma/migrations/0_init/migration.sql
-printf 'provider = "mysql"\n' > prisma/migrations/migration_lock.toml
-```
-
-Review the generated `migration.sql` (it is replayed verbatim on every fresh
-deploy) before committing.
+`schema.prisma` is the source of truth. `0_init/migration.sql` is the
+baseline for databases that were created before migrations were introduced
+(they were bootstrapped with `prisma db push`).
 
 ## Fresh deploys
 
 ```bash
-npm run db:migrate:deploy   # applies prisma/migrations/*
+npm run db:migrate:deploy   # applies prisma/migrations/0_init
 ```
 
 ## Existing databases (already have the tables)
@@ -35,6 +18,32 @@ Baseline the existing DB once so it stops expecting to re-apply history:
 npx prisma migrate resolve --applied 0_init
 ```
 
-From then on, use `npm run db:migrate` (dev) / `npx prisma migrate deploy`
-(production) instead of `db push --accept-data-loss` (which has been removed
-from the default scripts — `db:push` now does a safe, loss-checked push).
+From then on, use `npm run db:migrate` (dev) / `npm run db:migrate:deploy`
+(production) instead of `db push`.
+
+## Regenerating the baseline
+
+The canonical way (requires network access to binaries.prisma.sh):
+
+```bash
+npx prisma migrate diff \
+  --from-empty \
+  --to-schema-datamodel prisma/schema.prisma \
+  --script > prisma/migrations/0_init/migration.sql
+```
+
+If `prisma migrate diff` cannot download its schema-engine binary, the same
+DMMF (Prisma's own datamodel representation) can be used to produce the DDL
+offline:
+
+```bash
+npm install --no-save @prisma/internals
+node scripts/generate-baseline-migration.mjs > prisma/migrations/0_init/migration.sql
+```
+
+The offline generator is audited against `prisma/schema.prisma` for table /
+column / index / foreign-key coverage, but its output is not guaranteed to be
+byte-identical to `prisma migrate diff`. When the toolchain is available,
+diff the two and prefer the `prisma migrate diff` output. Review the
+regenerated `migration.sql` before committing — it is replayed verbatim on
+every fresh deploy.

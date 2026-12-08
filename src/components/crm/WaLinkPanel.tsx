@@ -56,8 +56,10 @@ export function WaLinkPanel({
     }
   };
 
+  // refresh() only reads from the network; every setState inside it happens after an
+  // await, never synchronously in the effect body. The polling effect below reuses it.
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial link-state fetch on mount/endpoint change; setState happens after the network await, not synchronously in the effect body.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- false positive for async fetch-then-setState; documented above
     void refresh();
   }, [endpoint]);
 

@@ -44,3 +44,26 @@ describe("tempWhere", () => {
     }
   });
 });
+
+describe("filterEligibleRecipients (campaign suppression gate)", () => {
+  const base = [
+    { id: "a", status: "NEW", doNotContact: true, email: "a@x.com", phone: "1" },
+    { id: "b", status: "LOST", doNotContact: false, email: "b@x.com", phone: "2" },
+    { id: "c", status: "QUALIFIED", doNotContact: false, email: "c@x.com", phone: "3" },
+    { id: "d", status: "NEW", doNotContact: false, email: "not-an-email", phone: "4" },
+    { id: "e", status: "NEW", doNotContact: false, email: null, phone: "5" },
+    { id: "f", status: "NEW", doNotContact: false, email: "f@x.com", phone: null },
+  ];
+
+  it("email channel: drops muted leads and requires an email address", async () => {
+    const { filterEligibleRecipients } = await import("@/lib/lead-temp");
+    const ids = filterEligibleRecipients(base, "EMAIL").map((r) => r.id);
+    assert.deepEqual(ids, ["c", "f"]); // a/b muted, d bad email, e no email
+  });
+
+  it("whatsapp channel: drops muted leads and requires a phone number", async () => {
+    const { filterEligibleRecipients } = await import("@/lib/lead-temp");
+    const ids = filterEligibleRecipients(base, "WHATSAPP").map((r) => r.id);
+    assert.deepEqual(ids, ["c", "d", "e"]); // a/b muted, f no phone
+  });
+});

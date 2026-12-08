@@ -21,3 +21,74 @@ describe("settings-sanitize: secret masking", () => {
     assert.equal(out.smtpHost, "mail.arceus.in");
   });
 });
+
+describe("settings-sanitize: member-safe subset", () => {
+  it("returns only the member view-model, never infra/secrets/autopilot internals", async () => {
+    const { memberSafeSettings } = await import("@/lib/settings-sanitize");
+    const out = memberSafeSettings({
+      id: "default",
+      companyName: "Arceus",
+      currency: "INR",
+      waDefaultTemplate: "Hi {{name}}",
+      autoOutreachEnabled: true,
+      waDelayMinSec: 12,
+      waDelayMaxSec: 120,
+      emailDelayMinSec: 3,
+      emailDelayMaxSec: 10,
+      notInterestedCooldownDays: 10,
+      evolutionApiUrl: "http://10.0.0.5:8080",
+      evolutionInstance: "sales",
+      evolutionApiKey: "evo-secret",
+      smtpHost: "mail.internal",
+      smtpPass: "smtp-secret",
+      claudeApiKey: "claude-secret",
+      metaVerifyToken: "meta-secret",
+      aiReplyPersona: "persona",
+      autoReplyGreeting: "greeting",
+      glmModel: "glm-4-flash",
+      configuredSecrets: { claudeApiKey: true },
+    } as Record<string, unknown>);
+    assert.deepEqual(Object.keys(out).sort(), [
+      "autoOutreachEnabled",
+      "companyName",
+      "currency",
+      "emailDelayMaxSec",
+      "emailDelayMinSec",
+      "evolutionConfigured",
+      "id",
+      "notInterestedCooldownDays",
+      "waDefaultTemplate",
+      "waDelayMaxSec",
+      "waDelayMinSec",
+    ]);
+    assert.equal(out.evolutionConfigured, true);
+    // nothing leaked
+    const raw = JSON.stringify(out);
+    for (const leak of ["10.0.0.5", "smtp-secret", "claude-secret", "meta-secret", "mail.internal", "evo-secret", "glm-4-flash", "persona"]) {
+      assert.equal(raw.includes(leak), false, `member payload leaked ${leak}`);
+    }
+  });
+
+  it("reports evolutionConfigured=false when any evolution piece is missing", async () => {
+    const { memberSafeSettings } = await import("@/lib/settings-sanitize");
+    for (const missing of ["evolutionApiUrl", "evolutionInstance", "evolutionApiKey"] as const) {
+      const row: Record<string, unknown> = {
+        id: "default",
+        evolutionApiUrl: "http://x",
+        evolutionInstance: "sales",
+        evolutionApiKey: "k",
+      };
+      delete row[missing];
+      assert.equal(memberSafeSettings(row).evolutionConfigured, false, `missing ${missing}`);
+    }
+  });
+
+  it("admin payload keeps the full sanitized shape and adds evolutionConfigured", async () => {
+    const { adminSettings } = await import("@/lib/settings-sanitize");
+    const out = adminSettings({ id: "default", smtpHost: "m", smtpPass: "s", companyName: "C", evolutionApiUrl: "u", evolutionInstance: "i", evolutionApiKey: "k" });
+    assert.equal(out.smtpPass, "");
+    assert.equal(out.configuredSecrets.smtpPass, true);
+    assert.equal(out.smtpHost, "m"); // admins keep infra config
+    assert.equal(out.evolutionConfigured, true);
+  });
+});

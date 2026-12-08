@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, Loader2, Megaphone, Rocket } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -97,26 +97,25 @@ function BulkWizard({ onClose, templates }: { onClose: () => void; templates: Bu
   const [sending, setSending] = useState(false);
 
   const filterMode = mode === "filter";
-  const summary = useAudienceSummary("WHATSAPP", filterMode ? audience : null);
   const groupsApi = useLeadGroups("WHATSAPP", audience.scope, audience.categories, filterMode);
   const groups = groupsApi.data;
+  // more than one campaign can carry: start on the suggested group, derived at
+  // render time (the suggestion lives in the async groups payload, not in
+  // local state). An explicit pick wins because audience.groupNo is non-null then.
+  const suggestedGroupNo =
+    groups && audience.groupNo === null && groups.totals.ready > MAX_RECIPIENTS && groups.next !== null &&
+    (groups.scope === audience.scope || audience.scope === "me")
+      ? groups.next
+      : null;
+  const effAudience = suggestedGroupNo !== null ? { ...audience, groupNo: suggestedGroupNo } : audience;
+  const summary = useAudienceSummary("WHATSAPP", filterMode ? effAudience : null);
   const wholeCount = groups ? groups.totals.ready : null;
   const count = filterMode ? summary.total : pickedIds.length;
 
-  // more than one campaign can carry: start on the suggested group
-  // (only from the groups of the scope on screen, not a stale answer for the previous one)
-  useEffect(() => {
-    if (!groups || audience.groupNo !== null || groups.totals.ready <= MAX_RECIPIENTS || groups.next === null) return;
-    if (groups.scope !== audience.scope && audience.scope !== "me") return;
-    const next = groups.next;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- suggestion arrives from the groups API payload (async); effect applies it only while groupNo is null so it fires at most once per fetched payload.
-    setAudience((a) => (a.groupNo === null ? { ...a, groupNo: next } : a));
-  }, [groups, audience.groupNo, audience.scope]);
-
-  const selectedGroup = groups?.groups.find((g) => g.no === audience.groupNo) ?? null;
-  const typeLabel = audience.categories.map((c) => CATEGORY_META[c].label).join(", ");
+  const selectedGroup = groups?.groups.find((g) => g.no === effAudience.groupNo) ?? null;
+  const typeLabel = effAudience.categories.map((c) => CATEGORY_META[c].label).join(", ");
   const audienceLabel = filterMode
-    ? [audience.groupNo ? `Group ${audience.groupNo}` : null, groups?.scopeLabel ?? (audience.scope === "me" ? "My leads" : "All leads"), typeLabel || null]
+    ? [effAudience.groupNo ? `Group ${effAudience.groupNo}` : null, groups?.scopeLabel ?? (audience.scope === "me" ? "My leads" : "All leads"), typeLabel || null]
         .filter(Boolean)
         .join(" · ")
     : `${pickedIds.length} hand-picked lead${pickedIds.length === 1 ? "" : "s"}`;
@@ -140,7 +139,7 @@ function BulkWizard({ onClose, templates }: { onClose: () => void; templates: Bu
           body: message.trim(),
           mediaUrl: media || undefined,
           audience: filterMode
-            ? { scope: audience.scope, categories: audience.categories, groupNo: audience.groupNo ?? undefined }
+            ? { scope: audience.scope, categories: audience.categories, groupNo: effAudience.groupNo ?? undefined }
             : { contactIds: pickedIds },
         }),
       });
@@ -235,7 +234,7 @@ function BulkWizard({ onClose, templates }: { onClose: () => void; templates: Bu
                   <GroupList
                     data={groups}
                     loading={groupsApi.loading}
-                    value={audience.groupNo}
+                    value={effAudience.groupNo}
                     onPick={(groupNo) => setAudience({ ...audience, groupNo })}
                     wholeCount={wholeCount}
                   />
